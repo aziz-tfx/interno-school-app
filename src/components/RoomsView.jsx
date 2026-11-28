@@ -10,7 +10,7 @@ import Modal from './Modal'
 import { buildRoomGrid, groupsWithoutTime, upcomingGroups, daysUntilStart, groupSlots, groupStatus } from '../utils/roomGrid'
 import { directionKey, dayLabel, toMinutes, WEEKDAY_KEYS, scheduleLine } from '../utils/roomSheet'
 import SheetImportModal from './SheetImportModal'
-import { currentGroupItems, CURRENT_GROUPS_SOURCE } from '../utils/currentGroups'
+import { currentGroupItems, CURRENT_GROUPS_SOURCE, aslidinDataItems, ASLIDDIN_DATA_SOURCE } from '../utils/currentGroups'
 
 // «Расписание» → «Кабинеты»: rooms across, time down, built from the groups
 // in the system (room + days + time of each group). One screen for the
@@ -21,6 +21,12 @@ const CURRENT_PRESET = {
   source: CURRENT_GROUPS_SOURCE,
   title: 'Занести актуальные группы школы',
   intro: '23 активные группы из списка групп школы на 28.11.2026: учитель, дни и время, кабинет («Комната N»), дата окончания. Каждая станет группой в системе и появится в сетке кабинетов.',
+}
+
+const ASLIDDIN_PRESET = {
+  source: ASLIDDIN_DATA_SOURCE,
+  title: 'Занести группы Аслиддина (Дата аналитика)',
+  intro: '9 групп Дата аналитики спикера Аслиддина на 28.11.2026: дни, время начала, дата старта и сколько студентов реально ходят. Кабинетов в списке нет — выберите их в проверке. Занятие считается двухчасовым, время можно поправить потом в карточке группы.',
 }
 
 // course colours: left bar + tint (full class names, so Tailwind keeps them)
@@ -156,6 +162,7 @@ export default function RoomsView() {
   const totalPlaced = grid.reduce((s, b) => s + b.stats.groups, 0)
   const imported = groups.some(g => g.importedFrom === 'sheet')
   const currentDone = groups.some(g => g.importedFrom === CURRENT_GROUPS_SOURCE)
+  const aslidinDone = groups.some(g => g.importedFrom === ASLIDDIN_DATA_SOURCE)
 
   const directionOrder = useMemo(() => {
     const keys = []
@@ -308,6 +315,7 @@ export default function RoomsView() {
               <div className="absolute right-0 mt-1 z-30 w-72 rounded-xl border border-slate-200 bg-white dark:bg-[#151026] dark:border-white/10 shadow-xl p-1">
                 {[
                   { id: 'current', icon: Upload, label: currentDone ? 'Занести актуальные группы ещё раз' : 'Занести актуальные группы (23)', hint: 'Список групп школы на 28.11' },
+                  { id: 'aslidin', icon: Upload, label: aslidinDone ? 'Группы Аслиддина — занести ещё раз' : 'Занести группы Аслиддина (Дата аналитика, 9)', hint: 'Список спикера на 28.11' },
                   { id: 'sheet', icon: Sheet, label: imported ? 'Перенести из Google Таблицы ещё раз' : 'Перенести из Google Таблицы', hint: 'Лист с сеткой кабинетов' },
                 ].map(item => (
                   <div key={item.id} role="menuitem" tabIndex={0}
@@ -524,7 +532,8 @@ export default function RoomsView() {
 
       {importing && (
         <SheetImportModal defaultBranch={branch} onClose={() => setImporting(null)}
-          preset={importing === 'current' ? { ...CURRENT_PRESET, items: currentGroupItems() } : null} />
+          preset={importing === 'current' ? { ...CURRENT_PRESET, items: currentGroupItems() }
+            : importing === 'aslidin' ? { ...ASLIDDIN_PRESET, items: aslidinDataItems() } : null} />
       )}
     </div>
   )

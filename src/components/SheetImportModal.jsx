@@ -69,14 +69,18 @@ export default function SheetImportModal({ defaultBranch, onClose, preset = null
   const lookalikes = (r) => {
     if (r.groupId) return []
     const n = normalizeGroupName(r.name), c = baseCode(r.name)
-    return branchGroups.filter(g => normalizeGroupName(g.name) === n || (c && baseCode(g.name) === c))
+    const sameTeacher = (g) => r.teacherId === '' || r.teacherId == null || !g.teacherId || String(g.teacherId) === String(r.teacherId)
+    return branchGroups.filter(g => sameTeacher(g) && (normalizeGroupName(g.name) === n || (c && baseCode(g.name) === c)))
   }
 
   const setRow = (i, patch) => setRows(rs => rs.map((r, k) => (k === i ? { ...r, ...patch } : r)))
   const setRoom = (i, roomId) => setRoomPlan(rs => rs.map((r, k) => (k === i ? { ...r, roomId } : r)))
 
   const included = rows.filter(r => r.include)
-  const usedRooms = new Set(included.flatMap(r => r.slots.filter(s => !s.online).map(s => s.room.short)))
+  const usedRooms = new Set(included.flatMap(r => r.slots.filter(s => !s.online && s.room).map(s => s.room.short)))
+  // groups whose source names no room: the admin picks one per group
+  const needsRoom = (r) => r.slots.some(s => !s.online && !s.room)
+  const pickedRoomName = (r) => (r.roomChoice === 'online' ? 'онлайн' : branchRooms.find(x => x.id === r.roomChoice)?.name || 'кабинет не выбран')
   const roomsToCreate = roomPlan.filter(r => !r.roomId && usedRooms.has(r.short))
   const toUpdate = included.filter(r => r.groupId).length
   const toCreate = included.length - toUpdate
@@ -164,7 +168,7 @@ export default function SheetImportModal({ defaultBranch, onClose, preset = null
       {step === 'preview' && (
         <div className="space-y-5">
           {/* Rooms */}
-          <section>
+          {roomPlan.length > 0 && <section>
             <h4 className="text-sm font-semibold text-slate-800 mb-2">Кабинеты</h4>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {roomPlan.map((r, i) => (
@@ -177,7 +181,7 @@ export default function SheetImportModal({ defaultBranch, onClose, preset = null
                 </label>
               ))}
             </div>
-          </section>
+          </section>}
 
           {/* Groups */}
           <section className="space-y-2">
@@ -193,7 +197,7 @@ export default function SheetImportModal({ defaultBranch, onClose, preset = null
                       <p>{r.speaker}{r.tags.length ? ` (${r.tags.join(', ')})` : ''} · {r.direction || 'направление не указано'}</p>
                       <p className="flex items-center gap-1"><Clock size={11} className="shrink-0" /> {scheduleLine(r.slots)}</p>
                       <p className="flex items-center gap-1"><MapPin size={11} className="shrink-0" />
-                        {r.slots.map(s => s.online ? 'онлайн' : s.room.name).filter((v, k, a) => a.indexOf(v) === k).join(', ')}
+                        {r.slots.map(s => s.online ? 'онлайн' : s.room ? s.room.name : pickedRoomName(r)).filter((v, k, a) => a.indexOf(v) === k).join(', ')}
                         <span className="ml-1 tabular-nums">· до {r.endDate ? shortDate(r.endDate) : 'не указано'}</span>
                       </p>
                       <label className="flex items-center gap-1.5 pt-0.5">
@@ -237,6 +241,17 @@ export default function SheetImportModal({ defaultBranch, onClose, preset = null
                           {teacherList.map(t => <option key={t.id} value={String(t.id)}>{t.name}</option>)}
                         </select>
                       </label>
+                      {needsRoom(r) && (
+                        <label className="text-[11px] text-slate-500 space-y-0.5 sm:col-span-3">
+                          <span>Кабинет (в списке не указан)</span>
+                          <select value={r.roomChoice || ''} onChange={e => setRow(i, { roomChoice: e.target.value })} disabled={!r.include}
+                            className={`${field} ${r.roomChoice ? '' : 'border-amber-300'}`}>
+                            <option value="">Без кабинета — указать позже</option>
+                            <option value="online">Онлайн</option>
+                            {branchRooms.map(x => <option key={x.id} value={x.id}>{x.name}{x.capacity ? ` (${x.capacity} мест)` : ''}</option>)}
+                          </select>
+                        </label>
+                      )}
                     </div>
                   </div>
                 </div>
