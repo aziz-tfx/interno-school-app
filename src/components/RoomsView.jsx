@@ -1,13 +1,21 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AlertTriangle, Users, Clock, Sheet, UserRound, CalendarRange, Upload, Info, Rocket, MapPin } from 'lucide-react'
+import {
+  AlertTriangle, Users, Clock, Sheet, UserRound, CalendarRange, Upload, Rocket, MapPin,
+  MoreHorizontal, CalendarX, ExternalLink, ChevronRight,
+} from 'lucide-react'
 import { useData } from '../contexts/DataContext'
 import { useAuth } from '../contexts/AuthContext'
-import { buildRoomGrid, groupsWithoutTime, upcomingGroups, daysUntilStart, groupSlots } from '../utils/roomGrid'
-import { scheduleLine } from '../utils/roomSheet'
-import { directionKey, dayLabel, toMinutes, WEEKDAY_KEYS } from '../utils/roomSheet'
+import Modal from './Modal'
+import { buildRoomGrid, groupsWithoutTime, upcomingGroups, daysUntilStart, groupSlots, groupStatus } from '../utils/roomGrid'
+import { directionKey, dayLabel, toMinutes, WEEKDAY_KEYS, scheduleLine } from '../utils/roomSheet'
 import SheetImportModal from './SheetImportModal'
 import { currentGroupItems, CURRENT_GROUPS_SOURCE } from '../utils/currentGroups'
+
+// «Расписание» → «Кабинеты»: rooms across, time down, built from the groups
+// in the system (room + days + time of each group). One screen for the
+// week half: compact cards, status chips that highlight instead of hiding,
+// details in a dialog. Phones get a list by time instead of a wide table.
 
 const CURRENT_PRESET = {
   source: CURRENT_GROUPS_SOURCE,
@@ -15,72 +23,86 @@ const CURRENT_PRESET = {
   intro: '23 активные группы из списка групп школы на 28.11.2026: учитель, дни и время, кабинет («Комната N»), дата окончания. Каждая станет группой в системе и появится в сетке кабинетов.',
 }
 
-// «Расписание» → «Кабинеты»: rooms across, time down, built from the
-// groups in the system (room + days + time of each group). A group made in
-// the group form shows up here at once; the Google Sheet the school used
-// before is moved in once with «Перенести из Google Таблицы».
-
-const PALETTE = [
-  'bg-blue-50 border-blue-200 text-blue-900 dark:bg-blue-400/10 dark:border-blue-400/30 dark:text-blue-100',
-  'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-400/10 dark:border-emerald-400/30 dark:text-emerald-100',
-  'bg-violet-50 border-violet-200 text-violet-900 dark:bg-violet-400/10 dark:border-violet-400/30 dark:text-violet-100',
-  'bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-400/10 dark:border-amber-400/30 dark:text-amber-100',
-  'bg-rose-50 border-rose-200 text-rose-900 dark:bg-rose-400/10 dark:border-rose-400/30 dark:text-rose-100',
-  'bg-cyan-50 border-cyan-200 text-cyan-900 dark:bg-cyan-400/10 dark:border-cyan-400/30 dark:text-cyan-100',
-  'bg-indigo-50 border-indigo-200 text-indigo-900 dark:bg-indigo-400/10 dark:border-indigo-400/30 dark:text-indigo-100',
-  'bg-orange-50 border-orange-200 text-orange-900 dark:bg-orange-400/10 dark:border-orange-400/30 dark:text-orange-100',
+// course colours: left bar + tint (full class names, so Tailwind keeps them)
+const COURSE = [
+  { bar: 'border-l-blue-500', tint: 'bg-blue-50/80 dark:bg-blue-400/10', dot: 'bg-blue-500' },
+  { bar: 'border-l-emerald-500', tint: 'bg-emerald-50/80 dark:bg-emerald-400/10', dot: 'bg-emerald-500' },
+  { bar: 'border-l-violet-500', tint: 'bg-violet-50/80 dark:bg-violet-400/10', dot: 'bg-violet-500' },
+  { bar: 'border-l-amber-500', tint: 'bg-amber-50/80 dark:bg-amber-400/10', dot: 'bg-amber-500' },
+  { bar: 'border-l-rose-500', tint: 'bg-rose-50/80 dark:bg-rose-400/10', dot: 'bg-rose-500' },
+  { bar: 'border-l-cyan-500', tint: 'bg-cyan-50/80 dark:bg-cyan-400/10', dot: 'bg-cyan-500' },
+  { bar: 'border-l-indigo-500', tint: 'bg-indigo-50/80 dark:bg-indigo-400/10', dot: 'bg-indigo-500' },
+  { bar: 'border-l-orange-500', tint: 'bg-orange-50/80 dark:bg-orange-400/10', dot: 'bg-orange-500' },
 ]
-const DOT = ['bg-blue-500', 'bg-emerald-500', 'bg-violet-500', 'bg-amber-500', 'bg-rose-500', 'bg-cyan-500', 'bg-indigo-500', 'bg-orange-500']
 
 const shortDate = (iso) => {
   const m = String(iso || '').match(/^\d{4}-(\d{2})-(\d{2})/)
   return m ? `${m[2]}.${m[1]}` : ''
 }
-
-/** «сегодня», «завтра», «через 5 дн.» */
 const inDays = (n) => (n == null ? '' : n <= 0 ? 'сегодня' : n === 1 ? 'завтра' : `через ${n} дн.`)
+const plural = (n, one, few, many) => {
+  const a = Math.abs(n) % 100, b = a % 10
+  return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many
+}
 
-const UPCOMING_CARD = 'bg-white border-dashed border-sky-400 text-slate-800 dark:bg-sky-400/5 dark:border-sky-400/50 dark:text-slate-100'
+// status filters: what each chip highlights
+const FILTERS = [
+  { id: 'all', label: 'Все' },
+  { id: 'active', label: 'Идут', dot: 'bg-emerald-500' },
+  { id: 'upcoming', label: 'Скоро старт', icon: Rocket, tone: 'text-sky-700 dark:text-sky-300' },
+  { id: 'ended', label: 'Закончились', icon: CalendarX, tone: 'text-amber-700 dark:text-amber-300' },
+  { id: 'conflict', label: 'Пересечения', icon: AlertTriangle, tone: 'text-red-600 dark:text-red-300' },
+]
+const matches = (p, f) => f === 'all' || (f === 'conflict' ? p.conflict : p.status === f)
 
-function GroupCard({ placement, color, teacherName, students, today, onOpen }) {
-  const { group, slot, days, partial, conflict, status } = placement
-  const ended = status === 'ended'
-  const upcoming = status === 'upcoming'
+/** Small status mark shown on a card */
+function StatusMark({ p }) {
+  if (p.conflict) return <AlertTriangle size={12} className="shrink-0 text-red-500" aria-label="Пересечение" />
+  if (p.status === 'upcoming') return <Rocket size={12} className="shrink-0 text-sky-600" aria-label="Скоро старт" />
+  if (p.status === 'ended') return <CalendarX size={12} className="shrink-0 text-amber-600" aria-label="Дата окончания прошла" />
+  return null
+}
+
+/** One group in a cell: two lines, everything else in the dialog */
+function CellCard({ p, color, teacher, students, dim, rowStart, rowEnd, onOpen }) {
+  const { group, slot } = p
+  const ownTime = slot.start !== rowStart || slot.end !== rowEnd
+  const cap = !slot.online && Number(group.maxOffline) ? Number(group.maxOffline) : null
+  const shell = p.status === 'upcoming'
+    ? 'border-dashed border-sky-300 dark:border-sky-400/40 bg-white dark:bg-sky-400/5'
+    : p.status === 'ended'
+      ? 'border-slate-200 bg-slate-50 dark:bg-white/5 text-slate-500'
+      : `border-transparent ${color.tint}`
   return (
     // a div, not a <button>: the app turns light-theme buttons into pills
-    <div role="button" tabIndex={0} onClick={onOpen} title={group.sheetNote || group.name}
+    <div role="button" tabIndex={0} onClick={onOpen}
       onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen() } }}
-      className={`w-full h-full rounded-xl border p-2.5 text-left cursor-pointer transition-shadow hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
-        conflict ? 'border-red-400 ring-1 ring-red-300 ' : ''}${upcoming ? UPCOMING_CARD : ended ? 'bg-slate-50 border-dashed border-amber-400 text-slate-600 dark:text-slate-300' : color}`}>
-      {upcoming && (
-        <p className="mb-1 inline-flex items-center gap-1 rounded-md bg-sky-100 text-sky-800 dark:bg-sky-400/20 dark:text-sky-200 px-1.5 py-0.5 text-[10px] font-semibold">
-          <Rocket size={10} /> Старт {shortDate(group.startDate)} · {inDays(daysUntilStart(group, today))}
-        </p>
-      )}
-      <p className="text-[11px] font-bold flex items-center gap-1 tabular-nums">
-        <Clock size={11} /> {slot.start}–{slot.end}
-        {partial && <span className="ml-auto font-medium opacity-80">только {days.map(dayLabel).join(', ')}</span>}
-      </p>
-      <p className="text-sm font-semibold leading-tight break-words mt-0.5">{group.name}</p>
-      {group.course && <p className="text-xs opacity-80 leading-snug">{group.course}</p>}
-      <div className="flex flex-wrap gap-x-2 gap-y-0.5 mt-1.5 text-[11px] opacity-90">
-        {teacherName && <span className="flex items-center gap-0.5"><UserRound size={10} /> {teacherName}</span>}
-        <span className="flex items-center gap-0.5 tabular-nums"><Users size={10} /> {students}{group.maxOffline && !slot.online ? `/${group.maxOffline}` : ''}</span>
-        {(group.startDate || group.endDate) && (
-          <span className="tabular-nums">{shortDate(group.startDate) || '?'} → {shortDate(group.endDate) || '?'}</span>
-        )}
+      title={`${group.name} — подробнее`}
+      className={`group/card rounded-lg border border-l-4 ${color.bar} ${shell} px-2 py-1.5 cursor-pointer transition
+        hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400
+        ${p.conflict ? 'ring-1 ring-red-400' : ''} ${dim ? 'opacity-25 hover:opacity-100' : ''}`}>
+      <div className="flex items-center gap-1 min-w-0">
+        <span className="text-[13px] font-semibold text-slate-900 dark:text-slate-100 truncate">{group.name}</span>
+        <StatusMark p={p} />
+        {ownTime && <span className="ml-auto shrink-0 text-[10px] font-medium text-slate-500 tabular-nums">{slot.start}–{slot.end}</span>}
       </div>
-      {group.sheetNote && <p className="text-[11px] opacity-70 mt-1 italic leading-snug">{group.sheetNote}</p>}
-      {conflict && (
-        <p className="mt-1.5 text-[11px] font-medium text-red-600 dark:text-red-300 leading-snug">
-          <AlertTriangle size={11} className="inline -mt-0.5 mr-1" />Пересекается по времени с другой группой
-        </p>
-      )}
-      {ended && (
-        <p className="mt-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300 leading-snug">
-          <AlertTriangle size={11} className="inline -mt-0.5 mr-1" />Дата окончания {shortDate(group.endDate)} прошла
-        </p>
-      )}
+      <div className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400 min-w-0">
+        <span className="truncate">{teacher || 'без учителя'}</span>
+        <span className="shrink-0 tabular-nums">· {students}{cap ? `/${cap}` : ''}</span>
+        {p.partial && <span className="shrink-0 ml-auto text-[10px] text-slate-400">{p.days.map(dayLabel).join(', ')}</span>}
+      </div>
+    </div>
+  )
+}
+
+function InfoRow({ icon: Icon, label, children }) {
+  return (
+    <div className="flex gap-3 py-2 border-b border-slate-100 dark:border-white/10 last:border-0">
+      <Icon size={16} className="mt-0.5 shrink-0 text-slate-400" />
+      <div className="min-w-0">
+        <p className="text-[11px] uppercase tracking-wide text-slate-400">{label}</p>
+        <div className="text-sm text-slate-800 dark:text-slate-100">{children}</div>
+      </div>
     </div>
   )
 }
@@ -99,43 +121,75 @@ export default function RoomsView() {
   }, [allBranches, user, branches, rooms])
   const [branchId, setBranchId] = useState('')
   useEffect(() => { if (!branchId && defaultBranch) setBranchId(defaultBranch) }, [defaultBranch, branchId])
+  const branch = branchId || defaultBranch
 
   const [blockId, setBlockId] = useState(null)
   const [teacherFilter, setTeacherFilter] = useState('')
-  const [onlyEnded, setOnlyEnded] = useState(false)
-  const [show, setShow] = useState('all') // all | now | upcoming
+  const [filter, setFilter] = useState('all')
+  const [selected, setSelected] = useState(null) // { group, placement? }
+  const [showNoTime, setShowNoTime] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
   const [importing, setImporting] = useState(null) // null | 'sheet' | 'current'
+  const menuRef = useRef(null)
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 60_000)
     return () => clearInterval(id)
   }, [])
+  useEffect(() => {
+    if (!menuOpen) return
+    const close = (e) => { if (!menuRef.current?.contains(e.target)) setMenuOpen(false) }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [menuOpen])
 
-  const teacherNameOf = (g) =>
-    teachers.find(t => String(t.id) === String(g.teacherId))?.name || g.teacherName || ''
+  const teacherNameOf = (g) => teachers.find(t => String(t.id) === String(g.teacherId))?.name || g.teacherName || ''
+  const studentsOf = (g) => getGroupOfflineCount(g.name) + getGroupOnlineCount(g.name)
+  const roomNameOf = (id) => rooms.find(r => r.id === id)?.name || ''
 
-  const grid = useMemo(
-    () => buildRoomGrid({ groups, rooms, branchId: branchId || defaultBranch, branches, today: now }),
-    [groups, rooms, branchId, defaultBranch, branches, now],
-  )
-  const upcoming = useMemo(
-    () => upcomingGroups({ groups, branchId: branchId || defaultBranch, branches, today: now }),
-    [groups, branchId, defaultBranch, branches, now],
-  )
-  const noTime = useMemo(
-    () => groupsWithoutTime({ groups, branchId: branchId || defaultBranch, branches }),
-    [groups, branchId, defaultBranch, branches],
-  )
+  const grid = useMemo(() => buildRoomGrid({ groups, rooms, branchId: branch, branches, today: now }), [groups, rooms, branch, branches, now])
+  const upcoming = useMemo(() => upcomingGroups({ groups, branchId: branch, branches, today: now }), [groups, branch, branches, now])
+  const noTime = useMemo(() => groupsWithoutTime({ groups, branchId: branch, branches }), [groups, branch, branches])
 
   const todayKey = WEEKDAY_KEYS[now.getDay()]
   const block = grid.find(b => b.id === blockId) || grid.find(b => b.days.includes(todayKey)) || grid[0]
+  const totalPlaced = grid.reduce((s, b) => s + b.stats.groups, 0)
+  const imported = groups.some(g => g.importedFrom === 'sheet')
+  const currentDone = groups.some(g => g.importedFrom === CURRENT_GROUPS_SOURCE)
 
   const directionOrder = useMemo(() => {
     const keys = []
     for (const g of groups) { const k = directionKey(g.course); if (k && !keys.includes(k)) keys.push(k) }
     return keys
   }, [groups])
-  const colorOf = (course) => Math.max(0, directionOrder.indexOf(directionKey(course))) % PALETTE.length
+  const colorOf = (course) => COURSE[Math.max(0, directionOrder.indexOf(directionKey(course))) % COURSE.length]
+
+  // per block: every placement once, for the chips and the legend
+  const placements = useMemo(() => (block ? block.rows.flatMap(r => r.cells.flat()) : []), [block])
+  const counts = useMemo(() => {
+    const byGroup = new Map()
+    for (const p of placements) {
+      const c = byGroup.get(p.group.id) || { status: p.status, conflict: false }
+      c.conflict ||= !!p.conflict
+      byGroup.set(p.group.id, c)
+    }
+    const v = [...byGroup.values()]
+    return {
+      all: v.length,
+      active: v.filter(c => c.status === 'active').length,
+      upcoming: v.filter(c => c.status === 'upcoming').length,
+      ended: v.filter(c => c.status === 'ended').length,
+      conflict: v.filter(c => c.conflict).length,
+    }
+  }, [placements])
+  // the chosen chip may have nothing left after switching the week half
+  useEffect(() => { if (filter !== 'all' && !counts[filter]) setFilter('all') }, [counts, filter])
+
+  const legend = useMemo(() => {
+    const seen = new Map()
+    for (const p of placements) { const k = directionKey(p.group.course); if (k && !seen.has(k)) seen.set(k, p.group.course) }
+    return [...seen.values()]
+  }, [placements])
 
   const teacherOptions = useMemo(() => {
     const set = new Set()
@@ -145,110 +199,200 @@ export default function RoomsView() {
     return [...set].sort((a, b) => a.localeCompare(b, 'ru'))
   }, [grid, teachers]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const studentsOf = (g) => getGroupOfflineCount(g.name) + getGroupOnlineCount(g.name)
-  const totalPlaced = grid.reduce((s, b) => s + b.stats.groups, 0)
-  const imported = groups.some(g => g.importedFrom === 'sheet')
-  const currentDone = groups.some(g => g.importedFrom === CURRENT_GROUPS_SOURCE)
-  const visible = (p) => (!teacherFilter || teacherNameOf(p.group) === teacherFilter) &&
-    (!onlyEnded || p.status === 'ended') &&
-    (show === 'all' || (show === 'upcoming' ? p.status === 'upcoming' : p.status !== 'upcoming'))
+  const dimmed = (p) => !matches(p, filter) || (teacherFilter && teacherNameOf(p.group) !== teacherFilter)
   const nowMin = now.getHours() * 60 + now.getMinutes()
-  const legend = useMemo(() => {
-    const seen = new Map()
-    if (block) for (const r of block.rows) for (const c of r.cells) for (const p of c) {
-      const k = directionKey(p.group.course)
-      if (k && !seen.has(k)) seen.set(k, p.group.course)
-    }
-    return [...seen.values()]
-  }, [block])
+  const isLiveRow = (row) => block?.days.includes(todayKey) && row.start && nowMin >= toMinutes(row.start) && nowMin < toMinutes(row.end)
+  const open = (group, placement = null) => setSelected({ group, placement })
+  const roomCols = block ? block.columns.filter(c => c.kind === 'room') : []
 
-  return (
-    <div className="space-y-4">
-      {/* Branch + import */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        {allBranches && branches.length > 1 && (
-          <select value={branchId} onChange={e => { setBranchId(e.target.value); setTeacherFilter('') }}
-            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm">
-            {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
-        )}
-        <p className="text-sm text-slate-500 flex items-start gap-1.5 flex-1 min-w-0">
-          <Info size={15} className="mt-0.5 shrink-0" />
-          Сетка строится из групп: кабинет, дни и время берутся из карточки группы. Новая группа появится здесь сразу после создания.
-        </p>
-        {isAdmin && totalPlaced > 0 && (
-          <div className="shrink-0 flex flex-wrap gap-2">
-            <button onClick={() => setImporting('current')}
-              className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl ${currentDone ? 'bg-slate-100 text-slate-700 hover:bg-slate-200' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
-              <Upload size={14} /> {currentDone ? 'Занести актуальные группы ещё раз' : 'Занести актуальные группы (23)'}
-            </button>
-            <button onClick={() => setImporting('sheet')}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-slate-100 text-slate-700 rounded-xl hover:bg-slate-200">
-              <Sheet size={14} /> {imported ? 'Перенести из таблицы ещё раз' : 'Перенести из Google Таблицы'}
+  // ─── details dialog ────────────────────────────────────────────────
+  const details = selected && (() => {
+    const g = selected.group
+    const slots = groupSlots(g)
+    const st = groupStatus(g, now)
+    const left = daysUntilStart(g, now)
+    const n = studentsOf(g)
+    const cap = g.format === 'online' ? null : Number(g.maxOffline) || null
+    const where = [...new Set(slots.map(s => (s.online ? 'Онлайн' : roomNameOf(s.roomId) || 'кабинет не найден')))]
+    const sameCell = selected.placement && block
+      ? placements.filter(q => q !== selected.placement && q.col === selected.placement.col && q.row === selected.placement.row && q.group.id !== g.id)
+      : []
+    const c = colorOf(g.course)
+    return (
+      <Modal isOpen onClose={() => setSelected(null)} title={g.name} size="md">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {g.course && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2 py-1 rounded-md bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200">
+                <span className={`w-2 h-2 rounded-full ${c.dot}`} /> {g.course}
+              </span>
+            )}
+            {st === 'upcoming' && <span className="text-xs font-medium px-2 py-1 rounded-md bg-sky-100 text-sky-800 dark:bg-sky-400/20 dark:text-sky-200">Старт {shortDate(g.startDate)} · {inDays(left)}</span>}
+            {st === 'active' && <span className="text-xs font-medium px-2 py-1 rounded-md bg-emerald-100 text-emerald-800 dark:bg-emerald-400/20 dark:text-emerald-200">Идёт</span>}
+            {st === 'ended' && <span className="text-xs font-medium px-2 py-1 rounded-md bg-amber-100 text-amber-800 dark:bg-amber-400/20 dark:text-amber-200">Дата окончания прошла</span>}
+          </div>
+          {selected.placement?.conflict && (
+            <div className="rounded-lg bg-red-50 dark:bg-red-400/10 border border-red-200 dark:border-red-400/30 p-3 text-sm text-red-700 dark:text-red-200">
+              <p className="font-medium flex items-center gap-1.5"><AlertTriangle size={15} /> В этом кабинете в то же время</p>
+              <p className="mt-0.5 text-xs">{sameCell.map(q => `${q.group.name} (${q.slot.start}–${q.slot.end})`).join(', ')}. Поменяйте время или кабинет у одной из групп.</p>
+            </div>
+          )}
+          <div>
+            <InfoRow icon={UserRound} label="Учитель">{teacherNameOf(g) || <span className="text-amber-700">не указан</span>}</InfoRow>
+            <InfoRow icon={Clock} label="Дни и время">{slots.length ? scheduleLine(slots) : <span className="text-amber-700">не указаны</span>}</InfoRow>
+            <InfoRow icon={MapPin} label="Кабинет">{where.length ? where.join(', ') : <span className="text-amber-700">не указан</span>}</InfoRow>
+            <InfoRow icon={CalendarRange} label="Период">
+              <span className="tabular-nums">{shortDate(g.startDate) || '?'} → {shortDate(g.endDate) || '?'}</span>
+            </InfoRow>
+            <InfoRow icon={Users} label="Студенты">
+              <span className="tabular-nums">{n}{cap ? ` из ${cap}` : ''}</span>
+              {cap && (
+                <div className="mt-1 h-1.5 w-40 rounded-full bg-slate-100 dark:bg-white/10 overflow-hidden">
+                  <div className={`h-full ${n >= cap ? 'bg-emerald-500' : 'bg-blue-500'}`} style={{ width: `${Math.min(100, (n / cap) * 100)}%` }} />
+                </div>
+              )}
+            </InfoRow>
+            {g.sheetNote && <InfoRow icon={Sheet} label="Заметка">{g.sheetNote}</InfoRow>}
+          </div>
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setSelected(null)} className="px-4 py-2 text-sm text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200">Закрыть</button>
+            <button onClick={() => navigate(`/students?tab=groups&q=${encodeURIComponent(g.name)}`)}
+              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-xl hover:bg-blue-700 inline-flex items-center gap-1.5">
+              <ExternalLink size={14} /> Открыть группу
             </button>
           </div>
-        )}
-      </div>
-
-      {/* New groups that have not started yet */}
-      <section className="glass-card rounded-2xl p-4">
-        <div className="flex items-center gap-2 mb-3">
-          <Rocket size={17} className="text-sky-600" />
-          <h3 className="font-semibold text-slate-900">Скоро старт</h3>
-          <span className="text-xs text-slate-500">{upcoming.length ? `${upcoming.length} новых групп` : ''}</span>
         </div>
-        {upcoming.length === 0 ? (
-          <p className="text-sm text-slate-500">Новых групп, которые ещё не стартовали, нет. Как только менеджер создаст группу с будущей датой старта, она появится здесь и в сетке.</p>
-        ) : (
-          <div className="flex gap-2.5 overflow-x-auto pb-1 -mx-1 px-1 snap-x">
-            {upcoming.map(g => {
-              const slots = groupSlots(g)
-              const roomNames = [...new Set(slots.map(s => s.online ? 'Онлайн' : rooms.find(r => r.id === s.roomId)?.name).filter(Boolean))]
-              const n = studentsOf(g)
-              const cap = g.format === 'online' ? null : Number(g.maxOffline) || null
-              const left = daysUntilStart(g, now)
+      </Modal>
+    )
+  })()
+
+  return (
+    <div className="space-y-3">
+      {/* ─── Toolbar: week half · branch · teacher · admin menu ─── */}
+      <div className="flex flex-wrap items-center gap-2">
+        {grid.length > 0 && (
+          <div className="flex p-1 bg-slate-100 dark:bg-white/5 rounded-xl" role="tablist" aria-label="Дни недели">
+            {grid.map(b => {
+              const active = b.id === block?.id
               return (
-                <div key={g.id} role="button" tabIndex={0}
-                  onClick={() => navigate(`/students?tab=groups&q=${encodeURIComponent(g.name)}`)}
-                  onKeyDown={e => { if (e.key === 'Enter') navigate(`/students?tab=groups&q=${encodeURIComponent(g.name)}`) }}
-                  className="snap-start shrink-0 w-[250px] rounded-xl border border-dashed border-sky-300 bg-white/70 dark:bg-sky-400/5 dark:border-sky-400/40 p-3 cursor-pointer hover:shadow-md transition-shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <p className="text-sm font-bold text-sky-700 dark:text-sky-300 tabular-nums">{shortDate(g.startDate)}</p>
-                    <p className={`text-[11px] font-medium ${left <= 7 ? 'text-sky-700 dark:text-sky-300' : 'text-slate-500'}`}>{inDays(left)}</p>
-                  </div>
-                  <p className="text-sm font-semibold text-slate-900 leading-tight mt-0.5 break-words">{g.name}</p>
-                  {g.course && <p className="text-xs text-slate-500">{g.course}</p>}
-                  <div className="mt-1.5 space-y-0.5 text-[11px] text-slate-600">
-                    {teacherNameOf(g) && <p className="flex items-center gap-1"><UserRound size={11} /> {teacherNameOf(g)}</p>}
-                    <p className="flex items-center gap-1"><Clock size={11} /> {slots.length ? scheduleLine(slots) : <span className="text-amber-700">дни и время не указаны</span>}</p>
-                    <p className="flex items-center gap-1"><MapPin size={11} /> {roomNames.length ? roomNames.join(', ') : <span className="text-amber-700">кабинет не указан</span>}</p>
-                  </div>
-                  <div className="mt-2">
-                    <div className="flex justify-between text-[11px] text-slate-600 mb-0.5">
-                      <span>Записано</span>
-                      <span className="font-semibold tabular-nums">{n}{cap ? ` из ${cap}` : ''}</span>
-                    </div>
-                    {cap && (
-                      <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                        <div className="h-full bg-sky-500" style={{ width: `${Math.min(100, (n / cap) * 100)}%` }} />
-                      </div>
-                    )}
-                  </div>
-                </div>
+                <button key={b.id} role="tab" aria-selected={active} onClick={() => setBlockId(b.id)}
+                  className={`relative px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-colors ${
+                    active ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
+                  {b.label}
+                  {b.days.includes(todayKey) && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-blue-500" title="Сегодня" />}
+                </button>
               )
             })}
           </div>
         )}
-      </section>
+        {allBranches && branches.length > 1 && (
+          <select value={branch} onChange={e => { setBranchId(e.target.value); setTeacherFilter('') }} aria-label="Филиал"
+            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm">
+            {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        )}
+        {teacherOptions.length > 1 && (
+          <select value={teacherFilter} onChange={e => setTeacherFilter(e.target.value)} aria-label="Учитель"
+            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm max-w-[200px]">
+            <option value="">Все учителя</option>
+            {teacherOptions.map(s => <option key={s} value={s}>{s}</option>)}
+          </select>
+        )}
+        {isAdmin && (
+          <div className="relative ml-auto" ref={menuRef}>
+            <button onClick={() => setMenuOpen(o => !o)} aria-label="Ещё" aria-expanded={menuOpen}
+              className="p-2 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200">
+              <MoreHorizontal size={18} />
+            </button>
+            {menuOpen && (
+              <div className="absolute right-0 mt-1 z-30 w-72 rounded-xl border border-slate-200 bg-white dark:bg-[#151026] dark:border-white/10 shadow-xl p-1">
+                {[
+                  { id: 'current', icon: Upload, label: currentDone ? 'Занести актуальные группы ещё раз' : 'Занести актуальные группы (23)', hint: 'Список групп школы на 28.11' },
+                  { id: 'sheet', icon: Sheet, label: imported ? 'Перенести из Google Таблицы ещё раз' : 'Перенести из Google Таблицы', hint: 'Лист с сеткой кабинетов' },
+                ].map(item => (
+                  <div key={item.id} role="menuitem" tabIndex={0}
+                    onClick={() => { setMenuOpen(false); setImporting(item.id) }}
+                    onKeyDown={e => { if (e.key === 'Enter') { setMenuOpen(false); setImporting(item.id) } }}
+                    className="flex items-start gap-2.5 px-3 py-2 rounded-lg cursor-pointer hover:bg-slate-50 dark:hover:bg-white/5">
+                    <item.icon size={16} className="mt-0.5 text-slate-500" />
+                    <div>
+                      <p className="text-sm text-slate-800 dark:text-slate-100">{item.label}</p>
+                      <p className="text-[11px] text-slate-400">{item.hint}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* ─── Status chips: count + highlight ─── */}
+      {totalPlaced > 0 && block && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {FILTERS.filter(f => f.id === 'all' || counts[f.id] > 0).map(f => {
+            const active = filter === f.id
+            const Icon = f.icon
+            return (
+              <button key={f.id} onClick={() => setFilter(active && f.id !== 'all' ? 'all' : f.id)} aria-pressed={active}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                  active ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900' : `bg-white dark:bg-white/5 border-slate-200 dark:border-white/10 hover:border-slate-300 ${f.tone || 'text-slate-700 dark:text-slate-200'}`}`}>
+                {f.dot && <span className={`w-2 h-2 rounded-full ${f.dot}`} />}
+                {Icon && <Icon size={13} />}
+                {f.label}
+                <span className={`tabular-nums ${active ? 'opacity-80' : 'text-slate-400'}`}>{counts[f.id]}</span>
+              </button>
+            )
+          })}
+          {noTime.length > 0 && (
+            <button onClick={() => setShowNoTime(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-amber-200 bg-amber-50 text-amber-800 dark:bg-amber-400/10 dark:border-amber-400/30 dark:text-amber-200">
+              <Clock size={13} /> Без дней и времени <span className="tabular-nums">{noTime.length}</span>
+            </button>
+          )}
+          <span className="ml-auto text-xs text-slate-500 tabular-nums">
+            Свободно {block.stats.free} из {block.stats.free + block.stats.busy} слотов
+          </span>
+        </div>
+      )}
+
+      {/* ─── Upcoming: one slim strip, only when there is something ─── */}
+      {upcoming.length > 0 && (
+        <div className="flex items-center gap-2 rounded-xl border border-sky-200 dark:border-sky-400/30 bg-sky-50/60 dark:bg-sky-400/5 p-2">
+          <span className="shrink-0 inline-flex items-center gap-1.5 pl-1 pr-2 text-xs font-semibold text-sky-800 dark:text-sky-200">
+            <Rocket size={14} /> Скоро старт
+          </span>
+          <div className="flex gap-1.5 overflow-x-auto min-w-0">
+            {upcoming.map(g => {
+              const slots = groupSlots(g)
+              const where = [...new Set(slots.map(s => (s.online ? 'Онлайн' : roomNameOf(s.roomId))).filter(Boolean))]
+              const missing = !slots.length || !where.length
+              const cap = g.format === 'online' ? null : Number(g.maxOffline) || null
+              return (
+                <div key={g.id} role="button" tabIndex={0} onClick={() => open(g)}
+                  onKeyDown={e => { if (e.key === 'Enter') open(g) }}
+                  className="shrink-0 flex items-center gap-2 rounded-lg bg-white dark:bg-white/5 border border-sky-100 dark:border-white/10 px-2.5 py-1.5 text-xs cursor-pointer hover:shadow-sm">
+                  <span className="font-semibold text-sky-700 dark:text-sky-300 tabular-nums">{shortDate(g.startDate)}</span>
+                  <span className="text-slate-400">{inDays(daysUntilStart(g, now))}</span>
+                  <span className="font-medium text-slate-800 dark:text-slate-100">{g.name}</span>
+                  {missing
+                    ? <span className="text-amber-700 dark:text-amber-300">{!slots.length ? 'нет времени' : 'нет кабинета'}</span>
+                    : <span className="text-slate-500">{where.join(', ')}</span>}
+                  <span className="text-slate-500 tabular-nums"><Users size={11} className="inline -mt-0.5" /> {studentsOf(g)}{cap ? `/${cap}` : ''}</span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       {totalPlaced === 0 ? (
         <div className="glass-card rounded-2xl p-8 sm:p-10 text-center">
-          <CalendarRange size={44} className="mx-auto text-slate-300 mb-3" />
+          <CalendarRange size={40} className="mx-auto text-slate-300 mb-3" />
           <p className="font-semibold text-slate-800">В этом филиале пока нет групп с кабинетом и временем</p>
           <p className="text-sm text-slate-500 mt-1 max-w-xl mx-auto">
-            {isAdmin
-              ? 'Занесите актуальные группы школы: каждая станет группой с кабинетом, днями, временем, учителем и датами. Дальше группы добавляются в системе.'
-              : 'Когда у групп будут указаны кабинет, дни и время, они появятся здесь.'}
+            Сетка строится из групп: укажите у группы кабинет, дни и время, и она появится здесь.
+            {isAdmin && ' Текущие группы школы можно занести одной кнопкой.'}
           </p>
           {isAdmin && (
             <div className="mt-4 flex flex-wrap justify-center gap-2">
@@ -265,106 +409,42 @@ export default function RoomsView() {
         </div>
       ) : block && (
         <>
-          {/* Day pattern tabs + filters */}
-          <div className="flex flex-col lg:flex-row lg:items-center gap-3">
-            <div className="flex gap-1.5 overflow-x-auto">
-              {grid.map(b => {
-                const active = b.id === block.id
-                return (
-                  <button key={b.id} onClick={() => setBlockId(b.id)}
-                    className={`shrink-0 px-4 py-2 rounded-xl text-sm font-semibold transition-colors ${active ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
-                    {b.label}
-                    {b.days.includes(todayKey) && <span className={`ml-1.5 text-[10px] font-medium ${active ? 'text-blue-100' : 'text-blue-600'}`}>сегодня</span>}
-                  </button>
-                )
-              })}
-            </div>
-            <div className="flex flex-wrap gap-2 lg:ml-auto">
-              <div className="flex gap-1 p-1 bg-slate-100 rounded-xl">
-                {[['all', 'Все'], ['now', 'Идут сейчас'], ['upcoming', `Скоро старт${block.stats.upcoming ? ` · ${block.stats.upcoming}` : ''}`]].map(([k, label]) => (
-                  <button key={k} onClick={() => setShow(k)}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-medium ${show === k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <select value={teacherFilter} onChange={e => setTeacherFilter(e.target.value)}
-                className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm max-w-full">
-                <option value="">Все учителя</option>
-                {teacherOptions.map(s => <option key={s} value={s}>{s}</option>)}
-              </select>
-              {block.stats.ended > 0 && (
-                <button onClick={() => setOnlyEnded(v => !v)}
-                  className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium ${onlyEnded ? 'bg-amber-500 text-white' : 'bg-amber-50 text-amber-700 hover:bg-amber-100'}`}>
-                  <AlertTriangle size={13} /> Дата окончания прошла: {block.stats.ended}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Summary */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {[
-              [block.stats.groups - block.stats.upcoming, 'групп идут', 'text-slate-900'],
-              [block.stats.upcoming, 'скоро старт', 'text-sky-600'],
-              [block.stats.free, 'свободных слотов', 'text-emerald-600'],
-              [block.stats.ended, 'дата окончания прошла', 'text-amber-600'],
-            ].map(([v, label, color]) => (
-              <div key={label} className="glass-card rounded-xl p-3 text-center">
-                <p className={`text-2xl font-bold tabular-nums ${color}`}>{v}</p>
-                <p className="text-xs text-slate-500">{label}</p>
-              </div>
-            ))}
-          </div>
-
-          {/* Grid */}
-          <div className="glass-card rounded-2xl overflow-hidden">
+          {/* ─── Desktop / tablet: the grid ─── */}
+          <div className="hidden md:block glass-card rounded-2xl overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full table-fixed border-separate border-spacing-0 text-sm" style={{ minWidth: `${76 + block.columns.length * 170}px` }}>
+              <table className="w-full table-fixed border-separate border-spacing-0 text-sm" style={{ minWidth: `${64 + block.columns.length * 150}px` }}>
                 <thead>
                   <tr>
-                    <th className="sticky left-0 z-10 bg-slate-50 border-b border-slate-200 px-3 py-2.5 text-left text-xs font-semibold text-slate-500 w-[76px]">Время</th>
+                    <th className="sticky left-0 z-10 bg-slate-50 dark:bg-[#0e0a1c] border-b border-slate-200 dark:border-white/10 w-16" />
                     {block.columns.map(c => (
-                      <th key={c.id} className="bg-slate-50 border-b border-l border-slate-200 px-3 py-2.5 text-left">
-                        <p className={`text-sm font-semibold ${c.kind === 'none' ? 'text-amber-700' : 'text-slate-800'}`}>{c.name}</p>
-                        {c.capacity && <p className="text-[11px] font-normal text-slate-500">до {c.capacity} мест</p>}
+                      <th key={c.id} className="bg-slate-50 dark:bg-[#0e0a1c] border-b border-l border-slate-200 dark:border-white/10 px-2.5 py-2 text-left font-normal">
+                        <span className={`text-[13px] font-semibold ${c.kind === 'none' ? 'text-amber-700' : 'text-slate-800 dark:text-slate-100'}`}>{c.name}</span>
+                        {c.capacity && <span className="ml-1.5 text-[11px] text-slate-400">{c.capacity} мест</span>}
                       </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
                   {block.rows.map(row => {
-                    const live = block.days.includes(todayKey) && row.start && nowMin >= toMinutes(row.start) && nowMin < toMinutes(row.end)
+                    const live = isLiveRow(row)
                     return (
-                      <tr key={row.label} className={live ? 'bg-blue-50/60 dark:bg-blue-500/10' : ''}>
-                        <td className={`sticky left-0 z-10 border-b border-slate-100 px-3 py-2 align-top ${live ? 'bg-blue-50 dark:bg-blue-950' : 'bg-white'}`}>
-                          <p className="text-xs font-bold text-slate-700 tabular-nums">{row.start || 'до'}</p>
-                          <p className="text-[11px] text-slate-400 tabular-nums">–{row.end}</p>
-                          {live && <p className="text-[10px] font-semibold text-blue-600 mt-0.5">сейчас</p>}
+                      <tr key={row.label}>
+                        <td className={`sticky left-0 z-10 border-b border-slate-100 dark:border-white/5 px-2 py-1.5 align-top ${live ? 'bg-blue-50 dark:bg-blue-950' : 'bg-white dark:bg-[#110d20]'}`}>
+                          <p className={`text-xs font-bold tabular-nums ${live ? 'text-blue-700 dark:text-blue-300' : 'text-slate-700 dark:text-slate-200'}`}>{row.start || 'до'}</p>
+                          <p className="text-[10px] text-slate-400 tabular-nums">{row.end}</p>
+                          {live && <p className="mt-0.5 text-[9px] font-bold uppercase tracking-wide text-blue-600">сейчас</p>}
                         </td>
-                        {row.cells.map((cell, ci) => {
-                          const shown = cell.filter(visible)
-                          return (
-                            <td key={ci} className="border-b border-l border-slate-100 p-1.5 align-top">
-                              {shown.length ? (
-                                <div className="space-y-1.5">
-                                  {shown.map(p => (
-                                    <GroupCard key={`${p.group.id}-${p.slot.start}`} placement={p}
-                                      color={PALETTE[colorOf(p.group.course)]}
-                                      teacherName={teacherNameOf(p.group)}
-                                      students={studentsOf(p.group)}
-                                      today={now}
-                                      onOpen={() => navigate(`/students?tab=groups&q=${encodeURIComponent(p.group.name)}`)} />
-                                  ))}
-                                </div>
-                              ) : cell.length ? (
-                                <div className="h-full min-h-[56px] rounded-xl bg-slate-50/60" />
-                              ) : (
-                                <div className="h-full min-h-[56px] rounded-xl border border-dashed border-slate-200 flex items-center justify-center text-[11px] text-slate-300 dark:border-white/10 dark:text-slate-600">свободно</div>
-                              )}
-                            </td>
-                          )
-                        })}
+                        {row.cells.map((cell, ci) => (
+                          <td key={ci} className={`border-b border-l border-slate-100 dark:border-white/5 p-1 align-top ${live ? 'bg-blue-50/40 dark:bg-blue-500/5' : ''}`}>
+                            <div className="space-y-1 min-h-[44px]">
+                              {cell.map(p => (
+                                <CellCard key={`${p.group.id}-${p.slot.start}`} p={p} color={colorOf(p.group.course)}
+                                  teacher={teacherNameOf(p.group)} students={studentsOf(p.group)} dim={dimmed(p)}
+                                  rowStart={row.start} rowEnd={row.end} onOpen={() => open(p.group, p)} />
+                              ))}
+                            </div>
+                          </td>
+                        ))}
                       </tr>
                     )
                   })}
@@ -373,27 +453,77 @@ export default function RoomsView() {
             </div>
           </div>
 
-          {legend.length > 0 && (
-            <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-600">
-              {legend.map(label => (
-                <span key={label} className="flex items-center gap-1.5">
-                  <span className={`w-2.5 h-2.5 rounded-full ${DOT[colorOf(label)]}`} /> {label}
-                </span>
-              ))}
-            </div>
-          )}
+          {/* ─── Phone: by time, busy rooms as cards, free rooms in one line ─── */}
+          <div className="md:hidden space-y-2">
+            {block.rows.map(row => {
+              const live = isLiveRow(row)
+              const busy = row.cells.map((cell, i) => ({ col: block.columns[i], cell })).filter(x => x.cell.length)
+              const free = roomCols.filter(c => !row.cells[block.columns.indexOf(c)].length)
+              return (
+                <section key={row.label} className={`rounded-xl border p-2.5 ${live ? 'border-blue-300 bg-blue-50/50 dark:bg-blue-500/5' : 'border-slate-200 dark:border-white/10 bg-white/70 dark:bg-white/5'}`}>
+                  <div className="flex items-center gap-2 mb-1.5">
+                    <p className="text-sm font-bold text-slate-800 dark:text-slate-100 tabular-nums">{row.start ? `${row.start}–${row.end}` : row.label}</p>
+                    {live && <span className="text-[10px] font-bold uppercase text-blue-600">сейчас</span>}
+                    <span className="ml-auto text-[11px] text-slate-400">{busy.length ? `${busy.reduce((s, x) => s + x.cell.length, 0)} ${plural(busy.reduce((s, x) => s + x.cell.length, 0), 'группа', 'группы', 'групп')}` : 'все свободны'}</span>
+                  </div>
+                  {busy.length > 0 && (
+                    <div className="space-y-1.5">
+                      {busy.flatMap(({ col, cell }) => cell.map(p => (
+                        <div key={`${col.id}-${p.group.id}-${p.slot.start}`} className="flex items-stretch gap-2">
+                          <span className="shrink-0 w-[72px] pt-1.5 text-[11px] font-medium text-slate-500 leading-tight">{col.name}</span>
+                          <div className="flex-1 min-w-0">
+                            <CellCard p={p} color={colorOf(p.group.course)} teacher={teacherNameOf(p.group)} students={studentsOf(p.group)}
+                              dim={dimmed(p)} rowStart={row.start} rowEnd={row.end} onOpen={() => open(p.group, p)} />
+                          </div>
+                        </div>
+                      )))}
+                    </div>
+                  )}
+                  {busy.length > 0 && free.length > 0 && (
+                    <p className="mt-1.5 text-[11px] text-slate-400">Свободны: {free.map(c => c.name).join(', ')}</p>
+                  )}
+                </section>
+              )
+            })}
+          </div>
+
+          {/* ─── Legend: colours = course, marks = status ─── */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-500">
+            {legend.map(label => (
+              <span key={label} className="inline-flex items-center gap-1.5">
+                <span className={`w-2.5 h-2.5 rounded-sm ${colorOf(label).dot}`} /> {label}
+              </span>
+            ))}
+            <span className="inline-flex items-center gap-1"><Rocket size={12} className="text-sky-600" /> скоро старт</span>
+            <span className="inline-flex items-center gap-1"><CalendarX size={12} className="text-amber-600" /> дата окончания прошла</span>
+            <span className="inline-flex items-center gap-1"><AlertTriangle size={12} className="text-red-500" /> пересечение</span>
+            <span className="inline-flex items-center gap-1"><ChevronRight size={12} /> нажмите на группу — подробности</span>
+          </div>
         </>
       )}
 
-      {noTime.length > 0 && totalPlaced > 0 && (
-        <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-800 dark:bg-amber-400/10 dark:border-amber-400/30 dark:text-amber-200">
-          <p className="font-medium flex items-center gap-1.5"><AlertTriangle size={15} /> Не в сетке — групп без дней и времени: {noTime.length}</p>
-          <p className="mt-1 text-xs">{noTime.slice(0, 12).map(g => g.name).join(', ')}{noTime.length > 12 ? ` и ещё ${noTime.length - 12}` : ''}. Укажите расписание в карточке группы.</p>
-        </div>
+      {details}
+
+      {showNoTime && (
+        <Modal isOpen onClose={() => setShowNoTime(false)} title={`Без дней и времени: ${noTime.length}`} size="md">
+          <p className="text-sm text-slate-500 mb-3">Эти группы не попадают в сетку. Укажите у них дни, время и кабинет.</p>
+          <div className="divide-y divide-slate-100 dark:divide-white/10">
+            {noTime.map(g => (
+              <div key={g.id} role="button" tabIndex={0}
+                onClick={() => navigate(`/students?tab=groups&q=${encodeURIComponent(g.name)}`)}
+                onKeyDown={e => { if (e.key === 'Enter') navigate(`/students?tab=groups&q=${encodeURIComponent(g.name)}`) }}
+                className="flex items-center gap-2 py-2.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-white/5 rounded-lg px-2">
+                <span className="font-medium text-slate-800 dark:text-slate-100">{g.name}</span>
+                <span className="text-xs text-slate-500 truncate">{[g.course, teacherNameOf(g)].filter(Boolean).join(' · ')}</span>
+                <ChevronRight size={15} className="ml-auto text-slate-400 shrink-0" />
+              </div>
+            ))}
+          </div>
+        </Modal>
       )}
 
       {importing && (
-        <SheetImportModal defaultBranch={branchId || defaultBranch} onClose={() => setImporting(null)}
+        <SheetImportModal defaultBranch={branch} onClose={() => setImporting(null)}
           preset={importing === 'current' ? { ...CURRENT_PRESET, items: currentGroupItems() } : null} />
       )}
     </div>
