@@ -5,7 +5,7 @@ import { api } from '../backend/api'
 import { useData } from '../contexts/DataContext'
 import { sameBranch } from '../utils/branchMatch'
 import {
-  parseRoomSheet, sheetGroups, planImport, groupDocFromRow, scheduleLine,
+  parseRoomSheet, sheetGroups, planImport, groupDocFromRow, scheduleLine, normalizeGroupName, groupCode,
 } from '../utils/roomSheet'
 
 // One-time move of the room grid from the school's Google Sheet into the
@@ -19,9 +19,13 @@ const shortDate = (iso) => {
   return m ? `${m[2]}.${m[1]}` : '?'
 }
 
+// «14.09-1» → «14.9»: the code without the «-N» of split groups
+const baseCode = (name) => groupCode(name).replace(/-\d+$/, '')
+
 const field = 'w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs'
 
-export default function SheetImportModal({ defaultBranch, onClose }) {
+// preset: { items, source, title, intro } — a ready list instead of a sheet link
+export default function SheetImportModal({ defaultBranch, onClose, preset = null }) {
   const { branches, groups, rooms, teachers, courses, addRoom, addGroup, updateGroup } = useData()
   const [step, setStep] = useState('link') // link | preview | saving | done
   const [url, setUrl] = useState('')
@@ -43,8 +47,12 @@ export default function SheetImportModal({ defaultBranch, onClose }) {
     e?.preventDefault()
     setLoading(true); setError('')
     try {
-      const { rows: cells } = await api('/api/admin/schedule/sheet-rows', { method: 'POST', body: { url: url.trim() } })
-      const items = sheetGroups(parseRoomSheet(cells))
+      let items
+      if (preset) items = preset.items
+      else {
+        const { rows: cells } = await api('/api/admin/schedule/sheet-rows', { method: 'POST', body: { url: url.trim() } })
+        items = sheetGroups(parseRoomSheet(cells))
+      }
       if (!items.length) throw new Error('На этом листе не нашлось сетки «кабинеты × время» с карточками групп. Проверьте, что ссылка ведёт на нужный лист.')
       const plan = planImport(items, { courses, teachers, branchTeachers, branchRooms, branchGroups })
       setRoomPlan(plan.rooms)
@@ -55,6 +63,13 @@ export default function SheetImportModal({ defaultBranch, onClose }) {
     } finally {
       setLoading(false)
     }
+  }
+
+  // groups already in the system whose name looks like a row that is about to be created
+  const lookalikes = (r) => {
+    if (r.groupId) return []
+    const n = normalizeGroupName(r.name), c = baseCode(r.name)
+    return branchGroups.filter(g => normalizeGroupName(g.name) === n || (c && baseCode(g.name) === c))
   }
 
   const setRow = (i, patch) => setRows(rs => rs.map((r, k) => (k === i ? { ...r, ...patch } : r)))
@@ -90,7 +105,7 @@ export default function SheetImportModal({ defaultBranch, onClose }) {
     for (const row of included) {
       const existing = row.groupId ? groups.find(g => g.id === row.groupId) : null
       try {
-        const doc = groupDocFromRow(row, { branch, roomIds, rooms: allRooms, existing })
+        const doc = groupDocFromRow(row, { branch, roomIds, rooms: allRooms, existing, source: preset?.source || 'sheet' })
         if (existing) { await updateGroup(existing.id, doc); updated++ }
         else { await addGroup(doc); created++ }
       } catch (err) {
@@ -102,7 +117,7 @@ export default function SheetImportModal({ defaultBranch, onClose }) {
     setStep('done')
   }
 
-  const title = step === 'link' ? 'Перенос расписания из Google Таблицы'
+  const title = step === 'link' ? (preset?.title || 'Перенос расписания из Google Таблицы')
     : step === 'preview' ? `Проверьте перед переносом: ${rows.length} групп`
       : step === 'saving' ? 'Переносим…' : 'Готово'
 
@@ -112,15 +127,24 @@ export default function SheetImportModal({ defaultBranch, onClose }) {
         <form onSubmit={load} className="space-y-4">
           <div className="flex items-start gap-3 text-sm text-slate-600">
             <Sheet size={20} className="text-emerald-600 shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <p>Каждая карточка листа станет группой: кабинет, дни, время, учитель, даты старта и окончания. Группы с таким же названием, которые уже есть в системе, обновятся, а не продублируются.</p>
-              <p>Откройте лист с сеткой кабинетов и скопируйте ссылку из адресной строки, в ней есть <code className="text-xs bg-slate-100 px-1 rounded">#gid=…</code>. Таблица должна быть открыта по ссылке. Перед записью вы увидите всё, что будет перенесено.</p>
-            </div>
+            {preset ? (
+              <div className="space-y-1">
+                <p>{preset.intro}</p>
+                <p>Группы с тем же названием, которые уже есть в системе, обновятся, а не продублируются. Перед записью вы увидите всё и сможете поправить.</p>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <p>Каждая карточка листа станет группой: кабинет, дни, время, учитель, даты старта и окончания. Группы с таким же названием, которые уже есть в системе, обновятся, а не продублируются.</p>
+                <p>Откройте лист с сеткой кабинетов и скопируйте ссылку из адресной строки, в ней есть <code className="text-xs bg-slate-100 px-1 rounded">#gid=…</code>. Таблица должна быть открыта по ссылке. Перед записью вы увидите всё, что будет перенесено.</p>
+              </div>
+            )}
           </div>
-          <div className="grid sm:grid-cols-[1fr_220px] gap-3">
-            <input type="url" required value={url} onChange={e => setUrl(e.target.value)}
-              placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=…"
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+          <div className={`grid gap-3 ${preset ? 'sm:grid-cols-[220px]' : 'sm:grid-cols-[1fr_220px]'}`}>
+            {!preset && (
+              <input type="url" required value={url} onChange={e => setUrl(e.target.value)}
+                placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=…"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+            )}
             <select value={branch} onChange={e => setBranch(e.target.value)}
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" aria-label="Филиал">
               {branches.map(b => <option key={b.id} value={b.id}>Филиал: {b.name}</option>)}
@@ -129,9 +153,9 @@ export default function SheetImportModal({ defaultBranch, onClose }) {
           {error && <p className="text-sm text-red-600 flex items-start gap-1.5"><AlertTriangle size={15} className="mt-0.5 shrink-0" /> {error}</p>}
           <div className="flex justify-end gap-2">
             <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-slate-600 bg-slate-100 rounded-xl hover:bg-slate-200">Отмена</button>
-            <button type="submit" disabled={loading || !url.trim()}
+            <button type="submit" disabled={loading || (!preset && !url.trim())}
               className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2">
-              {loading ? <RefreshCw size={15} className="animate-spin" /> : <Download size={15} />} Прочитать лист
+              {loading ? <RefreshCw size={15} className="animate-spin" /> : <Download size={15} />} {preset ? 'Показать группы' : 'Прочитать лист'}
             </button>
           </div>
         </form>
@@ -170,8 +194,21 @@ export default function SheetImportModal({ defaultBranch, onClose }) {
                       <p className="flex items-center gap-1"><Clock size={11} className="shrink-0" /> {scheduleLine(r.slots)}</p>
                       <p className="flex items-center gap-1"><MapPin size={11} className="shrink-0" />
                         {r.slots.map(s => s.online ? 'онлайн' : s.room.name).filter((v, k, a) => a.indexOf(v) === k).join(', ')}
-                        <span className="ml-1 tabular-nums">· {shortDate(r.startDate)} → {r.endDate ? shortDate(r.endDate) : 'не указано'}</span>
+                        <span className="ml-1 tabular-nums">· до {r.endDate ? shortDate(r.endDate) : 'не указано'}</span>
                       </p>
+                      <label className="flex items-center gap-1.5 pt-0.5">
+                        <span>Старт:</span>
+                        <input type="date" value={r.startDate || ''} disabled={!r.include}
+                          onChange={e => setRow(i, { startDate: e.target.value })}
+                          className={`px-1.5 py-0.5 bg-slate-50 border rounded-md text-xs ${r.startDate ? 'border-slate-200' : 'border-amber-300'}`} />
+                        {!r.startDate && <span className="text-amber-700">не указан</span>}
+                      </label>
+                      {r.include && lookalikes(r).length > 0 && (
+                        <p className="text-amber-700 dark:text-amber-300">
+                          <AlertTriangle size={11} className="inline -mt-0.5 mr-1" />
+                          В системе уже есть {lookalikes(r).map(g => `«${g.name}»`).join(', ')}. Если это та же группа, выберите её в «Группа в системе», иначе будет создана новая.
+                        </p>
+                      )}
                       {(r.students || r.notes.length > 0) && (
                         <p className="italic text-slate-500">{[r.students && `Студенты: ${r.students}`, ...r.notes].filter(Boolean).join(' · ')}</p>
                       )}
@@ -237,9 +274,9 @@ export default function SheetImportModal({ defaultBranch, onClose }) {
           <div className="flex items-start gap-3">
             <CheckCircle2 size={24} className="text-emerald-600 shrink-0" />
             <div className="text-sm text-slate-700">
-              <p className="font-semibold">Расписание перенесено в систему</p>
+              <p className="font-semibold">{preset ? 'Группы занесены в систему' : 'Расписание перенесено в систему'}</p>
               <p className="mt-0.5">Создано групп: {result.created}, обновлено: {result.updated}{result.rooms ? `, новых кабинетов: ${result.rooms}` : ''}.</p>
-              <p className="mt-1 text-slate-500">Дальше группы добавляются в системе, Google Таблицу больше вести не нужно.</p>
+              <p className="mt-1 text-slate-500">Дальше группы добавляются в системе{preset ? '' : ', Google Таблицу больше вести не нужно'}.</p>
             </div>
           </div>
           {result.errors.length > 0 && (
