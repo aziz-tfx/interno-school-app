@@ -174,7 +174,6 @@ export default function Automations() {
       extra: (
         <div className="mt-3 bg-blue-50 rounded-xl p-3 text-xs text-blue-700 space-y-1">
           <p>• Менеджеру приходит персональный список его студентов-должников</p>
-          <p>• В чат филиала — сводка срочных доплат (просрочено + ближайшие 3 дня)</p>
           <p>• Для ЛС менеджеру нужно заполнить <b>telegramChatId</b> в профиле сотрудника</p>
         </div>
       ),

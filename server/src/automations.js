@@ -170,10 +170,11 @@ export async function runAutomations(pool, { now = new Date(), send: realSend, l
         }
       }
 
-      // ─── 5. Manager installment lists + urgent list per branch ─────
+      // ─── 5. Manager installment lists (personal chats only) ─────────
+      // The daily «Доплаты — срочные» list in the branch group chats was
+      // removed at the school's request (2026-11).
       if (settings.managerDoplataAlerts !== false && tg.botToken) {
         const byManager = {}
-        const byBranch = {}
         for (const student of students) {
           if (student.status === 'frozen' || student.status === 'archived') continue
           const pays = latestFirst(paymentsOf(payments, student.id))
@@ -188,9 +189,6 @@ export async function runAutomations(pool, { now = new Date(), send: realSend, l
               name: student.name, phone: student.phone || '', debt, nextDate: nextDate || '', daysUntil: d,
               overdue: d !== null && d < 0, urgent: d !== null && d >= 0 && d <= 3,
             })
-          }
-          if (d !== null && d <= 3) {
-            (byBranch[student.branch || 'tashkent'] ||= []).push({ name: student.name, debt, daysUntil: d, nextDate })
           }
         }
 
@@ -214,19 +212,6 @@ export async function runAutomations(pool, { now = new Date(), send: realSend, l
           }
           if (list.length > 15) text += `\n... и ещё ${list.length - 15}`
           if (await send(tg.botToken, mgr.telegramChatId, text)) results.managerAlerts++
-        }
-
-        for (const [branch, list] of Object.entries(byBranch)) {
-          const chatId = chatFor(branch)
-          if (!chatId) continue
-          list.sort((a, b) => a.daysUntil - b.daysUntil)
-          let text = `📊 <b>Доплаты — срочные (${branch})</b>\n\n`
-          for (const s of list.slice(0, 20)) {
-            const when = s.daysUntil < 0 ? ' (просрочено)' : s.daysUntil === 0 ? ' (сегодня)' : ` (${s.daysUntil} дн.)`
-            text += `${s.daysUntil < 0 ? '🔴' : s.daysUntil === 0 ? '🟡' : '⚪️'} ${s.name} · ${fmt(s.debt)} сум · ${s.nextDate}${when}\n`
-          }
-          await send(tg.botToken, chatId, text)
-          results.managerAlerts++
         }
       }
     } catch (err) {
