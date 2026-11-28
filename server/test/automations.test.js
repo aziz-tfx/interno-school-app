@@ -42,7 +42,7 @@ test('dry run counts without sending or writing', async () => {
   const r = await run({ dryRun: true })
   assert.deepEqual(
     [r.reminders, r.studentReminders, r.debtors, r.blocked, r.managerAlerts, r.errors],
-    [1, 1, 1, 1, 2, []])
+    [1, 1, 1, 1, 1, []])
   assert.equal(sent.length, 0)
   assert.equal((await student('st-b')).status, 'active')
 })
@@ -51,10 +51,10 @@ test('rules of the old cron, on Postgres', async () => {
   const r = await run()
   assert.deepEqual(
     [r.reminders, r.studentReminders, r.debtors, r.blocked, r.managerAlerts, r.errors],
-    [1, 1, 1, 1, 2, []])
+    [1, 1, 1, 1, 1, []])
   const to = (chat) => sent.filter(m => m.chatId === chat).map(m => m.text)
   assert.match(to('-100')[0], /Анна[\s\S]*Долг: 600/)          // branch reminder, 3 days before
-  assert.match(to('-100')[1], /срочные[\s\S]*Борис[\s\S]*Анна/) // branch urgent list
+  assert.equal(to('-100').length, 1)                             // no daily urgent list in the branch chat
   assert.match(to('777')[0], /просрочена на 5 дн/)               // personal reminder
   assert.match(to('555')[0], /доплаты[\s\S]*Анна/)               // manager's list
   assert.equal(to('888').length + to('999').length, 0)
