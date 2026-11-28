@@ -410,9 +410,12 @@ export function planImport(items, { courses, branchTeachers, teachers, branchRoo
  * roomIds: sheet room short → room id in the system.
  */
 export function groupDocFromRow(row, { branch, roomIds, rooms, existing, source = 'sheet', now = new Date() }) {
-  const slots = row.slots.map(s => ({
-    days: s.days, start: s.start, end: s.end, online: s.online, roomId: s.online ? '' : (roomIds[s.room.short] || ''),
-  }))
+  // a slot the source gave no room gets the one picked in the preview ('online', a room id or '')
+  const pick = row.roomChoice || ''
+  const slots = row.slots.map(s => {
+    if (s.online || s.room) return { days: s.days, start: s.start, end: s.end, online: s.online, roomId: s.online ? '' : (roomIds[s.room.short] || '') }
+    return { days: s.days, start: s.start, end: s.end, online: pick === 'online', roomId: pick === 'online' ? '' : pick }
+  })
   const offline = slots.filter(s => !s.online)
   const firstRoomId = offline.find(s => s.roomId)?.roomId || ''
   const capacity = rooms.find(r => r.id === firstRoomId)?.capacity
