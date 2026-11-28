@@ -7,6 +7,13 @@ import { buildRoomGrid, groupsWithoutTime, upcomingGroups, daysUntilStart, group
 import { scheduleLine } from '../utils/roomSheet'
 import { directionKey, dayLabel, toMinutes, WEEKDAY_KEYS } from '../utils/roomSheet'
 import SheetImportModal from './SheetImportModal'
+import { currentGroupItems, CURRENT_GROUPS_SOURCE } from '../utils/currentGroups'
+
+const CURRENT_PRESET = {
+  source: CURRENT_GROUPS_SOURCE,
+  title: 'Занести актуальные группы школы',
+  intro: '23 активные группы из списка групп школы на 28.11.2026: учитель, дни и время, кабинет («Комната N»), дата окончания. Каждая станет группой в системе и появится в сетке кабинетов.',
+}
 
 // «Расписание» → «Кабинеты»: rooms across, time down, built from the
 // groups in the system (room + days + time of each group). A group made in
@@ -97,7 +104,7 @@ export default function RoomsView() {
   const [teacherFilter, setTeacherFilter] = useState('')
   const [onlyEnded, setOnlyEnded] = useState(false)
   const [show, setShow] = useState('all') // all | now | upcoming
-  const [importing, setImporting] = useState(false)
+  const [importing, setImporting] = useState(null) // null | 'sheet' | 'current'
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 60_000)
@@ -141,6 +148,7 @@ export default function RoomsView() {
   const studentsOf = (g) => getGroupOfflineCount(g.name) + getGroupOnlineCount(g.name)
   const totalPlaced = grid.reduce((s, b) => s + b.stats.groups, 0)
   const imported = groups.some(g => g.importedFrom === 'sheet')
+  const currentDone = groups.some(g => g.importedFrom === CURRENT_GROUPS_SOURCE)
   const visible = (p) => (!teacherFilter || teacherNameOf(p.group) === teacherFilter) &&
     (!onlyEnded || p.status === 'ended') &&
     (show === 'all' || (show === 'upcoming' ? p.status === 'upcoming' : p.status !== 'upcoming'))
@@ -169,10 +177,16 @@ export default function RoomsView() {
           Сетка строится из групп: кабинет, дни и время берутся из карточки группы. Новая группа появится здесь сразу после создания.
         </p>
         {isAdmin && totalPlaced > 0 && (
-          <button onClick={() => setImporting(true)}
-            className="shrink-0 flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-slate-100 text-slate-700 rounded-xl hover:bg-slate-200">
-            <Sheet size={14} /> {imported ? 'Перенести из таблицы ещё раз' : 'Перенести из Google Таблицы'}
-          </button>
+          <div className="shrink-0 flex flex-wrap gap-2">
+            <button onClick={() => setImporting('current')}
+              className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl ${currentDone ? 'bg-slate-100 text-slate-700 hover:bg-slate-200' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
+              <Upload size={14} /> {currentDone ? 'Занести актуальные группы ещё раз' : 'Занести актуальные группы (23)'}
+            </button>
+            <button onClick={() => setImporting('sheet')}
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-slate-100 text-slate-700 rounded-xl hover:bg-slate-200">
+              <Sheet size={14} /> {imported ? 'Перенести из таблицы ещё раз' : 'Перенести из Google Таблицы'}
+            </button>
+          </div>
         )}
       </div>
 
@@ -233,14 +247,20 @@ export default function RoomsView() {
           <p className="font-semibold text-slate-800">В этом филиале пока нет групп с кабинетом и временем</p>
           <p className="text-sm text-slate-500 mt-1 max-w-xl mx-auto">
             {isAdmin
-              ? 'Перенесите текущее расписание из Google Таблицы: каждая карточка станет группой с кабинетом, днями, временем, учителем и датами. Дальше группы добавляются в системе.'
+              ? 'Занесите актуальные группы школы: каждая станет группой с кабинетом, днями, временем, учителем и датами. Дальше группы добавляются в системе.'
               : 'Когда у групп будут указаны кабинет, дни и время, они появятся здесь.'}
           </p>
           {isAdmin && (
-            <button onClick={() => setImporting(true)}
-              className="mt-4 inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 text-white text-sm font-medium rounded-xl hover:bg-blue-700">
-              <Upload size={16} /> Перенести из Google Таблицы
-            </button>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <button onClick={() => setImporting('current')}
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 text-white text-sm font-medium rounded-xl hover:bg-blue-700">
+                <Upload size={16} /> Занести актуальные группы (23)
+              </button>
+              <button onClick={() => setImporting('sheet')}
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-100 text-slate-700 text-sm font-medium rounded-xl hover:bg-slate-200">
+                <Sheet size={16} /> Перенести из Google Таблицы
+              </button>
+            </div>
           )}
         </div>
       ) : block && (
@@ -373,7 +393,8 @@ export default function RoomsView() {
       )}
 
       {importing && (
-        <SheetImportModal defaultBranch={branchId || defaultBranch} onClose={() => setImporting(false)} />
+        <SheetImportModal defaultBranch={branchId || defaultBranch} onClose={() => setImporting(null)}
+          preset={importing === 'current' ? { ...CURRENT_PRESET, items: currentGroupItems() } : null} />
       )}
     </div>
   )

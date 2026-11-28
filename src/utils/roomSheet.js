@@ -252,6 +252,12 @@ const sortDays = (days) => DAY_ORDER.filter(d => days.includes(d))
 export const normalizeGroupName = (s) =>
   clean(s).toLowerCase().replace(/\s+/g, ' ').replace(/(^|[^\d])0(\d)/g, '$1$2')
 
+/** The code a group name starts with: «14.09-1 (Дизайн интерьера)» → «14.9-1»; '' if none */
+export const groupCode = (s) => {
+  const m = normalizeGroupName(s).match(/^(\d{1,2}\.\d{1,2}(?:-\d+)?)(?=$|[\s(])/)
+  return m ? m[1] : ''
+}
+
 /**
  * The sheet's cards → one item per group. The same group often sits in
  * several cells (both halves of the week, a second room, the «Онлайн»
@@ -377,8 +383,15 @@ export function planImport(items, { courses, branchTeachers, teachers, branchRoo
   const rows = items.map(it => {
     const teacherId = matchTeacher(it.speaker, branchTeachers) || matchTeacher(it.speaker, teachers)
     const names = new Set([normalizeGroupName(it.name), it.tgName && normalizeGroupName(it.tgName)].filter(Boolean))
-    let candidates = (branchGroups || []).filter(g => names.has(normalizeGroupName(g.name)))
-    if (candidates.length > 1 && teacherId) candidates = candidates.filter(g => String(g.teacherId) === String(teacherId))
+    // same name, or the same code at the start («28.08» ↔ «28.08 (Дизайн интерьера)»)
+    const code = groupCode(it.name)
+    let candidates = (branchGroups || []).filter(g => names.has(normalizeGroupName(g.name)) || (code && groupCode(g.name) === code))
+    if (candidates.length > 1) {
+      const live = candidates.filter(g => g.status !== 'archived')
+      if (live.length) candidates = live
+    }
+    // a group with another teacher is a different group, whatever its name
+    if (teacherId) candidates = candidates.filter(g => !g.teacherId || String(g.teacherId) === String(teacherId))
     const match = candidates.length === 1 && !claimed.has(candidates[0].id) ? candidates[0] : null
     if (match) claimed.add(match.id)
     return {
@@ -396,7 +409,7 @@ export function planImport(items, { courses, branchTeachers, teachers, branchRoo
  * One preview row → the fields written to the group.
  * roomIds: sheet room short → room id in the system.
  */
-export function groupDocFromRow(row, { branch, roomIds, rooms, existing, now = new Date() }) {
+export function groupDocFromRow(row, { branch, roomIds, rooms, existing, source = 'sheet', now = new Date() }) {
   const slots = row.slots.map(s => ({
     days: s.days, start: s.start, end: s.end, online: s.online, roomId: s.online ? '' : (roomIds[s.room.short] || ''),
   }))
@@ -416,14 +429,14 @@ export function groupDocFromRow(row, { branch, roomIds, rooms, existing, now = n
     status: existing?.status === 'full' ? 'full' : 'active',
     teacherId: row.teacherId === '' || row.teacherId == null ? null : row.teacherId,
     teacherName: row.speaker || '',
-    importedFrom: 'sheet',
+    importedFrom: source,
     importedAt: now.toISOString(),
     sheetNote: note,
   }
   if (!existing) {
     doc.name = row.name
     doc.maxOffline = capacity || 15
-    doc.language = 'ru'
+    doc.language = row.language || 'ru'
   }
   return doc
 }
