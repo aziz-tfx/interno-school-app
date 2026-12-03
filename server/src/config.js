@@ -51,5 +51,10 @@ export function loadConfig(env = process.env) {
     stateDir: env.STATE_DIR || '/app/state',
     // Login / password attempts per minute per IP (brute-force guard)
     authRateLimit: Number(env.AUTH_RATE_LIMIT || (isTest ? 10_000 : 10)),
+    // Time tracking: the server calls the office's face terminal at the
+    // address an admin enters — public addresses only, so nobody can point
+    // it at the database or the API itself. 'on' lifts that (a VPN to the
+    // office); tests run a fake terminal on localhost.
+    timeclockAllowPrivate: env.TIMECLOCK_ALLOW_PRIVATE === 'on' || isTest,
   }
 }

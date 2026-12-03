@@ -33,6 +33,7 @@ import {
   Bot,
   SquareKanban,
   CalendarCheck,
+  Fingerprint,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
@@ -81,6 +82,8 @@ export default function Sidebar({ open, onClose }) {
   const allNavItems = [
     // What this person has to do today — every staff role has one
     { to: '/today', icon: CalendarCheck, label: t('sidebar.my_day'), permission: null },
+    // Учёт времени (Face ID): everyone sees their own time, managers the school's
+    ...(USE_SERVER ? [{ to: '/timeclock', icon: Fingerprint, label: 'Учёт времени', permission: null }] : []),
     { to: '/dashboard', icon: LayoutDashboard, label: t('sidebar.dashboard'), permission: 'dashboard' },
     { to: '/branches', icon: Building2, label: t('sidebar.branches'), permission: 'branches' },
     // Операционный экран филиала — только для операционных ролей

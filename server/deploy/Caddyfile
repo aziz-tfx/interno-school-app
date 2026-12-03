@@ -14,3 +14,16 @@
 		-Server
 	}
 }
+
+# Face terminals (Hikvision, see src/routes/timeclock.js) on firmware that
+# can't post over HTTPS: only their event path is served over plain HTTP —
+# the secret token in it is the only thing a listener could see, and it only
+# lets one add arrivals. Everything else on port 80 still goes to HTTPS.
+http://{$API_DOMAIN} {
+	handle /api/timeclock/hik/* {
+		reverse_proxy api:3000
+	}
+	handle {
+		redir https://{host}{uri} permanent
+	}
+}
