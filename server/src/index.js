@@ -8,6 +8,7 @@ import { runFollowUps, runAgentHealthChecks } from './vercel/_lib/aiAgent.js'
 import { startAmoMirror } from './vercel/_lib/amoMirror.js'
 import { resolvePayme } from './vercel/_lib/tenantConfig.js'
 import { syncAllCalls } from './routes/crm/telephony.js'
+import { pullAllDevices } from './routes/timeclock.js'
 
 // A background job (amoCRM mirror, AI agent sweep, calls sync…) whose promise
 // fails without a .catch would otherwise end the process — taking the whole
@@ -70,6 +71,18 @@ setInterval(async () => {
   syncingCalls = true
   try { await syncAllCalls(pool, app.log) } finally { syncingCalls = false }
 }, 5 * 60_000).unref()
+
+// Face terminals the server can reach: fetch recognitions the push missed
+// (office internet down, server restarting). Terminals without an address
+// rely on the push alone.
+let pullingTerminals = false
+setInterval(async () => {
+  if (pullingTerminals) return
+  pullingTerminals = true
+  try { await pullAllDevices(pool, app.log) } catch (err) {
+    app.log.error({ err }, 'timeclock: terminal catch-up failed')
+  } finally { pullingTerminals = false }
+}, 10 * 60_000).unref()
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {

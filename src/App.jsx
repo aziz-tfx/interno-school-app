@@ -28,6 +28,7 @@ const AiAgent = lazyPage(() => import('./pages/AiAgent'))
 const ContractTemplates = lazyPage(() => import('./pages/ContractTemplates'))
 const AmoPerformance = lazyPage(() => import('./pages/AmoPerformance'))
 const Crm = lazyPage(() => import('./pages/Crm'))
+const Timeclock = lazyPage(() => import('./pages/Timeclock'))
 const Schedule = lazyPage(() => import('./pages/Schedule'))
 const AuditLog = lazyPage(() => import('./pages/AuditLog'))
 const Automations = lazyPage(() => import('./pages/Automations'))
@@ -178,6 +179,9 @@ export default function App() {
         <Route path="contract-templates" element={
           <ProtectedRoute permission="settings"><ContractTemplates /></ProtectedRoute>
         } />
+        {USE_SERVER && (
+          <Route path="timeclock" element={user.role === 'student' ? <Navigate to="/" /> : <Timeclock />} />
+        )}
         {USE_SERVER && (
           <Route path="crm" element={
             <ProtectedRoute permission="crm"><Crm /></ProtectedRoute>
