@@ -20,11 +20,9 @@
 //   POST   /api/timeclock/devices/:id/check     test the connection
 //   POST   /api/timeclock/devices/:id/pull      fetch the terminal's log for a period
 //
-// Who sees what:
-//   owner, admin, hr                 everything, and change it
-//   branch_director, branch_admin    everybody's time (the app narrows to their branch)
-//   accountant, financier            everybody's time and pay, read only
-//   anyone else                      their own time only, no pay
+// Who sees what: only the school's owner and admins — the whole section,
+// everybody's time and pay. Everyone else gets 403, their own time included
+// (the school decided the section stays with the management).
 
 import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises'
@@ -41,9 +39,9 @@ import {
   deviceInfo, upsertPerson, uploadFace, deletePerson, fetchAccessEvents, DeviceError,
 } from '../timeclock/hikvision.js'
 
-export const MANAGE_ROLES = new Set(['owner', 'admin', 'hr'])
-const VIEW_ROLES = new Set([...MANAGE_ROLES, 'branch_director', 'branch_admin', 'accountant', 'financier'])
-const PAY_ROLES = new Set([...MANAGE_ROLES, 'branch_director', 'accountant', 'financier'])
+export const MANAGE_ROLES = new Set(['owner', 'admin'])
+const VIEW_ROLES = MANAGE_ROLES
+const PAY_ROLES = MANAGE_ROLES
 
 const canManage = (u) => MANAGE_ROLES.has(u.role)
 const canViewAll = (u) => VIEW_ROLES.has(u.role)
@@ -116,7 +114,8 @@ export default async function timeclockRoutes(app, { pool, config }) {
   const staffOnly = async (req) => { if (isStudent(req.user)) throw forbidden() }
   const managers = async (req) => { if (!canManage(req.user)) throw forbidden() }
   const viewers = async (req) => { if (!canViewAll(req.user)) throw forbidden() }
-  const auth = (...checks) => ({ preHandler: [app.authenticate, staffOnly, ...checks] })
+  // every route of the section is for the owner and admins only
+  const auth = (...checks) => ({ preHandler: [app.authenticate, staffOnly, managers, ...checks] })
   const photoPath = (tenantId, employeeId) =>
     join(config.filesDir, 'timeclock', encodeURIComponent(tenantId), `${encodeURIComponent(employeeId)}.jpg`)
 

@@ -254,7 +254,7 @@ test('pushes from the terminal become arrivals and departures; repeats are ignor
   assert.equal(new Date(devices[0].lastEventAt).toISOString(), '2026-12-08T03:55:00.000Z')
 })
 
-test('the report: lateness, fines and pay; people see only their own time', async () => {
+test('the report: lateness, fines and pay; only the owner and admins see it', async () => {
   const rep = (await owner().get('/api/timeclock/report?month=2026-12')).json()
   const s = rep.people.find(p => p.employeeId === USERS.sales.id)
   const d7 = s.days.find(d => d.date === '2026-12-07')
@@ -267,13 +267,12 @@ test('the report: lateness, fines and pay; people see only their own time', asyn
   // the teacher has no schedule: present on no day, never absent
   assert.equal(rep.people.find(p => p.employeeId === USERS.teacher.id).totals.absentDays, 0)
 
-  // the sales manager sees their own row only, without pay
-  const mine = (await ctx.as('sales').get('/api/timeclock/report?month=2026-12')).json()
-  assert.deepEqual(mine.people.map(p => p.employeeId), [USERS.sales.id])
-  assert.equal(mine.people[0].pay, undefined)
-  assert.equal(mine.canSeePay, false)
-  const theirEvents = (await ctx.as('sales').get(`/api/timeclock/events?from=2026-12-01&to=2026-12-31&employeeId=${USERS.teacher.id}`)).json().events
-  assert.ok(theirEvents.every(e => e.employeeId === USERS.sales.id))
+  // the section is the owner's and admins' only: nobody else sees anything, their own time included
+  for (const who of ['sales', 'teacher']) {
+    for (const url of ['/api/timeclock/report?month=2026-12', '/api/timeclock/today', '/api/timeclock/events?from=2026-12-01&to=2026-12-31']) {
+      assert.equal((await ctx.as(who).get(url)).statusCode, 403, `${who} ${url}`)
+    }
+  }
   assert.equal((await ctx.as('student').get('/api/timeclock/report')).statusCode, 403)
   assert.deepEqual((await ctx.as('otherOwner').get('/api/timeclock/report?month=2026-12')).json().people, [])
 })
