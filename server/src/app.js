@@ -10,6 +10,7 @@ import jwt from '@fastify/jwt'
 import rateLimit from '@fastify/rate-limit'
 import { authenticate } from './auth.js'
 import { createRealtime } from './realtime.js'
+import { pruneTombstones } from './documents.js'
 import { createAmoLive } from './amoLive.js'
 import realtimeRoutes from './realtime.js'
 import authRoutes from './routes/auth.js'
@@ -41,6 +42,10 @@ export async function buildApp({ config, pool, telegram = { send: sendTelegram, 
     origin: config.corsOrigins.length ? config.corsOrigins : false,
     credentials: false,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    // The app is on another origin, so the browser asks permission (OPTIONS)
+    // before every call with a login token. Without this it asked again each
+    // 5 seconds — two round trips for almost every request.
+    maxAge: 86400,
   })
   // Per IP — a whole office sits behind one NAT address, so keep it generous.
   await app.register(rateLimit, { global: true, max: 3000, timeWindow: '1 minute' })
@@ -57,10 +62,17 @@ export async function buildApp({ config, pool, telegram = { send: sendTelegram, 
     return reply.code(status).send({ error: err.message })
   })
 
-  const realtime = createRealtime({ databaseUrl: config.databaseUrl, log: app.log })
+  const realtime = createRealtime({ databaseUrl: config.databaseUrl, pool, log: app.log })
   app.decorate('realtime', realtime)
   app.addHook('onReady', () => realtime.start())
   app.addHook('preClose', () => realtime.stop()) // open SSE streams would block close()
+
+  // Incremental sync keeps a note of deleted documents; old ones can go.
+  const prune = () => pruneTombstones(pool).catch(err => app.log.error({ err }, 'pruning tombstones failed'))
+  const pruneTimer = setInterval(prune, 24 * 3600_000)
+  pruneTimer.unref()
+  app.addHook('onReady', prune)
+  app.addHook('onClose', () => clearInterval(pruneTimer))
 
   // Also what deploy/autodeploy.sh last did and the public key to encrypt
   // keys for this server with — so both can be checked from outside.

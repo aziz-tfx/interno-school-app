@@ -44,8 +44,8 @@ export class ApiError extends Error {
  * Call the API. Returns the parsed JSON body; throws ApiError on non-2xx
  * and on network failure (status 0).
  */
-export async function api(path, { method = 'GET', body, auth = true } = {}) {
-  const headers = {}
+export async function api(path, { method = 'GET', body, auth = true, headers: extra } = {}) {
+  const headers = { ...extra }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   const token = auth ? getToken() : ''
   if (token) headers.Authorization = `Bearer ${token}`

@@ -1,7 +1,9 @@
 // Firestore-shaped REST API over the ERP document tables.
 //
 //   GET    /api/collections/:name?where=[[f,op,v],…]&orderBy=f&direction=desc&limit=&offset=
-//   GET    /api/collections/:name/:id
+//   GET    /api/collections/:name/changes?since=&after=   only what changed (documents.js)
+//   GET    /api/collections/:name/:id[?v=]   v = the version the caller has
+//          (both also take these values in an X-Sync header)
 //   POST   /api/collections/:name              addDoc     → { id, … }
 //   PUT    /api/collections/:name/:id[?merge=1] setDoc
 //   PATCH  /api/collections/:name/:id          updateDoc  (dotted paths, $increment…)
@@ -10,7 +12,7 @@
 //                                               writeBatch — all or nothing
 
 import { tx } from '../db.js'
-import { listDocs, getDocument, writeDoc, deleteDocument, MAX_BATCH } from '../documents.js'
+import { listDocsJson, listChanges, getDocument, writeDoc, deleteDocument, MAX_BATCH } from '../documents.js'
 import { badRequest, notFound } from '../lib/errors.js'
 import { limitConcurrency } from '../lib/limit.js'
 
@@ -30,19 +32,35 @@ function parseWhere(raw) {
 export default async function collectionRoutes(app, { pool }) {
   const auth = { preHandler: app.authenticate }
 
-  // A list can be thousands of documents (payments?limit=5000). Build only a
-  // few at a time and turn each into its JSON text before the next starts, so
-  // the rows' objects are garbage at once instead of piling up in the heap.
+  // A list can be thousands of documents (payments?limit=5000). PostgreSQL
+  // hands it over as ready JSON text; only a few at a time, so several big
+  // answers never sit in memory together.
+  const JSON_TYPE = 'application/json; charset=utf-8'
   app.get('/api/collections/:name', auth, async (req, reply) => {
     const { where, orderBy, direction, limit, offset } = req.query
     const opts = { where: parseWhere(where), orderBy, direction, limit, offset }
-    const body = await listSlot(async () => JSON.stringify(await listDocs(pool, req.user, req.params.name, opts)))
-    return reply.type('application/json; charset=utf-8').send(body)
+    const body = await listSlot(() => listDocsJson(pool, req.user, req.params.name, opts))
+    return reply.type(JSON_TYPE).send(body)
+  })
+
+  app.get('/api/collections/:name/changes', auth, async (req, reply) => {
+    // The app sends "since;after" in X-Sync so the URL stays the same from
+    // one sync to the next (see fetchChanges in the frontend's serverStore.js)
+    const [hSince, hAfter] = String(req.headers['x-sync'] ?? '').split(';')
+    const since = req.query.since ?? hSince
+    const after = req.query.after ?? (hAfter ? decodeURIComponent(hAfter) : undefined)
+    const { limit } = req.query
+    const c = await listSlot(() => listChanges(pool, req.user, req.params.name, { since, after, limit }))
+    const head = JSON.stringify({ reset: c.reset, deleted: c.deleted, cursor: c.cursor, next: c.next })
+    return reply.type(JSON_TYPE).send(`${head.slice(0, -1)},"rows":${c.rows}}`)
   })
 
   app.get('/api/collections/:name/:id', auth, async (req) => {
     const doc = await getDocument(pool, req.user, req.params.name, req.params.id)
     if (!doc) throw notFound('Документ не найден')
+    // the caller already has this version — don't send the document again
+    const have = req.query.v ?? req.headers['x-sync']
+    if (have != null && String(doc.v) === String(have)) return { id: doc.id, v: doc.v, unchanged: true }
     return doc
   })
 
