@@ -227,6 +227,14 @@ Telegram-бот и чаты, amoCRM, OnlinePBX, ключ ИИ-помощника
 те же функции (`getDocs`, `onSnapshot`, `setDoc`…), которые по флагу работают через Firestore или через
 API (`src/backend/serverStore.js`, живые обновления по SSE).
 
+**Как данные попадают на экран.** Слушатель (`onSnapshot`) показывает данные в три шага:
+1. сразу — копию с прошлого визита, которая хранится в браузере (IndexedDB, `src/backend/localCache.js`);
+2. затем запрашивает у сервера только то, что изменилось с тех пор (`/changes`), а не всю коллекцию;
+3. дальше изменения приходят по SSE вместе с самим документом — повторный запрос не нужен.
+
+Свои правки показываются из ответа сервера на запись. Копия привязана к школе и учётной записи и
+стирается при выходе; раз в 12 часов коллекция перечитывается целиком для подстраховки.
+
 **Превью для проверки** (прод не трогаем):
 1. Vercel → Project → Settings → Environment Variables: добавить `VITE_BACKEND=server` и
    `VITE_API_URL=https://api.interno.uz` **только для Preview и ветки** `server-preview`.
@@ -315,7 +323,8 @@ DATABASE_URL=postgres://localhost/interno JWT_SECRET=$(openssl rand -base64 48) 
 | `GET /api/collections/:name?where=[["field","==",v]]&orderBy=&direction=&limit=` | список, как `getDocs(query(...))` |
 | `GET/PUT(?merge=1)/PATCH/DELETE /api/collections/:name/:id`, `POST /api/collections/:name` | `getDoc/setDoc/updateDoc/deleteDoc/addDoc` |
 | `POST /api/batch` `{ops:[{op, collection, id, data}]}` | `writeBatch`, всё или ничего |
-| `POST /api/realtime/ticket` → `GET /api/realtime?ticket=&collections=students,crm_leads` | SSE: `{collection, id, op}` |
+| `GET /api/collections/:name/changes` (заголовок `X-Sync: <cursor>` или `?since=`) | только изменившееся с прошлого раза: `{reset, rows, deleted, cursor, next}` |
+| `POST /api/realtime/ticket` → `GET /api/realtime?ticket=&collections=students,crm_leads` | SSE: `{collection, id, op, data, v}` (CRM-таблицы — без `data`) |
 | `GET/POST /api/crm/pipelines`, `PATCH /api/crm/pipelines/:id`, `POST /api/crm/pipelines/:id/stages`, `PATCH/DELETE /api/crm/stages/:id` | воронки |
 | `GET /api/crm/board?pipelineId=&q=&responsibleId=` | канбан: этапы с количеством, суммой и сделками |
 | `GET/POST /api/crm/leads`, `GET/PATCH/DELETE /api/crm/leads/:id` | сделки; смена `stageId` пишется в историю |

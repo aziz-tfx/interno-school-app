@@ -2,9 +2,14 @@
 //
 // Table triggers NOTIFY 'changes' with {table, tenant, id, op} (see
 // 001_core.sql). One LISTEN connection per process fans these out over
-// Server-Sent Events to the browsers of that school. Events carry only ids:
-// the client re-fetches the document through the normal API, which applies
-// all access rules.
+// Server-Sent Events to the browsers of that school.
+//
+// NOTIFY carries only ids (payloads are capped at 8 KB). For the document
+// tables the changed rows are read here once and sent along with the event
+// to everyone allowed to see them, so a browser shows the change at once
+// instead of asking for the document back. A student gets a row only when
+// the access rules of collections.js say it is theirs; otherwise the event
+// says `hidden` (drop it if you have it). CRM tables still send ids only.
 //
 // EventSource can't send an Authorization header and tokens in URLs end up
 // in access logs, so the client first trades its JWT for a single-use
@@ -12,15 +17,18 @@
 
 import { randomBytes } from 'node:crypto'
 import pg from 'pg'
-import { getCollection, canRead, TABLE_TO_COLLECTION, isStudent } from './collections.js'
+import { getCollection, canRead, TABLE_TO_COLLECTION, isStudent, ownsDoc } from './collections.js'
+import { V_SQL } from './documents.js'
 
 const TICKET_TTL_MS = 60_000
 const HEARTBEAT_MS = 25_000 // keep proxies from closing idle streams
+const MAX_INLINE = 256 * 1024
+const BATCH_MS = 15         // changes of one write (a batch, a sale) are read back together
 const CRM_TABLES = new Set(['crm_leads', 'crm_tasks', 'crm_activities', 'crm_stages', 'crm_files', 'crm_contacts'])
 // Staff-only channels that aren't tables: 'amo' = "the school's amoCRM changed" (amoLive.js)
 const STAFF_CHANNELS = new Set([...CRM_TABLES, 'amo'])
 
-export function createRealtime({ databaseUrl, log }) {
+export function createRealtime({ databaseUrl, pool, log }) {
   const tickets = new Map()     // ticket → { user, expiresAt }
   const subscribers = new Set() // { user, tables:Set, send, close }
   let listener = null
@@ -32,7 +40,7 @@ export function createRealtime({ databaseUrl, log }) {
     client.on('notification', (msg) => {
       let evt
       try { evt = JSON.parse(msg.payload) } catch { return }
-      dispatch(evt)
+      enqueue(evt)
     })
     client.on('error', (err) => {
       log.error({ err }, 'realtime listener lost')
@@ -51,14 +59,79 @@ export function createRealtime({ databaseUrl, log }) {
     }
   }
 
-  function dispatch(evt) {
+  // ── From a notification to the browsers ──────────────────────────────
+  let queue = []
+  let flushTimer = null
+  let flushing = Promise.resolve()
+
+  function enqueue(evt) {
+    queue.push(evt)
+    if (!flushTimer) flushTimer = setTimeout(() => { flushing = flushing.then(flush) }, BATCH_MS)
+  }
+
+  /** Is anyone listening to this table in this school? */
+  function watched(evt) {
+    for (const sub of subscribers) {
+      if (sub.user.tenantId === evt.tenant && sub.tables.has(evt.table)) return true
+    }
+    return false
+  }
+
+  async function flush() {
+    flushTimer = null
+    const events = queue
+    queue = []
+    // Rows to read back: document tables only, and only if someone will get them
+    const wanted = new Map() // table → Set(id)
+    for (const evt of events) {
+      if (evt.op === 'delete' || !TABLE_TO_COLLECTION[evt.table] || !pool || !watched(evt)) continue
+      if (!wanted.has(evt.table)) wanted.set(evt.table, new Set())
+      wanted.get(evt.table).add(evt.id)
+    }
+    const found = new Map() // 'table/id' → row
+    const read = new Set()  // tables read back successfully
+    await Promise.all([...wanted].map(async ([table, ids]) => {
+      try {
+        const { rows } = await pool.query(
+          `SELECT id, tenant_id, data, ${V_SQL} AS v FROM ${table} WHERE id = ANY($1::text[])`, [[...ids]]
+        )
+        for (const row of rows) found.set(`${table}/${row.id}`, row)
+        read.add(table)
+      } catch (err) {
+        log.error({ err, table }, 'realtime: reading changed rows failed') // events go out without data
+      }
+    }))
+    for (const evt of events) {
+      const row = found.get(`${evt.table}/${evt.id}`)
+      // Written and already deleted again: its delete event is on the way,
+      // and without the row there is nothing to show in between.
+      if (!row && evt.op !== 'delete' && read.has(evt.table) && wanted.get(evt.table)?.has(evt.id)) continue
+      dispatch(evt, row)
+    }
+  }
+
+  function dispatch(evt, row) {
+    const name = TABLE_TO_COLLECTION[evt.table]
+    const col = name ? getCollection(name) : null
+    const base = { collection: name || evt.table, id: evt.id, op: evt.op }
+    let withData = null // serialised once, shared by every staff subscriber
     for (const sub of subscribers) {
       if (sub.user.tenantId !== evt.tenant) continue
       // A change to the subscriber's own employee record (fired, password
       // changed) → drop the stream; the client must log in again.
       if (evt.table === 'employees' && evt.id === sub.user.employeeId) sub.recheck()
       if (!sub.tables.has(evt.table)) continue
-      sub.send({ collection: TABLE_TO_COLLECTION[evt.table] || evt.table, id: evt.id, op: evt.op })
+      if (!col || !row || row.tenant_id !== evt.tenant) { sub.send(base); continue }
+      // Same rule as ownRowSql(): which rows a student may read
+      if (isStudent(sub.user) && col.studentKey && !col.studentReadAll && !ownsDoc(col, sub.user, row.id, row.data)) {
+        sub.send({ ...base, hidden: true })
+        continue
+      }
+      withData ??= JSON.stringify({ ...base, data: row.data, v: row.v })
+      // A very large document is left for the browser to fetch (compressed)
+      // rather than pushed whole to every open tab on each change.
+      if (withData.length > MAX_INLINE) sub.send(base)
+      else sub.sendRaw(withData)
     }
   }
 
@@ -94,6 +167,8 @@ export function createRealtime({ databaseUrl, log }) {
     start: () => connect(),
     async stop() {
       stopped = true
+      clearTimeout(flushTimer)
+      queue = []
       for (const sub of subscribers) sub.close()
       await listener?.end().catch(() => {})
     },
@@ -114,6 +189,7 @@ export function createRealtime({ databaseUrl, log }) {
         user,
         tables,
         send: (data) => raw.write(`event: change\ndata: ${JSON.stringify(data)}\n\n`),
+        sendRaw: (json) => raw.write(`event: change\ndata: ${json}\n\n`),
         close: () => { cleanup(); raw.end() },
         recheck: async () => { if (!(await recheck())) sub.close() },
       }

@@ -25,7 +25,7 @@ export default function Students() {
     students, branches, payments, groups, teachers, courses, rooms: dataRooms,
     addStudent, updateStudent, deleteStudent, deleteGroup, updateGroup,
     getGroupOfflineCount, getGroupOnlineCount, getGroupStudents,
-    getBranchName, getStudentIncome, getStudentById, loading,
+    getBranchName, getStudentIncome, getStudentById, loading, syncPending,
   } = useData()
 
   // Deep-link support from global search: /students?tab=groups&q=...
@@ -290,11 +290,15 @@ export default function Students() {
     // students made every payment look orphaned, and a duplicate student
     // (no phone, no course price) was created for each client.
     if (loading || !students.length) return
+    // …and until the server has confirmed them. What is shown first is the
+    // browser's saved copy, brought up to date list by list: a new sale's
+    // payment can arrive a moment before its student.
+    if (syncPending) return
     if (orphanPayments.length === 0) return
     autoSyncedRef.current = true
     handleSync().catch(err => console.warn('Auto orphan sync failed:', err))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, students.length, payments.length, orphanPayments.length])
+  }, [loading, syncPending, students.length, payments.length, orphanPayments.length])
 
   // ─── Bulk Actions ───
   const toggleSelect = (id) => {

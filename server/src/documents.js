@@ -15,7 +15,13 @@ export const MAX_BATCH = 500 // same as Firestore's writeBatch limit
 
 // { id, data } rather than { ...data, id }: some documents carry their own
 // `id` field (employees have a legacy numeric id), which must survive.
-const toDoc = (row) => ({ id: row.id, data: row.data })
+//
+// `v` is the row's version (updated_at in microseconds): clients use it to
+// tell which of two copies of a document is newer, and to ask "anything new
+// since the copy I have?" without downloading it again.
+const toDoc = (row) => ({ id: row.id, data: row.data, v: row.v })
+export const V_SQL = `(extract(epoch from updated_at) * 1000000)::bigint`
+const TS_SQL = (param) => `('epoch'::timestamptz + ${param}::bigint * interval '1 microsecond')`
 
 export function resolveCollection(name, user, mode) {
   const col = getCollection(name)
@@ -74,7 +80,7 @@ function buildWhere(where, params) {
   return clauses
 }
 
-export async function listDocs(pool, user, name, { where, orderBy, direction = 'asc', limit, offset } = {}) {
+function listQuery(user, name, { where, orderBy, direction = 'asc', limit, offset } = {}) {
   const col = resolveCollection(name, user, 'read')
   const params = [user.tenantId]
   const clauses = ['tenant_id = $1', ...buildWhere(where, params)]
@@ -93,11 +99,113 @@ export async function listDocs(pool, user, name, { where, orderBy, direction = '
   const lim = Math.min(Number(limit) || MAX_LIMIT, MAX_LIMIT)
   const off = Math.max(Number(offset) || 0, 0)
 
+  return {
+    sql: `SELECT id, data, ${V_SQL} AS v FROM ${col.table} WHERE ${clauses.join(' AND ')} ORDER BY ${order} LIMIT ${lim} OFFSET ${off}`,
+    params,
+  }
+}
+
+export async function listDocs(pool, user, name, opts) {
+  const { sql, params } = listQuery(user, name, opts)
+  const { rows } = await pool.query(sql, params)
+  return rows.map(toDoc)
+}
+
+/**
+ * The same list as the text of a JSON array, put together by PostgreSQL.
+ * A list can be thousands of documents: parsing each one into objects here
+ * only to turn them straight back into text cost most of the request's time
+ * and memory (and blocked every other request meanwhile).
+ */
+export async function listDocsJson(pool, user, name, opts) {
+  const { sql, params } = listQuery(user, name, opts)
   const { rows } = await pool.query(
-    `SELECT id, data FROM ${col.table} WHERE ${clauses.join(' AND ')} ORDER BY ${order} LIMIT ${lim} OFFSET ${off}`,
+    `SELECT coalesce(json_agg(json_build_object('id', id, 'data', data, 'v', v)), '[]')::text AS body FROM (${sql}) t`,
     params
   )
-  return rows.map(toDoc)
+  return rows[0].body
+}
+
+// ─── Incremental sync ────────────────────────────────────────────────────
+
+// A sync asks again for the last half-minute before the previous one: a
+// write that was in flight then (stamped, not yet committed) is not lost.
+const SYNC_OVERLAP_US = 30 * 1_000_000
+const TOMBSTONE_DAYS = 30
+
+/**
+ * What changed in a collection since `since` (a cursor from an earlier call).
+ *
+ *   → { reset, rows, deleted, cursor, next }   — `rows` is JSON text
+ *
+ * reset: the caller's copy can't be brought up to date piecewise (no cursor,
+ *   one older than the tombstones, or rows limited to "the student's own",
+ *   where a row can leave the set without being deleted) — `rows` is then
+ *   the whole collection and replaces the copy.
+ * next: more rows follow; call again with after=next (same `since`).
+ * cursor: pass as `since` next time (given on the first page).
+ */
+export async function listChanges(pool, user, name, { since, after, limit } = {}) {
+  const col = resolveCollection(name, user, 'read')
+  const params = [user.tenantId]
+  const own = ownRowSql(col, user, '$2')
+  if (own) params.push(user.studentId ?? '')
+
+  const nowUs = Date.now() * 1000
+  let sinceUs = Number(since)
+  const reset = !!own || !Number.isSafeInteger(sinceUs) || sinceUs <= 0
+    || sinceUs < nowUs - TOMBSTONE_DAYS * 86_400 * 1_000_000
+  if (reset) sinceUs = 0
+
+  // Keyset position: (updated_at, id) of the last row already sent
+  let fromUs = sinceUs
+  let fromId = ''
+  const first = after == null || after === ''
+  if (!first) {
+    const text = String(after)
+    const bar = text.indexOf('|')
+    fromUs = Number(text.slice(0, bar))
+    fromId = text.slice(bar + 1)
+    if (bar < 1 || !Number.isSafeInteger(fromUs)) throw badRequest('after: недопустимое значение')
+  }
+  const lim = Math.min(Number(limit) || MAX_LIMIT, MAX_LIMIT)
+  params.push(fromUs, fromId)
+  const [pUs, pId] = [`$${params.length - 1}`, `$${params.length}`]
+
+  const { rows: [page] } = await pool.query(
+    `WITH page AS MATERIALIZED (
+       SELECT id, data, updated_at FROM ${col.table}
+        WHERE tenant_id = $1 ${own ? `AND ${own}` : ''} AND (updated_at, id) > (${TS_SQL(pUs)}, ${pId}::text)
+        ORDER BY updated_at, id LIMIT ${lim}
+     )
+     SELECT (SELECT coalesce(json_agg(json_build_object('id', id, 'data', data, 'v', ${V_SQL}) ORDER BY updated_at, id), '[]')::text FROM page) AS rows,
+            (SELECT count(*)::int FROM page) AS n,
+            (SELECT ${V_SQL} || '|' || id FROM page ORDER BY updated_at DESC, id DESC LIMIT 1) AS last,
+            (extract(epoch from clock_timestamp()) * 1000000)::bigint AS now`,
+    params
+  )
+
+  let deleted = []
+  if (first && !reset) {
+    const { rows } = await pool.query(
+      `SELECT id FROM doc_tombstones WHERE tenant_id = $1 AND tbl = $2 AND deleted_at > ${TS_SQL('$3')}`,
+      [user.tenantId, col.table, sinceUs]
+    )
+    deleted = rows.map(r => r.id)
+  }
+  return {
+    reset,
+    rows: page.rows,
+    deleted,
+    cursor: first ? page.now - SYNC_OVERLAP_US : null,
+    next: page.n >= lim ? page.last : null,
+  }
+}
+
+/** Forget deletions no browser can still be waiting to hear about. */
+export async function pruneTombstones(pool) {
+  // twice the window in which a cursor is still honoured, to be safe
+  await pool.query(`DELETE FROM doc_tombstones WHERE deleted_at < now() - interval '${TOMBSTONE_DAYS * 2} days'`)
 }
 
 export async function getDocument(pool, user, name, id) {
@@ -105,7 +213,7 @@ export async function getDocument(pool, user, name, id) {
   const own = ownRowSql(col, user, '$3')
   const params = own ? [id, user.tenantId, user.studentId ?? ''] : [id, user.tenantId]
   const { rows } = await pool.query(
-    `SELECT id, data FROM ${col.table} WHERE id = $1 AND tenant_id = $2 ${own ? `AND ${own}` : ''}`,
+    `SELECT id, data, ${V_SQL} AS v FROM ${col.table} WHERE id = $1 AND tenant_id = $2 ${own ? `AND ${own}` : ''}`,
     params
   )
   return rows[0] ? toDoc(rows[0]) : null
@@ -192,13 +300,15 @@ export async function writeDoc(client, user, name, id, body, mode) {
     passwordHash = await guardEmployeeWrite(user, id, before, after, changedTopLevelKeys(before, after))
   }
 
+  const insert = () => client.query(
+    `INSERT INTO ${col.table} (id, tenant_id, data${passwordHash ? ', password_hash' : ''})
+     VALUES ($1, $2, $3${passwordHash ? ', $4' : ''}) RETURNING ${V_SQL} AS v`,
+    passwordHash ? [id, user.tenantId, after, passwordHash] : [id, user.tenantId, after]
+  )
+  let written
   if (mode === 'create') {
     try {
-      await client.query(
-        `INSERT INTO ${col.table} (id, tenant_id, data${passwordHash ? ', password_hash' : ''})
-         VALUES ($1, $2, $3${passwordHash ? ', $4' : ''})`,
-        passwordHash ? [id, user.tenantId, after, passwordHash] : [id, user.tenantId, after]
-      )
+      written = await insert()
     } catch (err) {
       if (err.code === '23505') throw new HttpError(409, 'Документ с таким id уже существует')
       throw err
@@ -207,19 +317,15 @@ export async function writeDoc(client, user, name, id, body, mode) {
     // An admin resetting someone's password ends that person's sessions. Your
     // own change keeps your session (POST /api/auth/password also ends the others).
     const revoke = passwordHash && id !== user.employeeId ? ', token_version = token_version + 1' : ''
-    await client.query(
+    written = await client.query(
       `UPDATE ${col.table} SET data = $2${passwordHash ? `, password_hash = $3${revoke}` : ''}
-        WHERE id = $1`,
+        WHERE id = $1 RETURNING ${V_SQL} AS v`,
       passwordHash ? [id, after, passwordHash] : [id, after]
     )
   } else {
-    await client.query(
-      `INSERT INTO ${col.table} (id, tenant_id, data${passwordHash ? ', password_hash' : ''})
-       VALUES ($1, $2, $3${passwordHash ? ', $4' : ''})`,
-      passwordHash ? [id, user.tenantId, after, passwordHash] : [id, user.tenantId, after]
-    )
+    written = await insert()
   }
-  return { id, data: after }
+  return { id, data: after, v: written.rows[0]?.v }
 }
 
 export async function deleteDocument(client, user, name, id) {
