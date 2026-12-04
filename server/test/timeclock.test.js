@@ -326,6 +326,34 @@ test('a number seen before the person was linked is attached to them later', asy
   assert.equal(ev.length, 1)
 })
 
+test('people already on the terminal keep their number: set it, and their passes follow', async () => {
+  const token = device.push.path.split('/').pop()
+  // «21 SHahlo» was added on the terminal by hand, long before the app
+  const shahlo = faceEvent(21, '2026-12-17T08:58:00+05:00')
+  shahlo.AccessControllerEvent.name = 'SHahlo'
+  await pushMultipart(token, shahlo)
+  const seen = (await owner().get('/api/timeclock/unlinked')).json().numbers.find(n => n.employeeNo === '21')
+  assert.equal(seen.name, 'SHahlo')
+  assert.equal(seen.passes, 1)
+  assert.equal((await ctx.as('sales').get('/api/timeclock/unlinked')).statusCode, 403)
+
+  const put = await owner().put(`/api/timeclock/staff/${USERS.sales.id}`, { employeeNo: 21 })
+  assert.equal(put.statusCode, 200, put.body)
+  assert.equal(put.json().timeclock.employeeNo, 21)
+  const day = () => owner().get(`/api/timeclock/events?from=2026-12-17&to=2026-12-17&employeeId=${USERS.sales.id}`)
+  assert.equal((await day()).json().events.length, 1)
+  assert.ok(!(await owner().get('/api/timeclock/unlinked')).json().numbers.some(n => n.employeeNo === '21'))
+  // later passes under 21 go to them too
+  await pushMultipart(token, faceEvent(21, '2026-12-17T18:01:00+05:00'))
+  assert.equal((await day()).json().events.length, 2)
+
+  // a number someone else has is refused, with their name; nonsense too
+  const taken = await owner().put(`/api/timeclock/staff/${USERS.owner.id}`, { employeeNo: 21 })
+  assert.equal(taken.statusCode, 409)
+  assert.match(taken.json().error, new RegExp(USERS.sales.name))
+  assert.equal((await owner().put(`/api/timeclock/staff/${USERS.owner.id}`, { employeeNo: 'abc' })).statusCode, 400)
+})
+
 test('removing from the terminals: the person is deleted there and no longer tracked', async () => {
   const r = await owner().post(`/api/timeclock/staff/${USERS.teacher.id}/unsync`, { forgetPhoto: true })
   assert.equal(r.statusCode, 200)

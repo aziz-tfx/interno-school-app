@@ -26,12 +26,14 @@ function Results({ results }) {
   )
 }
 
-export default function StaffModal({ person, devices, onClose, onChanged }) {
+export default function StaffModal({ person, devices, unlinked = [], onClose, onChanged }) {
   const tc = person.timeclock
   const [schedule, setSchedule] = useState(() => tc?.schedule?.days ? tc.schedule : { days: {}, graceMin: 5 })
   const [pay, setPay] = useState(() => ({ type: 'monthly', rate: '', penalty: { type: 'none', amount: '' }, ...(tc?.pay || {}) }))
   const payVisible = tc ? tc.pay !== undefined : true
   const [employeeNo, setEmployeeNo] = useState(tc?.employeeNo ?? null)
+  // The number typed in: for people already on the terminal under their own number
+  const [noInput, setNoInput] = useState(tc?.employeeNo != null ? String(tc.employeeNo) : '')
   const [photoUrl, setPhotoUrl] = useState(null)
   const [busy, setBusy] = useState('')
   const [results, setResults] = useState(null)
@@ -55,11 +57,12 @@ export default function StaffModal({ person, devices, onClose, onChanged }) {
     try {
       const body = {
         tracked: true,
+        ...(noInput.trim() && noInput.trim() !== String(employeeNo ?? '') && { employeeNo: Number(noInput.trim()) }),
         schedule,
         ...(payVisible && { pay: { ...pay, rate: Number(pay.rate) || 0, penalty: { ...pay.penalty, amount: Number(pay.penalty?.amount) || 0 } } }),
       }
       const r = await api(`/api/timeclock/staff/${encodeURIComponent(person.employeeId)}`, { method: 'PUT', body })
-      setEmployeeNo(r.timeclock.employeeNo)
+      setEmployeeNo(r.timeclock.employeeNo); setNoInput(String(r.timeclock.employeeNo))
       toast('Сохранено', 'success')
       onChanged?.()
       onClose()
@@ -117,9 +120,16 @@ export default function StaffModal({ person, devices, onClose, onChanged }) {
             {photoUrl ? <img src={photoUrl} alt="" className="w-full h-full object-cover" /> : <Camera size={28} className="text-slate-300" />}
           </div>
           <div className="min-w-0 flex-1 space-y-2">
-            <p className="text-sm text-slate-600">
-              Номер на терминале: <b className="text-lg text-slate-900 tabular-nums">{employeeNo ?? 'выдаётся при сохранении'}</b>
-            </p>
+            <div className="text-sm text-slate-600 flex flex-wrap items-center gap-2">
+              <label htmlFor="tc-no">Номер на терминале:</label>
+              <input id="tc-no" inputMode="numeric" value={noInput} onChange={e => setNoInput(e.target.value.replace(/\D/g, ''))}
+                placeholder="выдаётся при сохранении" list="tc-unlinked"
+                className="w-44 px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-base font-bold tabular-nums text-slate-900" />
+              <datalist id="tc-unlinked">
+                {unlinked.map(n => <option key={n.employeeNo} value={n.employeeNo}>{n.name || ''}</option>)}
+              </datalist>
+            </div>
+            <p className="text-xs text-slate-400">Если сотрудник уже есть на терминале — укажите его номер оттуда (ID сотрудника), иначе оставьте как есть.</p>
             <div className="flex flex-wrap gap-2">
               <input ref={fileRef} type="file" accept="image/*" capture="user" className="hidden" onChange={pickPhoto} />
               <button onClick={() => fileRef.current?.click()} disabled={!!busy}
