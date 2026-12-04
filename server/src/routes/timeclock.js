@@ -357,10 +357,40 @@ export default async function timeclockRoutes(app, { pool, config }) {
       vals.push(schedule); sets.push(`schedule = $${vals.length}`)
     }
     if (body.pay !== undefined) { vals.push(normalizePay(body.pay)); sets.push(`pay = $${vals.length}`) }
+    // The number the person already has on the terminal (people added there
+    // by hand before the app): set it so their passes land on them.
+    let newNo = null
+    if (body.employeeNo !== undefined && body.employeeNo !== null && body.employeeNo !== '') {
+      newNo = Number(body.employeeNo)
+      if (!Number.isInteger(newNo) || newNo < 1 || newNo > 99_999_999) throw badRequest('Номер на терминале — целое число от 1')
+      const { rows: [taken] } = await pool.query(`
+        SELECT e.data->>'name' AS name FROM timeclock_staff s JOIN employees e ON e.id = s.employee_id
+         WHERE s.tenant_id = $1 AND s.employee_no = $2 AND s.employee_id <> $3`, [tenantId, newNo, emp.id])
+      if (taken) throw new HttpError(409, `Номер ${newNo} уже у сотрудника «${taken.name}»`)
+      vals.push(newNo); sets.push(`employee_no = $${vals.length}`)
+    }
     const { rows: [row] } = await pool.query(
       `UPDATE timeclock_staff SET ${[...sets, 'updated_at = now()'].join(', ')}
         WHERE tenant_id = $1 AND employee_id = $2 RETURNING *`, vals)
+    if (newNo != null) {
+      // passes already received under that number become this person's
+      await pool.query(`
+        UPDATE timeclock_events SET employee_id = $2
+         WHERE tenant_id = $1 AND employee_id IS NULL AND employee_no = $3`, [tenantId, emp.id, String(newNo)])
+    }
     return { employeeId: emp.id, timeclock: mapStaff(row, canSeePay(req.user)) }
+  })
+
+  // Numbers the terminal sent that belong to nobody in the app yet (people
+  // added on the terminal by hand) — to link them to employees.
+  app.get('/api/timeclock/unlinked', auth(managers), async (req) => {
+    const { rows } = await pool.query(`
+      SELECT employee_no, max(person_name) AS name, count(*)::int AS passes, max(at) AS last_at
+        FROM timeclock_events
+       WHERE tenant_id = $1 AND employee_id IS NULL AND deleted_at IS NULL AND employee_no <> ''
+         AND at > now() - interval '60 days'
+       GROUP BY employee_no ORDER BY max(at) DESC LIMIT 200`, [T(req)])
+    return { numbers: rows.map(r => ({ employeeNo: r.employee_no, name: r.name, passes: r.passes, lastAt: r.last_at })) }
   })
 
   app.post('/api/timeclock/staff/:employeeId/photo', {

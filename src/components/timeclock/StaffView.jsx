@@ -12,17 +12,19 @@ import StaffModal from './StaffModal'
 export default function StaffView({ inScope, manage }) {
   const [staff, setStaff] = useState(null)
   const [devices, setDevices] = useState([])
+  const [unlinked, setUnlinked] = useState([])
   const [search, setSearch] = useState('')
   const [editing, setEditing] = useState(null)
   const [showUntracked, setShowUntracked] = useState(false)
 
   const load = useCallback(async () => {
     try {
-      const [s, d] = await Promise.all([
+      const [s, d, u] = await Promise.all([
         api('/api/timeclock/staff'),
         manage ? api('/api/timeclock/devices') : Promise.resolve({ devices: [] }),
+        manage ? api('/api/timeclock/unlinked') : Promise.resolve({ numbers: [] }),
       ])
-      setStaff(s.staff); setDevices(d.devices)
+      setStaff(s.staff); setDevices(d.devices); setUnlinked(u.numbers)
     } catch (e) { toast(e.message, 'error'); setStaff([]) }
   }, [manage])
   useEffect(() => { load() }, [load])
@@ -77,6 +79,19 @@ export default function StaffView({ inScope, manage }) {
 
   return (
     <div className="space-y-4">
+      {unlinked.length > 0 && (
+        <div className="rounded-2xl bg-amber-50 border border-amber-100 p-4 text-sm text-amber-900">
+          <p className="font-semibold mb-1">Терминал присылает проходы людей, которые не привязаны к сотрудникам</p>
+          <p className="text-xs text-amber-800 mb-2">Откройте сотрудника («Подключить» или «Настроить») и впишите его номер с терминала — проходы перейдут к нему, включая уже полученные.</p>
+          <div className="flex flex-wrap gap-2">
+            {unlinked.map(n => (
+              <span key={n.employeeNo} className="px-2 py-1 rounded-lg bg-white/70 text-xs">
+                <b className="tabular-nums">№{n.employeeNo}</b>{n.name ? ` ${n.name}` : ''} · {n.passes} прох.
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="relative">
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
         <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Поиск сотрудника"
@@ -107,7 +122,7 @@ export default function StaffView({ inScope, manage }) {
       )}
 
       {editing && (
-        <StaffModal person={editing} devices={devices} onClose={() => setEditing(null)} onChanged={load} />
+        <StaffModal person={editing} devices={devices} unlinked={unlinked} onClose={() => setEditing(null)} onChanged={load} />
       )}
     </div>
   )
