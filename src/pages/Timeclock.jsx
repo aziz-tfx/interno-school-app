@@ -13,8 +13,8 @@ import DevicesView from '../components/timeclock/DevicesView'
 // ─── «Учёт времени» ──────────────────────────────────────────────────────
 // Arrivals from the Hikvision face terminal at the door, lateness against
 // each person's schedule, the monthly табель and the pay it adds up to.
-// Everyone sees their own time; managers see the school (branch directors
-// and branch admins — their branch), owner / admin / HR set it up.
+// For the school's owner and admins only (the menu item, the route and the
+// server all check it).
 
 export default function Timeclock() {
   const { user } = useAuth()

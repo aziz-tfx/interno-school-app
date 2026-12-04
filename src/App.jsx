@@ -180,7 +180,7 @@ export default function App() {
           <ProtectedRoute permission="settings"><ContractTemplates /></ProtectedRoute>
         } />
         {USE_SERVER && (
-          <Route path="timeclock" element={user.role === 'student' ? <Navigate to="/" /> : <Timeclock />} />
+          <Route path="timeclock" element={['owner', 'admin'].includes(user.role) ? <Timeclock /> : <Navigate to="/" />} />
         )}
         {USE_SERVER && (
           <Route path="crm" element={

@@ -4,8 +4,9 @@
 
 import { API_URL, getToken } from '../backend/api'
 
-export const TC_MANAGE = new Set(['owner', 'admin', 'hr'])
-export const TC_VIEW_ALL = new Set([...TC_MANAGE, 'branch_director', 'branch_admin', 'accountant', 'financier'])
+// The section is for the school's owner and admins only
+export const TC_MANAGE = new Set(['owner', 'admin'])
+export const TC_VIEW_ALL = TC_MANAGE
 // Roles whose view is narrowed to their own branch in the app
 export const TC_BRANCH_SCOPED = new Set(['branch_director', 'branch_admin'])
 
