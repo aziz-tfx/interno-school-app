@@ -54,7 +54,7 @@ export function useStudentFacts(student) {
     return {
       paid, price, debt, payments: pays.length, lastPayment: last, nextPaymentDate,
       overdue: debt > 0 && !!nextPaymentDate && nextPaymentDate.slice(0, 10) < todayISO(),
-      contractSigned: pays.some(p => p.contractSigned === true || !!p.signatureData),
+      contractSigned: pays.some(p => p.contractSigned === true || !!p.signatureData || !!p.hasSignature),
       contractNumber: student.contractNumber || pays.find(p => p.contractNumber)?.contractNumber || '',
       attendance: { total: records.length, came, rate: records.length ? Math.round((came / records.length) * 100) : null },
     }

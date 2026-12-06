@@ -18,7 +18,7 @@
 import { randomBytes } from 'node:crypto'
 import pg from 'pg'
 import { getCollection, canRead, TABLE_TO_COLLECTION, isStudent, ownsDoc } from './collections.js'
-import { V_SQL } from './documents.js'
+import { V_SQL, listDataSql } from './documents.js'
 
 const TICKET_TTL_MS = 60_000
 const HEARTBEAT_MS = 25_000 // keep proxies from closing idle streams
@@ -93,7 +93,7 @@ export function createRealtime({ databaseUrl, pool, log }) {
     await Promise.all([...wanted].map(async ([table, ids]) => {
       try {
         const { rows } = await pool.query(
-          `SELECT id, tenant_id, data, ${V_SQL} AS v FROM ${table} WHERE id = ANY($1::text[])`, [[...ids]]
+          `SELECT id, tenant_id, ${listDataSql(table)} AS data, ${V_SQL} AS v FROM ${table} WHERE id = ANY($1::text[])`, [[...ids]]
         )
         for (const row of rows) found.set(`${table}/${row.id}`, row)
         read.add(table)

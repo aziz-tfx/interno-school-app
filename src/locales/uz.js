@@ -623,6 +623,8 @@ export default {
   "studentProfile.all_documents": "Barcha hujjatlar",
   "studentProfile.view": "Ko'rish",
   "studentProfile.download": "Yuklab olish",
+  "studentProfile.loading_file": "Fayl yuklanmoqda…",
+  "studentProfile.file_load_error": "Faylni yuklab bo'lmadi",
   "studentProfile.close": "Yopish",
   "studentProfile.new_tranche_modal": "Yangi to'lov transhi",
 

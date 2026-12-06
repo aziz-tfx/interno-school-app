@@ -23,6 +23,51 @@ const toDoc = (row) => ({ id: row.id, data: row.data, v: row.v })
 export const V_SQL = `(extract(epoch from updated_at) * 1000000)::bigint`
 const TS_SQL = (param) => `('epoch'::timestamptz + ${param}::bigint * interval '1 microsecond')`
 
+// ─── Slim copies for lists ───────────────────────────────────────────────
+//
+// Older payments carry their attachments (files[].data) and the contract
+// signature (signatureData) as base64 inside the document: ~92 MB of the
+// ~98 MB payments table in production, which every list of payments (and so
+// most pages of the app) downloaded. Lists, sync and live events send those
+// fields without the base64 — a file keeps its name/type/size and gets
+// `hasData: true`, a signature becomes `hasSignature: true` — and the app
+// fetches the single document (GET /api/collections/payments/:id, still
+// whole) when someone actually opens the file or the contract.
+const SLIM_SQL = {
+  payments: `(CASE WHEN jsonb_typeof(data->'signatureData') = 'string'
+                   THEN (data - 'signatureData') || '{"hasSignature": true}'::jsonb ELSE data END)
+             || CASE WHEN jsonb_typeof(data->'files') = 'array' THEN jsonb_build_object('files', (
+                  SELECT coalesce(jsonb_agg(CASE WHEN jsonb_typeof(f) = 'object' AND f ? 'data'
+                                                 THEN (f - 'data') || '{"hasData": true}'::jsonb ELSE f END ORDER BY i), '[]'::jsonb)
+                    FROM jsonb_array_elements(data->'files') WITH ORDINALITY AS x(f, i)))
+                ELSE '{}'::jsonb END`,
+}
+/** The `data` column as lists send it (see SLIM_SQL). */
+export const listDataSql = (table) => SLIM_SQL[table] || 'data'
+
+/**
+ * A write built from a slim copy must not wipe what the copy left out:
+ * files marked `hasData` get their base64 back from the stored document,
+ * and `hasSignature` without a signature keeps the stored one.
+ */
+function restoreSlimmed(table, before, after) {
+  if (table !== 'payments') return
+  if (Array.isArray(after.files)) {
+    const stored = Array.isArray(before?.files) ? before.files : []
+    after.files = after.files.map((f, i) => {
+      if (!f || typeof f !== 'object' || !f.hasData) return f
+      const { hasData, ...rest } = f
+      if (rest.data != null) return rest
+      const match = stored.find(s => s && s.id != null && s.id === f.id) ?? (stored[i]?.name === f.name ? stored[i] : null)
+      return match?.data != null ? { ...rest, data: match.data } : rest
+    })
+  }
+  if ('hasSignature' in after) {
+    if (after.hasSignature && after.signatureData == null && before?.signatureData != null) after.signatureData = before.signatureData
+    delete after.hasSignature
+  }
+}
+
 export function resolveCollection(name, user, mode) {
   const col = getCollection(name)
   if (!col) throw notFound(`Неизвестная коллекция ${name}`)
@@ -100,7 +145,7 @@ function listQuery(user, name, { where, orderBy, direction = 'asc', limit, offse
   const off = Math.max(Number(offset) || 0, 0)
 
   return {
-    sql: `SELECT id, data, ${V_SQL} AS v FROM ${col.table} WHERE ${clauses.join(' AND ')} ORDER BY ${order} LIMIT ${lim} OFFSET ${off}`,
+    sql: `SELECT id, ${listDataSql(col.table)} AS data, ${V_SQL} AS v FROM ${col.table} WHERE ${clauses.join(' AND ')} ORDER BY ${order} LIMIT ${lim} OFFSET ${off}`,
     params,
   }
 }
@@ -178,7 +223,7 @@ export async function listChanges(pool, user, name, { since, after, limit } = {}
         WHERE tenant_id = $1 ${own ? `AND ${own}` : ''} AND (updated_at, id) > (${TS_SQL(pUs)}, ${pId}::text)
         ORDER BY updated_at, id LIMIT ${lim}
      )
-     SELECT (SELECT coalesce(json_agg(json_build_object('id', id, 'data', data, 'v', ${V_SQL}) ORDER BY updated_at, id), '[]')::text FROM page) AS rows,
+     SELECT (SELECT coalesce(json_agg(json_build_object('id', id, 'data', ${listDataSql(col.table)}, 'v', ${V_SQL}) ORDER BY updated_at, id), '[]')::text FROM page) AS rows,
             (SELECT count(*)::int FROM page) AS n,
             (SELECT ${V_SQL} || '|' || id FROM page ORDER BY updated_at DESC, id DESC LIMIT 1) AS last,
             (extract(epoch from clock_timestamp()) * 1000000)::bigint AS now`,
@@ -292,6 +337,7 @@ export async function writeDoc(client, user, name, id, body, mode) {
   else if (mode === 'merge') after = mergeDoc(before, body)
   else after = prepareDoc(body)
   after.tenantId = user.tenantId
+  restoreSlimmed(col.table, before, after)
 
   if (!ownsDoc(col, user, id, after) || (before && !ownsDoc(col, user, id, before))) throw forbidden()
 

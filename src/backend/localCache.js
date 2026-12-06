@@ -22,7 +22,11 @@
 // (private mode, full disk) every call quietly does nothing and listeners
 // load from the server as before.
 
-const DB_NAME = 'interno-cache'
+// -2: payments are now kept without their base64 files and signatures
+// (see the server's documents.js). The old copy held them — ~100 MB read back
+// on every start — so it is deleted rather than synced piecewise.
+const DB_NAME = 'interno-cache-2'
+const OLD_DB_NAMES = ['interno-cache']
 const DOC_PREFIX = '@doc:' // single documents live in `rows` under '@doc:<collection>'
 
 let dbPromise = null
@@ -32,6 +36,9 @@ function openDb() {
   dbPromise = new Promise((resolve) => {
     try {
       if (typeof indexedDB === 'undefined') return resolve(null)
+      for (const old of OLD_DB_NAMES) {
+        try { indexedDB.deleteDatabase(old) } catch { /* nothing to free */ }
+      }
       const req = indexedDB.open(DB_NAME, 1)
       req.onupgradeneeded = () => {
         req.result.createObjectStore('rows')

@@ -80,3 +80,20 @@ test('firing an employee closes their open stream', async () => {
   const ended = await Promise.race([s.pump.then(() => true), new Promise(r => setTimeout(() => r(false), 3000))])
   assert.equal(ended, true)
 })
+
+test('a changed payment is pushed without its base64 attachments and signature', async () => {
+  const base = await ctx.app.listen({ port: 0, host: '127.0.0.1' }).catch(() => `http://127.0.0.1:${ctx.app.server.address().port}`)
+  const t = (await ctx.as('owner').post('/api/realtime/ticket')).json().ticket
+  const s = await openStream(base, t, 'payments')
+  assert.ok(await s.waitFor(ev => ev.some(e => e.type === 'ready')))
+  await ctx.as('owner').put('/api/collections/payments/rt-pay', {
+    amount: 1, signatureData: 'data:image/png;base64,SIG',
+    files: [{ id: 1, name: 'a.png', data: 'data:image/png;base64,AAA' }],
+  })
+  assert.ok(await s.waitFor(ev => ev.some(e => e.type === 'change' && e.data.id === 'rt-pay')))
+  const evt = s.events.find(e => e.type === 'change' && e.data.id === 'rt-pay').data
+  assert.equal(evt.data.hasSignature, true)
+  assert.equal(evt.data.signatureData, undefined)
+  assert.deepEqual(evt.data.files, [{ id: 1, name: 'a.png', hasData: true }])
+  s.close()
+})
