@@ -19,6 +19,7 @@ import Modal from './Modal'
 import SaleCelebration from './SaleCelebration'
 import { toast } from './Toaster'
 import { useLanguage } from '../contexts/LanguageContext'
+import { fileSrc, fileLinkProps } from '../utils/paymentFiles'
 
 // The contract builder pulls in the .docx library — loaded on first use
 const generateContract = (data) => import('../utils/generateContract').then(m => m.generateContract(data))
@@ -1301,7 +1302,9 @@ export default function PaymentForm({ onClose, preselectedStudentId, mode = 'new
               <p className="text-xs text-slate-500 mb-2">{t('paymentForm.receipt_files')} {savedPayment.files.length}</p>
               <div className="flex flex-wrap gap-1">
                 {savedPayment.files.map(f => (
-                  <span key={f.id} className="text-xs bg-slate-100 px-2 py-1 rounded">{f.name}</span>
+                  fileSrc(f)
+                    ? <a key={f.id} {...fileLinkProps(f)} className="text-xs bg-slate-100 px-2 py-1 rounded text-blue-600 hover:underline">{f.name}</a>
+                    : <span key={f.id} className="text-xs bg-slate-100 px-2 py-1 rounded">{f.name}</span>
                 ))}
               </div>
             </div>

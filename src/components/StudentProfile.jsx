@@ -16,6 +16,7 @@ import { useLanguage } from '../contexts/LanguageContext'
 const generateContract = (data) => import('../utils/generateContract').then(m => m.generateContract(data))
 import { toast } from './Toaster'
 import { ClientCrmHistory, ClientAttendance, ClientLearning, useClientTabs } from './ClientCard'
+import { fileSrc, fileLinkProps } from '../utils/paymentFiles'
 
 export default function StudentProfile({ student, onClose }) {
   const { payments, branches, courses, updateStudent } = useData()
@@ -539,7 +540,7 @@ export default function StudentProfile({ student, onClose }) {
                                     <Eye size={14} className="text-blue-500" />
                                   </button>
                                 )}
-                                <a href={f.data} download={f.name} className="p-1.5 hover:bg-emerald-50 rounded transition-colors" title={t('studentProfile.download')}>
+                                <a {...fileLinkProps(f)} className="p-1.5 hover:bg-emerald-50 rounded transition-colors" title={t('studentProfile.download')}>
                                   <Download size={14} className="text-emerald-600" />
                                 </a>
                               </div>
@@ -576,7 +577,7 @@ export default function StudentProfile({ student, onClose }) {
                       <Eye size={14} className="text-blue-500" />
                     </button>
                   )}
-                  <a href={f.data} download={f.name} className="p-1.5 hover:bg-emerald-50 rounded transition-colors">
+                  <a {...fileLinkProps(f)} className="p-1.5 hover:bg-emerald-50 rounded transition-colors">
                     <Download size={14} className="text-emerald-600" />
                   </a>
                 </div>
@@ -707,7 +708,7 @@ export default function StudentProfile({ student, onClose }) {
       <Modal isOpen={!!viewingFile} onClose={() => setViewingFile(null)} title={viewingFile?.name || t('studentProfile.view')} size="xl">
         {viewingFile && viewingFile.type && viewingFile.type.startsWith('image/') && (
           <div className="flex justify-center">
-            <img src={viewingFile.data} alt={viewingFile.name} className="max-w-full max-h-[70vh] rounded-lg" />
+            <img src={fileSrc(viewingFile)} alt={viewingFile.name} className="max-w-full max-h-[70vh] rounded-lg" />
           </div>
         )}
       </Modal>
