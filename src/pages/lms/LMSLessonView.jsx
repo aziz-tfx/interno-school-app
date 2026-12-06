@@ -448,7 +448,7 @@ export default function LMSLessonView() {
   // ─── Contract not signed: block lesson ───
   if (isStudent && myStudent) {
     const studentPays = (payments || []).filter(p => p.type === 'income' && String(p.studentId) === String(myStudent.id))
-    const isSigned = (p) => p.contractSigned === true || !!p.signatureData
+    const isSigned = (p) => p.contractSigned === true || !!p.signatureData || !!p.hasSignature
     if (studentPays.length > 0 && !studentPays.some(isSigned)) {
       const unsigned = studentPays.find(p => p.contractNumber) || studentPays[0]
       return (

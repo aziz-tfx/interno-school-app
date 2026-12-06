@@ -161,7 +161,7 @@ export function getContractGate(studentId, payments) {
   if (studentPays.length === 0) {
     return { needsContract: false, signed: false, unsignedPaymentId: null }
   }
-  const isSigned = (p) => p.contractSigned === true || !!p.signatureData
+  const isSigned = (p) => p.contractSigned === true || !!p.signatureData || !!p.hasSignature
   const signed = studentPays.some(isSigned)
   const unsigned =
     studentPays.find(p => !isSigned(p) && p.contractNumber) ||

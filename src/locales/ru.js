@@ -623,6 +623,8 @@ export default {
   "studentProfile.all_documents": "Все документы",
   "studentProfile.view": "Просмотр",
   "studentProfile.download": "Скачать",
+  "studentProfile.loading_file": "Загрузка файла…",
+  "studentProfile.file_load_error": "Не удалось загрузить файл",
   "studentProfile.close": "Закрыть",
   "studentProfile.new_tranche_modal": "Новый транш оплаты",
 

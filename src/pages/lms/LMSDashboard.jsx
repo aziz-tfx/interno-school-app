@@ -800,7 +800,7 @@ export default function LMSDashboard() {
     if (!isStudent || !myStudent) return { contractUnsigned: false, unsignedPaymentId: null }
     const studentPays = (payments || []).filter(p => p.type === 'income' && String(p.studentId) === String(myStudent.id))
     if (studentPays.length === 0) return { contractUnsigned: false, unsignedPaymentId: null }
-    const isSigned = (p) => p.contractSigned === true || !!p.signatureData
+    const isSigned = (p) => p.contractSigned === true || !!p.signatureData || !!p.hasSignature
     if (studentPays.some(isSigned)) return { contractUnsigned: false, unsignedPaymentId: null }
     const unsigned = studentPays.find(p => p.contractNumber) || studentPays[0]
     return { contractUnsigned: true, unsignedPaymentId: unsigned?.id || null }

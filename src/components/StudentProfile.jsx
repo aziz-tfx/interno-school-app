@@ -16,7 +16,7 @@ import { useLanguage } from '../contexts/LanguageContext'
 const generateContract = (data) => import('../utils/generateContract').then(m => m.generateContract(data))
 import { toast } from './Toaster'
 import { ClientCrmHistory, ClientAttendance, ClientLearning, useClientTabs } from './ClientCard'
-import { fileSrc, fileLinkProps } from '../utils/paymentFiles'
+import { fileSrc, hasFile, isContractSigned, resolveFileSrc, withSignature, openPaymentFile } from '../utils/paymentFiles'
 
 export default function StudentProfile({ student, onClose }) {
   const { payments, branches, courses, updateStudent } = useData()
@@ -29,6 +29,29 @@ export default function StudentProfile({ student, onClose }) {
   const [expandedPayment, setExpandedPayment] = useState(null)
   const [viewingFile, setViewingFile] = useState(null)
   const [viewingContract, setViewingContract] = useState(null)
+
+  // Lists of payments come without base64 files and signatures (see
+  // utils/paymentFiles.js): those are fetched when opened.
+  const viewFile = async (f, paymentId) => {
+    setViewingFile(f)
+    try {
+      const src = await resolveFileSrc(f, paymentId)
+      if (!src) throw new Error('file not found')
+      setViewingFile(cur => (cur && cur.id === f.id ? { ...cur, data: src } : cur))
+    } catch {
+      setViewingFile(null)
+      toast.error(t('studentProfile.file_load_error'))
+    }
+  }
+  const downloadFile = (f, paymentId) => {
+    openPaymentFile(f, paymentId).catch(() => toast.error(t('studentProfile.file_load_error')))
+  }
+  const viewContract = (p) => {
+    setViewingContract(p)
+    withSignature(p)
+      .then(full => setViewingContract(cur => (cur && cur.id === p.id ? full : cur)))
+      .catch(() => {})
+  }
   const [generatingDocx, setGeneratingDocx] = useState(false)
   const [copiedLink, setCopiedLink] = useState(null)
   const [editingPrice, setEditingPrice] = useState(false)
@@ -536,13 +559,15 @@ export default function StudentProfile({ student, onClose }) {
                               </div>
                               <div className="flex gap-1 flex-shrink-0">
                                 {f.type && f.type.startsWith('image/') && (
-                                  <button onClick={() => setViewingFile(f)} className="p-1.5 hover:bg-blue-50 rounded transition-colors" title={t('studentProfile.view')}>
+                                  <button onClick={() => viewFile(f, p.id)} className="p-1.5 hover:bg-blue-50 rounded transition-colors" title={t('studentProfile.view')}>
                                     <Eye size={14} className="text-blue-500" />
                                   </button>
                                 )}
-                                <a {...fileLinkProps(f)} className="p-1.5 hover:bg-emerald-50 rounded transition-colors" title={t('studentProfile.download')}>
-                                  <Download size={14} className="text-emerald-600" />
-                                </a>
+                                {hasFile(f) && (
+                                  <button onClick={() => downloadFile(f, p.id)} className="p-1.5 hover:bg-emerald-50 rounded transition-colors" title={t('studentProfile.download')}>
+                                    <Download size={14} className="text-emerald-600" />
+                                  </button>
+                                )}
                               </div>
                             </div>
                           ))}
@@ -573,13 +598,15 @@ export default function StudentProfile({ student, onClose }) {
                 </div>
                 <div className="flex gap-1 flex-shrink-0">
                   {f.type && f.type.startsWith('image/') && (
-                    <button onClick={() => setViewingFile(f)} className="p-1.5 hover:bg-blue-50 rounded transition-colors">
+                    <button onClick={() => viewFile(f, f.paymentId)} className="p-1.5 hover:bg-blue-50 rounded transition-colors" title={t('studentProfile.view')}>
                       <Eye size={14} className="text-blue-500" />
                     </button>
                   )}
-                  <a {...fileLinkProps(f)} className="p-1.5 hover:bg-emerald-50 rounded transition-colors">
-                    <Download size={14} className="text-emerald-600" />
-                  </a>
+                  {hasFile(f) && (
+                    <button onClick={() => downloadFile(f, f.paymentId)} className="p-1.5 hover:bg-emerald-50 rounded transition-colors" title={t('studentProfile.download')}>
+                      <Download size={14} className="text-emerald-600" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -594,7 +621,7 @@ export default function StudentProfile({ student, onClose }) {
           <div className="space-y-2">
             {contractPayments.map(p => {
               const signLink = `${window.location.origin}/contract/${p.id}`
-              const isSigned = !!p.signatureData
+              const isSigned = isContractSigned(p)
               const isCopied = copiedLink === p.id
 
               return (
@@ -627,7 +654,7 @@ export default function StudentProfile({ student, onClose }) {
                   {/* Action buttons */}
                   <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 bg-white border-t border-slate-100">
                     {/* View contract */}
-                    <button onClick={() => setViewingContract(p)}
+                    <button onClick={() => viewContract(p)}
                       className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-medium hover:bg-blue-700 transition-colors">
                       <Eye size={13} /> Открыть
                     </button>
@@ -708,7 +735,9 @@ export default function StudentProfile({ student, onClose }) {
       <Modal isOpen={!!viewingFile} onClose={() => setViewingFile(null)} title={viewingFile?.name || t('studentProfile.view')} size="xl">
         {viewingFile && viewingFile.type && viewingFile.type.startsWith('image/') && (
           <div className="flex justify-center">
-            <img src={fileSrc(viewingFile)} alt={viewingFile.name} className="max-w-full max-h-[70vh] rounded-lg" />
+            {fileSrc(viewingFile)
+              ? <img src={fileSrc(viewingFile)} alt={viewingFile.name} className="max-w-full max-h-[70vh] rounded-lg" />
+              : <p className="text-sm text-slate-400 py-10">{t('studentProfile.loading_file')}</p>}
           </div>
         )}
       </Modal>
@@ -847,9 +876,11 @@ export default function StudentProfile({ student, onClose }) {
                 <p className="text-xs text-slate-600">{isRu ? 'Адрес' : 'Manzil'}: {isRu ? 'Ташкент' : 'Toshkent'}</p>
                 <p className="text-xs text-slate-600">{isRu ? 'Паспорт' : 'Pasport'}: {viewingContract.passport || '___'}</p>
                 <p className="text-xs text-slate-600">{isRu ? 'Тел' : 'Tel'}: {viewingContract.phone || '___'}</p>
-                {viewingContract.signatureData ? (
+                {(viewingContract.signatureData || viewingContract.hasSignature) ? (
                   <div className="mt-3 p-2 bg-emerald-50 rounded-lg border border-emerald-200">
-                    <img src={viewingContract.signatureData} alt="Imzo" className="h-14 object-contain mx-auto" />
+                    {viewingContract.signatureData
+                      ? <img src={viewingContract.signatureData} alt="Imzo" className="h-14 object-contain mx-auto" />
+                      : <div className="h-14" />}
                     <p className="text-xs text-emerald-600 font-semibold text-center mt-1">{isRu ? '✓ Электронная подпись поставлена' : "✓ Elektron imzo qo'yilgan"}</p>
                     {viewingContract.signedAt && (
                       <p className="text-[10px] text-emerald-500 text-center">{new Date(viewingContract.signedAt).toLocaleString('ru-RU')}</p>

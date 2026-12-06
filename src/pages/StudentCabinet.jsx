@@ -19,6 +19,7 @@ import Certificate from '../components/Certificate'
 import StudentOnboarding from '../components/StudentOnboarding'
 import { resolveStudentGroups } from '../utils/lessonAccess'
 import { toast } from '../components/Toaster'
+import { withSignature } from '../utils/paymentFiles'
 
 // Russian count word: 1 урок, 2 урока, 5 уроков
 function plural(n, one, few, many) {
@@ -39,6 +40,24 @@ function fmtDate(v) {
 function fmt(n) {
   if (!n) return '0'
   return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
+}
+
+// The signature image is left out of payment lists (utils/paymentFiles.js): fetched when shown.
+function PaymentSignature({ payment: p }) {
+  const [src, setSrc] = useState(p.signatureData || null)
+  useEffect(() => {
+    if (p.signatureData) { setSrc(p.signatureData); return }
+    let alive = true
+    withSignature(p).then(full => { if (alive) setSrc(full?.signatureData || null) }).catch(() => {})
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.id, p.signatureData, p.hasSignature])
+  return (
+    <div className="mt-3 p-3 bg-emerald-50 rounded-xl">
+      {src ? <img src={src} alt="Подпись" className="h-12 object-contain" /> : <div className="h-12" />}
+      <p className="text-xs text-emerald-600 mt-1">Подписано электронной подписью {p.signedAt ? new Date(p.signedAt).toLocaleString('ru-RU') : ''}</p>
+    </div>
+  )
 }
 
 export default function StudentCabinet() {
@@ -123,7 +142,7 @@ export default function StudentCabinet() {
 
   // ─── Contract gate: signed contract required for LMS access ───
   const { contractSigned, unsignedPaymentId } = useMemo(() => {
-    const isSigned = (p) => p.contractSigned === true || !!p.signatureData
+    const isSigned = (p) => p.contractSigned === true || !!p.signatureData || !!p.hasSignature
     if (myPayments.length === 0) return { contractSigned: true, unsignedPaymentId: null }
     const signed = myPayments.some(isSigned)
     const unsigned = myPayments.find(p => !isSigned(p) && p.contractNumber) || myPayments.find(p => !isSigned(p))
@@ -1254,12 +1273,7 @@ export default function StudentCabinet() {
                     <Eye size={14} /> Просмотр
                   </button>
                 </div>
-                {p.signatureData && (
-                  <div className="mt-3 p-3 bg-emerald-50 rounded-xl">
-                    <img src={p.signatureData} alt="Подпись" className="h-12 object-contain" />
-                    <p className="text-xs text-emerald-600 mt-1">Подписано электронной подписью {p.signedAt ? new Date(p.signedAt).toLocaleString('ru-RU') : ''}</p>
-                  </div>
-                )}
+                {(p.signatureData || p.hasSignature) && <PaymentSignature payment={p} />}
               </div>
             ))}
           </div>
