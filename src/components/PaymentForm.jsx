@@ -10,7 +10,7 @@ import { branchToSlug } from '../utils/branchSlug'
 import { sameBranch, branchKey } from '../utils/branchMatch'
 import { isMyStudent, studentIdsWithMyPayments } from '../utils/studentAccess'
 import { getPromoCourses } from '../utils/lessonAccess'
-import { crossesThreshold, computeCountedSaleIds } from '../utils/countedSales'
+import { crossesThreshold, computeCountedSaleIds, isContractSigned } from '../utils/countedSales'
 import { db, storage } from '../firebase'
 import { doc, setDoc, getDoc, increment } from '../backend/firestore'
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
@@ -365,8 +365,15 @@ export default function PaymentForm({ onClose, preselectedStudentId, mode = 'new
   const monthlyCoursePrice = Number(coursePricing?.monthly) > 0
     ? Number(coursePricing.monthly)
     : (totalCoursePrice > 0 ? totalCoursePrice / (Number(form.durationMonths) || 3) : 0)
-  const countsAsSale = form.type === 'income' &&
+  const reachesSaleThreshold = form.type === 'income' &&
     crossesThreshold(totalPaid, currentAmount, monthlyCoursePrice)
+  // Продажа засчитывается только после подписания онлайн-договора учеником.
+  // Если договор уже подписан по одному из прежних платежей (например, по
+  // брони) — продажа засчитывается сразу; иначе — ждёт подписи
+  // (см. utils/countedSales: computeCountedSaleIds).
+  const contractAlreadySigned = studentPayments.some(isContractSigned)
+  const countsAsSale = reachesSaleThreshold && contractAlreadySigned
+  const awaitingContract = reachesSaleThreshold && !contractAlreadySigned
 
   // Auto-fill from selected student
   useEffect(() => {
@@ -856,6 +863,8 @@ export default function PaymentForm({ onClose, preselectedStudentId, mode = 'new
       // ученика этим платежом достигла месячной стоимости курса.
       monthlyPrice: monthlyCoursePrice || 0,
       countsAsSale,
+      // Порог пройден, но договор ещё не подписан: продажа засчитается после подписи
+      awaitingContract,
       managerId: user?.managerId || null,
       createdBy: user?.id || null,
       createdByName: user?.name || '',
@@ -978,13 +987,17 @@ export default function PaymentForm({ onClose, preselectedStudentId, mode = 'new
       const fmtRev = (n) => Number(n).toLocaleString('ru-RU').replace(/,/g, ' ')
       const salesFact = countsAsSale
         ? `${thisMonthCount}-я продажа | ${fmtRev(thisMonthRevenue)} сум за месяц`
+        : awaitingContract
+        ? `Продажа будет засчитана после подписания договора | ${fmtRev(thisMonthRevenue)} сум за месяц`
         : `${isDoplata ? 'Доплата' : 'Предоплата (бронь), в продажи не зачтена'} | ${fmtRev(thisMonthRevenue)} сум за месяц`
 
       // 🎉 Victory moment: confetti + jackpot count-up + plan progress + sound
       setCelebration({
         amount: Number(form.amount) || 0,
         salesCount: countsAsSale ? thisMonthCount : 0,
-        title: countsAsSale ? null : (isDoplata ? 'Доплата принята!' : 'Предоплата принята!'),
+        title: countsAsSale ? null
+          : awaitingContract ? 'Оплата принята! Продажа засчитается после подписания договора'
+          : (isDoplata ? 'Доплата принята!' : 'Предоплата принята!'),
         planRevenue: user?.managerId ? getSalesPlan(user.managerId) : 0,
         prevRevenue: thisMonthRevenue - (Number(form.amount) || 0),
         newRevenue: thisMonthRevenue,
@@ -1016,7 +1029,9 @@ export default function PaymentForm({ onClose, preselectedStudentId, mode = 'new
           debt: autoDebt,
           totalCoursePrice: courseFullPrice || 0,
           trancheNumber: studentPayments.length + 1,
-          countsAsSale,
+          // для тега: платёж, прошедший порог, — #Оплата, даже пока договор
+          // не подписан (это видно из строки salesFact)
+          countsAsSale: countsAsSale || awaitingContract,
           managerName: user?.name || '',
           salesFact,
           comment: form.comment,

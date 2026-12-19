@@ -250,8 +250,11 @@ export default function SalesInsights({ show = ['my', 'team', 'debtors', 'busine
     Object.entries(daily.byMgr).forEach(([mgr, r]) => {
       if (scopeNames.size > 0 && !scopeNames.has(mgr)) return
       funnel.leads += r.leads; funnel.conversations += r.conversations
-      funnel.signups += r.signups; funnel.visited += r.visited; funnel.sales += r.sales
+      funnel.signups += r.signups; funnel.visited += r.visited
     })
+    // «Купили» — по платежам, а не по reportDaily: продажа засчитывается
+    // только после подписания договора, и это знает только countedSaleIds.
+    funnel.sales = monthPays.filter(p => countedSaleIds.has(p.id)).length
 
     // Scope plan/fact/forecast
     const plan = salesStaff.reduce((s, e) => s + (e.managerId ? getSalesPlan(e.managerId, curKey) : 0), 0)
@@ -275,7 +278,7 @@ export default function SalesInsights({ show = ['my', 'team', 'debtors', 'busine
     const instShare = fact > 0 ? Math.round((instSum / fact) * 100) : 0
 
     return { funnel, plan, fact, forecast, silent, topDebtors, overdueTotal, instShare, instSum }
-  }, [isRop, isOwner, salesStaff, daily, monthPays, getSalesPlan, curKey, debtors, today, dayOfMonth, daysInMonth])
+  }, [isRop, isOwner, salesStaff, daily, monthPays, getSalesPlan, curKey, debtors, today, dayOfMonth, daysInMonth, countedSaleIds])
 
   // ═══════════════ OWNER EXTRAS ═══════════════
   const ownerPanel = useMemo(() => {
