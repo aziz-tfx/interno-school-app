@@ -6,6 +6,25 @@
 // Все последующие платежи — доплаты, они тоже не продажи: один ученик даёт
 // максимум одну продажу. Выручка (revenue) при этом всегда учитывается
 // полностью, включая брони и доплаты.
+//
+// Второе условие — договор: продажа засчитывается только после того, как
+// ученик подписал онлайн-договор (по ссылке или подписью в форме оплаты).
+// Пока договор не подписан, платёж остаётся в выручке, но в продажи не
+// попадает; как только подпись появилась — продажа засчитывается за тем же
+// платежом (той же датой). Правило действует для платежей, созданных начиная
+// с CONTRACT_REQUIRED_SINCE: более ранние продажи подписи не требуют, иначе
+// задним числом пропала бы вся история.
+
+export const CONTRACT_REQUIRED_SINCE = '2026-12-19'
+
+// Подписан ли договор по платежу. В списках с сервера подпись заменена
+// флагом hasSignature (см. utils/paymentFiles).
+export const isContractSigned = (p) =>
+  p?.contractSigned === true || !!p?.signatureData || !!p?.hasSignature
+
+// Требует ли этот платёж подписанного договора для зачёта продажи.
+export const needsSignedContract = (p) =>
+  ((p?.createdAt || p?.date || '').slice(0, 10)) >= CONTRACT_REQUIRED_SINCE
 
 // Порядок платежей ученика: по дате оплаты, затем по времени создания.
 const paymentOrder = (a, b) =>
@@ -49,7 +68,7 @@ export function computeCountedSaleIds(payments) {
     if (p.type !== 'income' || p.cancelled) continue
     if (!p.studentId) {
       // Платёж без привязки к ученику (легаси): старое правило «первый транш».
-      if ((p.trancheNumber || 1) <= 1) counted.add(p.id)
+      if ((p.trancheNumber || 1) <= 1 && (!needsSignedContract(p) || isContractSigned(p))) counted.add(p.id)
       continue
     }
     const key = String(p.studentId)
@@ -59,11 +78,14 @@ export function computeCountedSaleIds(payments) {
   for (const pays of byStudent.values()) {
     pays.sort(paymentOrder)
     const threshold = monthlyThresholdFor(pays)
+    // Договор ученика может быть подписан по любому его платежу (обычно по
+    // брони или первому платежу — к доплатам договор не формируется).
+    const signed = pays.some(isContractSigned)
     let paid = 0
     for (const p of pays) {
       const amount = Number(p.amount) || 0
       if (crossesThreshold(paid, amount, threshold)) {
-        counted.add(p.id)
+        if (signed || !needsSignedContract(p)) counted.add(p.id)
         break
       }
       paid += amount

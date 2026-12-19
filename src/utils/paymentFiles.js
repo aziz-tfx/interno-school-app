@@ -24,7 +24,7 @@ export const fileLinkProps = (f) => {
 /** Is there anything to open — here or on the server? */
 export const hasFile = (f) => !!(f?.url || f?.data || f?.hasData)
 
-export const isContractSigned = (p) => p?.contractSigned === true || !!p?.signatureData || !!p?.hasSignature
+export { isContractSigned } from './countedSales'
 
 // One request per payment, however many of its files are opened
 const wholePayments = new Map()
