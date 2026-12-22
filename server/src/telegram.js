@@ -1,14 +1,16 @@
 // Telegram helpers shared by the bot webhook and the daily automations.
 
 import { createHash } from 'node:crypto'
+import { newDocId } from './lib/ids.js'
 
 /** Call a Bot API method; returns Telegram's answer ({ ok, description, result }). Never throws. */
-async function callBotApi(botToken, method, params) {
+export async function callBotApi(botToken, method, params) {
   try {
     const res = await fetch(`https://api.telegram.org/bot${botToken}/${method}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
+      signal: AbortSignal.timeout(30_000),
     })
     return await res.json()
   } catch (err) {
@@ -90,4 +92,23 @@ export async function loadTelegramConfig(db, tenantId, env = process.env) {
  */
 export function webhookSecret(jwtSecret, tenantId) {
   return createHash('sha256').update(`telegram-webhook:${tenantId}:${jwtSecret}`).digest('hex').slice(0, 48)
+}
+
+const hashCode = (code) => createHash('sha256').update(code).digest('hex')
+
+/** One-time code (15 minutes) for the link that connects a student's Telegram. */
+export async function createLinkCode(db, tenantId, studentId) {
+  const code = newDocId()
+  await db.query(
+    `INSERT INTO telegram_link_codes (code_hash, tenant_id, student_id, expires_at) VALUES ($1, $2, $3, now() + interval '15 minutes')`,
+    [hashCode(code), tenantId, studentId])
+  return code
+}
+
+/** Use a code up: the student it was issued to, or null. */
+export async function takeLinkCode(db, tenantId, code) {
+  const { rows: [row] } = await db.query(
+    'DELETE FROM telegram_link_codes WHERE code_hash = $1 AND tenant_id = $2 RETURNING student_id, expires_at > now() AS valid',
+    [hashCode(code), tenantId])
+  return row?.valid ? row.student_id : null
 }

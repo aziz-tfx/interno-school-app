@@ -2,12 +2,14 @@
 //
 //   POST /api/telegram/webhook?tenantId=…        updates from Telegram
 //
-// Students link the bot from their cabinet: t.me/<bot>?start=st_<studentId>.
-// Telegram then sends "/start st_<studentId>" here and we store the chat id
-// that the daily automations send personal payment reminders to.
+// Students link the bot from their cabinet: t.me/<bot>?start=ln_<code>, where
+// the code is single-use and issued to the signed-in student
+// (POST /api/auth/telegram-link-code). Telegram then sends "/start ln_<code>"
+// here and we store the chat id that the daily automations send personal
+// payment reminders to — and that signs them in to the mini app.
 // Telegram retries non-2xx answers forever, so every update gets a 200.
 
-import { loadTelegramConfig, webhookSecret, miniAppKeyboard } from '../telegram.js'
+import { loadTelegramConfig, webhookSecret, miniAppKeyboard, takeLinkCode } from '../telegram.js'
 
 export default async function telegramRoutes(app, { pool, config, telegram }) {
   app.post('/api/telegram/webhook', async (req, reply) => {
@@ -26,18 +28,21 @@ export default async function telegramRoutes(app, { pool, config, telegram }) {
     // «Открыть INTERNO» under the replies, once the admin connected the mini app
     const appButton = miniAppKeyboard(tg.miniAppUrl)
 
-    const link = text.match(/^\/start\s+st_([A-Za-z0-9_-]+)$/)
+    // st_<studentId> are the former links: anyone could make one, so they link nothing
+    const link = text.match(/^\/start\s+(ln|st)_([A-Za-z0-9_-]+)$/)
     if (link) {
+      if (msg.chat.type !== 'private') return { ok: true } // never tie a student to a group
+      const studentId = link[1] === 'ln' ? await takeLinkCode(pool, tenantId, link[2]) : null
       const { rows: [student] } = await pool.query(
         `UPDATE students SET data = data || jsonb_build_object('telegramChatId', $3::bigint, 'telegramLinkedAt', $4::text)
          WHERE id = $1 AND tenant_id = $2 RETURNING data->>'name' AS name`,
-        [link[1], tenantId, chatId, new Date().toISOString()]
+        [studentId, tenantId, chatId, new Date().toISOString()]
       )
       await telegram.send(tg.botToken, chatId, student
         ? `✅ <b>${student.name || ''}</b>, уведомления подключены!\n\n`
           + 'Я напомню вам о предстоящих платежах за курс, чтобы доступ к урокам не прерывался.\n\n'
           + "Eslatmalar ulandi! Kurs to'lovlari haqida oldindan xabar beraman."
-        : '❌ Ученик не найден. Откройте ссылку из личного кабинета ещё раз.', student ? appButton : {})
+        : '❌ Ссылка устарела. Откройте личный кабинет и нажмите «Подключить Telegram-напоминания» ещё раз.', student ? appButton : {})
       return { ok: true }
     }
 

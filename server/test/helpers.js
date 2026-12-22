@@ -31,7 +31,7 @@ export const USERS = {
 
 /**
  * Sets up db + app for the calling test file; returns a context object.
- * opts.env — extra env for loadConfig; opts.telegram — fake Bot API.
+ * opts.env — extra env for loadConfig; opts.telegram, opts.botApi — fake Bot API.
  */
 export function setup(opts = {}) {
   const ctx = { tokens: {} }
@@ -52,7 +52,7 @@ export function setup(opts = {}) {
         [id, tenant, { ...data, tenantId: tenant, status: data.status || 'active' }, await hashPassword(password)]
       )
     }
-    ctx.app = await buildApp({ config, pool: ctx.pool, ...(opts.telegram && { telegram: opts.telegram }) })
+    ctx.app = await buildApp({ config, pool: ctx.pool, ...(opts.telegram && { telegram: opts.telegram }), ...(opts.botApi && { botApi: opts.botApi }) })
     await ctx.app.ready()
     for (const [key, u] of Object.entries(USERS)) {
       if (u.status === 'fired') continue

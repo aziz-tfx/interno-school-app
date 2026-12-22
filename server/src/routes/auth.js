@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs'
 import { verifyLogin, tokenClaims, hashPassword } from '../auth.js'
-import { loadTelegramConfig } from '../telegram.js'
+import { loadTelegramConfig, createLinkCode } from '../telegram.js'
 import { tx } from '../db.js'
 import { verifyTelegramInitData } from './public.js'
 
@@ -98,6 +98,17 @@ export default async function authRoutes(app, { pool, config }) {
       }
     })
     return { ok: true, telegramLinked: true }
+  })
+
+  // Outside the mini app: a one-time link that connects the student's Telegram
+  // through the bot (routes/telegram.js handles «/start ln_<code>»).
+  app.post('/api/auth/telegram-link-code', {
+    preHandler: app.authenticate,
+    config: { rateLimit: { max: config.authRateLimit, timeWindow: '1 minute' } },
+  }, async (req, reply) => {
+    const { tenantId, role, studentId } = req.user
+    if (role !== 'student' || !studentId) return reply.code(403).send({ error: 'Доступно только ученикам' })
+    return { start: `ln_${await createLinkCode(pool, tenantId, studentId)}` }
   })
 
   app.delete('/api/auth/telegram-link', { preHandler: app.authenticate }, async (req) => {

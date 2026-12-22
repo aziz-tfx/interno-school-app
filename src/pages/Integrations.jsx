@@ -16,6 +16,7 @@ import { toast } from '../components/Toaster'
 import { USE_SERVER, api } from '../backend/api'
 import { crm } from '../backend/crm'
 import { Link } from 'react-router-dom'
+import SupportBotSettings from '../components/SupportBotSettings'
 
 const BRANCH_LABELS = {
   tashkent: 'Ташкент',
@@ -473,6 +474,9 @@ export default function Integrations() {
           <div className="flex justify-end">{saveBtn('telegram', 'blue')}</div>
         </div>
       </div>
+
+      {/* ═══════ SUPPORT BOT ═══════ */}
+      {USE_SERVER && <SupportBotSettings />}
 
       {/* ═══════ RESEND MISSED (unchanged) ═══════ */}
       <div className="glass rounded-2xl overflow-hidden">

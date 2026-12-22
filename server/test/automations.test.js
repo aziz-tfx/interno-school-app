@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setup } from './helpers.js'
 import { runAutomations, claimDailyRun, tashkentClock } from '../src/automations.js'
-import { loadTelegramConfig, webhookSecret } from '../src/telegram.js'
+import { loadTelegramConfig, webhookSecret, createLinkCode } from '../src/telegram.js'
 
 const sent = []
 const webhooks = []
@@ -95,26 +95,45 @@ test('admin endpoint runs only for own school, admins only', async () => {
   assert.equal(res.json().tenants, 1)
 })
 
-test('bot webhook links a student by /start deep link', async () => {
+test('bot webhook links a student by a one-time link', async () => {
   const secret = webhookSecret(ctx.config.jwtSecret, 'school-a')
   const post = (text, chatId, headers = { 'x-telegram-bot-api-secret-token': secret }) => ctx.app.inject({
     method: 'POST', url: '/api/telegram/webhook?tenantId=school-a', headers,
-    payload: { update_id: 1, message: { chat: { id: chatId }, text } },
+    payload: { update_id: 1, message: { chat: { id: chatId, type: chatId < 0 ? 'group' : 'private' }, text } },
   })
   sent.length = 0
   assert.equal((await post('/start st_st-a', 4242, {})).statusCode, 401)
   assert.equal((await post('/start st_st-a', 4242, { 'x-telegram-bot-api-secret-token': 'nope' })).statusCode, 401)
 
+  // the former links carried just the student's id, which classmates can see
   assert.equal((await post('/start st_st-a', 4242)).statusCode, 200)
+  assert.equal((await student('st-a')).telegramChatId, undefined)
+  assert.match(sent.at(-1).text, /устарела/)
+
+  // the cabinet issues the code, to the signed-in student only
+  assert.equal((await ctx.as('sales').post('/api/auth/telegram-link-code')).statusCode, 403)
+  await ctx.pool.query(`UPDATE employees SET data = data || '{"studentId": "st-a"}' WHERE id = 'e-stud'`)
+  const issue = async () => (await ctx.as('student').post('/api/auth/telegram-link-code')).json().start
+  const code = await issue()
+
+  await post(`/start ${await issue()}`, -4242) // in a group: ignored
+  assert.equal((await student('st-a')).telegramChatId, undefined)
+  assert.equal((await post(`/start ${code}`, 4242)).statusCode, 200)
   const a = await student('st-a')
   assert.equal(a.telegramChatId, 4242)
   assert.ok(a.telegramLinkedAt)
   assert.match(sent.at(-1).text, /Анна.*уведомления подключены/)
 
-  // another school's student can't be linked through this school's bot
-  await post('/start st_st-x', 5151)
+  // a code works once, for 15 minutes, and only with its own school's bot
+  await post(`/start ${code}`, 5151)
+  assert.match(sent.at(-1).text, /устарела/)
+  const late = await issue()
+  await ctx.pool.query("UPDATE telegram_link_codes SET expires_at = now() - interval '1 second'")
+  await post(`/start ${late}`, 5151)
+  const foreign = await createLinkCode(ctx.pool, 'school-b', 'st-x')
+  await post(`/start ln_${foreign}`, 5151)
+  assert.equal((await student('st-a')).telegramChatId, 4242)
   assert.equal((await student('st-x')).telegramChatId, 999)
-  assert.match(sent.at(-1).text, /не найден/)
 
   await post('/start', 6161)
   assert.match(sent.at(-1).text, /личный кабинет/)

@@ -13,12 +13,13 @@ import {
 } from 'lucide-react'
 import useGamification from '../hooks/useGamification'
 import useStudentNotifications from '../hooks/useStudentNotifications'
-import { apiFetch } from '../backend/api'
+import { USE_SERVER, api, apiFetch } from '../backend/api'
 import AIChat from '../components/AIChat'
 import Certificate from '../components/Certificate'
 import StudentOnboarding from '../components/StudentOnboarding'
 import { resolveStudentGroups } from '../utils/lessonAccess'
 import { toast } from '../components/Toaster'
+import { getWebApp } from '../utils/telegramWebApp'
 import { withSignature } from '../utils/paymentFiles'
 
 // Russian count word: 1 урок, 2 урока, 5 уроков
@@ -81,6 +82,23 @@ export default function StudentCabinet() {
 
   // Public payment/bot config (safe subset — no secrets)
   const [payConfig, setPayConfig] = useState(null)
+
+  // The bot link works once, so it is issued on click. The tab opens before
+  // the request: browsers block one opened after it.
+  const connectTelegram = async () => {
+    const tg = getWebApp()
+    const tab = tg ? null : window.open('', '_blank')
+    try {
+      const { start } = await api('/api/auth/telegram-link-code', { method: 'POST' })
+      const url = `https://t.me/${payConfig.telegramBotUsername}?start=${start}`
+      if (tg) tg.openTelegramLink(url)
+      else if (tab) { tab.opener = null; tab.location.href = url }
+      else window.location.href = url
+    } catch (e) {
+      tab?.close()
+      toast.error(e.message)
+    }
+  }
   useEffect(() => {
     const tid = user?.tenantId || 'default'
     apiFetch(`/api/pay/payme?tenantId=${encodeURIComponent(tid)}`)
@@ -1016,11 +1034,10 @@ export default function StudentCabinet() {
             )}
 
             {/* Telegram payment reminders */}
-            {payConfig?.telegramBotUsername && myStudent && !myStudent.telegramChatId && (
-              <a
-                href={`https://t.me/${payConfig.telegramBotUsername}?start=st_${myStudent.id}`}
-                target="_blank" rel="noopener noreferrer"
-                className="flex items-center gap-3 bg-white rounded-2xl border border-blue-200 p-4 hover:bg-blue-50/50 transition-colors"
+            {USE_SERVER && payConfig?.telegramBotUsername && myStudent && !myStudent.telegramChatId && (
+              <button
+                type="button" onClick={connectTelegram}
+                className="w-full text-left flex items-center gap-3 bg-white rounded-2xl border border-blue-200 p-4 hover:bg-blue-50/50 transition-colors"
               >
                 <div className="w-10 h-10 bg-blue-100 rounded-xl flex items-center justify-center flex-shrink-0">
                   <Send size={18} className="text-blue-500" />
@@ -1030,7 +1047,7 @@ export default function StudentCabinet() {
                   <p className="text-xs text-slate-500">Бот заранее напомнит о платеже, чтобы доступ к урокам не прервался</p>
                 </div>
                 <ChevronRight size={16} className="text-slate-300" />
-              </a>
+              </button>
             )}
             {myStudent?.telegramChatId && (
               <div className="flex items-center gap-2 text-sm text-emerald-600 bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3">

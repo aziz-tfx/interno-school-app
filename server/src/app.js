@@ -21,16 +21,18 @@ import crmContactRoutes from './routes/crm/contacts.js'
 import crmTelephonyRoutes from './routes/crm/telephony.js'
 import publicRoutes from './routes/public.js'
 import telegramRoutes from './routes/telegram.js'
+import supportRoutes from './routes/support.js'
 import adminRoutes from './routes/admin.js'
 import workdayRoutes from './routes/workday.js'
 import vercelRoutes from './routes/vercel.js'
 import scheduleSheetRoutes from './routes/scheduleSheet.js'
 import timeclockRoutes from './routes/timeclock.js'
+import { createSupport } from './support/bot.js'
 import { initTenantConfig } from './vercel/_lib/tenantConfig.js'
-import { sendTelegram, setTelegramWebhook, setTelegramMenuButton } from './telegram.js'
+import { callBotApi, sendTelegram, setTelegramWebhook, setTelegramMenuButton } from './telegram.js'
 
-// telegram: injectable so tests don't call the real Bot API
-export async function buildApp({ config, pool, telegram = { send: sendTelegram, setWebhook: setTelegramWebhook, setMenuButton: setTelegramMenuButton } }) {
+// telegram, botApi: injectable so tests don't call the real Bot API
+export async function buildApp({ config, pool, telegram = { send: sendTelegram, setWebhook: setTelegramWebhook, setMenuButton: setTelegramMenuButton }, botApi = callBotApi }) {
   const app = Fastify({
     logger: { level: config.logLevel },
     trustProxy: true, // behind Caddy: real client IP for rate limits
@@ -90,7 +92,10 @@ export async function buildApp({ config, pool, telegram = { send: sendTelegram, 
   initTenantConfig(pool) // the former Vercel functions read settings and documents through it
   const amoLive = createAmoLive({ pool })
   app.addHook('onClose', () => amoLive.stop())
-  const deps = { pool, config, realtime, telegram, amoLive }
+  const support = createSupport({ pool, call: botApi, log: app.log })
+  app.decorate('support', support)
+  app.addHook('onReady', () => support.resume().catch(err => app.log.error({ err }, 'support bot: resume failed')))
+  const deps = { pool, config, realtime, telegram, botApi, support, amoLive }
   await app.register(authRoutes, deps)
   await app.register(collectionRoutes, deps)
   await app.register(realtimeRoutes, deps)
@@ -100,6 +105,7 @@ export async function buildApp({ config, pool, telegram = { send: sendTelegram, 
   await app.register(crmTelephonyRoutes, deps)
   await app.register(publicRoutes, deps)
   await app.register(telegramRoutes, deps)
+  await app.register(supportRoutes, deps)
   await app.register(adminRoutes, deps)
   await app.register(workdayRoutes, deps)
   await app.register(vercelRoutes, deps)
