@@ -1,0 +1,191 @@
+// «Сегодня»: one queue of what to do now, the most urgent first. Shown as the
+// first screen of the CRM and on «Мой день» — the same data in both places.
+// The lists come from the server (server/src/routes/crm/today.js); payments we
+// are waiting for come from the students the site has already loaded.
+
+import { useState, useMemo } from 'react'
+import { Check, Hand, CheckCircle2, CreditCard } from 'lucide-react'
+import { useAuth } from '../../contexts/AuthContext'
+import { useData } from '../../contexts/DataContext'
+import { crm, sourceMeta, ago, formatDue, formatDateTime, formatSum, DUE_TEXT } from '../../backend/crm'
+import { expectedPayments } from '../../utils/debts'
+import { normalizePhone } from '../../utils/phone'
+import { tr as t } from '../../i18n'
+import { toast } from '../Toaster'
+import { useLive, useMinute } from './useLive'
+import { Spinner, Failed, Stale, CallButton, WriteButton } from './common'
+import { NextTaskDialog } from './TaskDialogs'
+
+const LATE_MIN = 15 // a new request nobody answered for this long is red
+const FIRST = 8 // rows of one kind shown at once
+const CRM_STAFF = ['owner', 'admin', 'branch_director', 'branch_admin', 'rop', 'sales', 'smm']
+
+/** «Сегодня» of a person ('me' or an id) or of everybody ('all'). */
+export const useToday = (who = 'me') =>
+  useLive(() => crm.today(who), `today:${who}`, ['crm_leads', 'crm_tasks', 'crm_activities'], { delay: 800 })
+
+export default function TodayQueue({ live, who = 'me', onOpenLead, onPayment, withPayments = false }) {
+  const { user, employees, hasPermission } = useAuth()
+  const { courses, students, payments, getStudentIncome, branches } = useData()
+  const [dialog, setDialog] = useState(null) // { leadId, name, task?, assigneeId }
+  const [busy, setBusy] = useState(null)
+  const { data, error, reload } = live
+  const me = user?._docId
+  useMinute()
+
+  const staff = useMemo(() => employees.filter(e => CRM_STAFF.includes(e.role) && e.status !== 'fired' && !e.deleted), [employees])
+  const people = useMemo(() => Object.fromEntries(employees.map(e => [e._docId, e])), [employees])
+  const showMoney = withPayments && who === 'me' && hasPermission('finance')
+  const due = useMemo(
+    () => (showMoney ? expectedPayments({ students, getStudentIncome, user, branches }).filter(e => e.daysUntil !== null && e.daysUntil <= 0) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [showMoney, students, payments, user, branches]
+  )
+
+  if (!data) return error ? <Failed error={error} onRetry={reload} /> : <Spinner />
+  const { canWrite } = data
+
+  const run = async (id, fn, message) => {
+    if (busy) return
+    setBusy(id)
+    try {
+      await fn()
+      if (message) toast(message, 'success', 2000)
+    } catch (err) {
+      toast(err.message, 'error')
+    }
+    await reload()
+    setBusy(null)
+  }
+  const take = (item) => run(item.lead.id,
+    () => crm.updateLead(item.lead.id, { responsibleId: me, ...(item.takeStageId && { stageId: item.takeStageId }) }), t('crm.today.taken'))
+  const finish = (task) => (task.needsNext
+    ? setDialog({ leadId: task.leadId, name: nameOf(task.lead), task, assigneeId: task.assigneeId })
+    : run(task.id, () => crm.updateTask(task.id, { done: true }), t('crm.task.closed')))
+  const plan = (lead) => setDialog({ leadId: lead.id, name: nameOf(lead), assigneeId: lead.responsibleId || me })
+  const course = (lead) => courses.find(c => c.id === lead?.courseId)?.name
+
+  const taskRow = (task, state) => (
+    <Row key={task.id} tone={DUE_TEXT[state]} when={formatDue(task.dueAt)} name={task.lead ? nameOf(task.lead) : t('crm.today.own_task')}
+      what={task.text} owner={who !== 'me' && people[task.assigneeId]?.name} lead={task.lead} onOpen={onOpenLead}>
+      {task.lead && <><CallButton contact={task.lead.contact} /><WriteButton contact={task.lead.contact} source={task.lead.source} /></>}
+      {(canWrite || !task.leadId) && <DoneButton busy={busy === task.id} onClick={() => finish(task)} />}
+    </Row>
+  )
+  const dealRow = (item, { when, tone, what, canTake = false }) => {
+    const free = canTake && !item.lead.responsibleId
+    return (
+      <Row key={item.lead.id} tone={tone} when={when} name={nameOf(item.lead)} what={what} lead={item.lead} onOpen={onOpenLead}
+        owner={free ? t('crm.nobody') : who !== 'me' && people[item.lead.responsibleId]?.name}>
+        <CallButton contact={item.lead.contact} /><WriteButton contact={item.lead.contact} source={item.lead.source} />
+        {canWrite && (free ? (
+          <button type="button" disabled={busy === item.lead.id} onClick={() => take(item)}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-medium px-2.5 py-2 max-md:flex-1 bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">
+            <Hand size={14} /> {t('crm.today.take')}
+          </button>
+        ) : <DoneButton busy={busy === item.lead.id} onClick={() => plan(item.lead)} />)}
+      </Row>
+    )
+  }
+  const about = (lead) => [sourceMeta(lead.source).label, course(lead)].filter(Boolean).join(' · ')
+
+  const groups = [
+    ['missed', data.missed.total, data.missed.items.map(i => dealRow(i, {
+      when: ago(i.at), tone: 'text-red-600 font-medium', what: `${t('crm.today.missed_call')} · ${formatDateTime(i.at)}`, canTake: true,
+    }))],
+    ['leads', data.leads.total, data.leads.items.map(i => dealRow(i, {
+      when: ago(i.at), tone: Date.now() - Date.parse(i.at) > LATE_MIN * 60_000 ? 'text-red-600 font-medium' : 'text-amber-700 font-medium', what: about(i.lead), canTake: true,
+    }))],
+    ['overdue', data.overdue.total, data.overdue.items.map(x => taskRow(x, 'overdue'))],
+    ['payments', due.length, [...due].reverse().map(e => (
+      <Row key={e.student.id} tone={DUE_TEXT[e.daysUntil < 0 ? 'overdue' : 'today']}
+        when={e.daysUntil === 0 ? t('crm.time.today') : e.nextPaymentDate.split('-').reverse().slice(0, 2).join('.')}
+        name={e.student.name} what={[t('crm.today.left_to_pay', { sum: formatSum(e.debt) }), e.student.group].filter(Boolean).join(' · ')}>
+        <CallButton contact={contactOf(e.student)} /><WriteButton contact={contactOf(e.student)} />
+        {onPayment && (
+          <button type="button" onClick={() => onPayment(e.student)}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-medium px-2.5 py-2 max-md:flex-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100">
+            <CreditCard size={14} /> {t('crm.pay')}
+          </button>
+        )}
+      </Row>
+    ))],
+    ['today', data.today.total, data.today.items.map(x => taskRow(x, 'today'))],
+    ['idle', data.idle.total, data.idle.items.map(i => dealRow(i, { when: ago(i.at), tone: 'text-slate-500', what: [t('crm.no_task'), about(i.lead)].join(' · ') }))],
+  ].filter(([, total]) => total > 0)
+
+  return (
+    <div className="crm space-y-3">
+      <Stale error={error} onRetry={reload} />
+      {groups.length === 0 ? (
+        <div className="glass-card rounded-2xl p-10 text-center">
+          <CheckCircle2 size={30} className="mx-auto text-emerald-500 mb-2" />
+          <p className="text-sm font-medium text-slate-700">{t('crm.today.empty')}</p>
+          <p className="text-xs text-slate-500 mt-1">{t('crm.today.empty_hint')}</p>
+        </div>
+      ) : (
+        <div className="glass-card rounded-2xl overflow-hidden" data-testid="today-queue">
+          {groups.map(([id, total, rows]) => <Group key={id} id={id} total={total} rows={rows} />)}
+        </div>
+      )}
+      {dialog && (
+        <NextTaskDialog {...dialog} me={me} staff={staff} required={data.nextTaskRequired}
+          onClose={() => setDialog(null)} onDone={() => { setDialog(null); reload() }}
+          onCloseDeal={onOpenLead && (() => { const id = dialog.leadId; setDialog(null); onOpenLead(id) })} />
+      )}
+    </div>
+  )
+}
+
+const nameOf = (lead) => lead?.contact?.name || lead?.title || t('crm.no_name')
+const contactOf = (student) => {
+  const phone = normalizePhone(student.phone)
+  return { phones: phone ? [phone] : [] }
+}
+
+function DoneButton({ busy, onClick }) {
+  return (
+    <button type="button" disabled={busy} onClick={onClick}
+      className="inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-medium px-2.5 py-2 max-md:flex-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 disabled:opacity-50">
+      <Check size={14} /> {t('crm.done')}
+    </button>
+  )
+}
+
+const HEAD = { missed: 'text-red-600', leads: 'text-red-600', overdue: 'text-red-600', payments: 'text-amber-700', today: 'text-amber-700', idle: 'text-slate-500' }
+
+function Group({ id, total, rows }) {
+  const [all, setAll] = useState(false)
+  const shown = all ? rows : rows.slice(0, FIRST)
+  return (
+    <section className="border-b border-slate-100 last:border-0" data-group={id}>
+      <h3 className={`px-3 md:px-4 pt-3 pb-1 text-xs font-semibold ${HEAD[id]}`}>{t(`crm.today.group.${id}`)} · {total}</h3>
+      <ul className="divide-y divide-slate-100">{shown}</ul>
+      {rows.length > shown.length && (
+        <button type="button" onClick={() => setAll(true)} className="px-3 md:px-4 py-2 text-xs font-medium text-blue-600 hover:text-blue-700">
+          {t('crm.show_more', { n: rows.length - shown.length })}
+        </button>
+      )}
+      {all && total > rows.length && <p className="px-3 md:px-4 py-2 text-xs text-slate-500">{t('crm.today.shown_of', { n: rows.length, total })}</p>}
+    </section>
+  )
+}
+
+function Row({ when, tone, name, what, owner, lead, onOpen, children }) {
+  return (
+    <li className="flex flex-col gap-2 px-3 py-2.5 md:flex-row md:items-center md:gap-4 md:px-4 md:py-2 hover:bg-white/50">
+      <div className="flex-1 min-w-0 md:flex md:items-baseline md:gap-4">
+        <span className={`block md:w-28 md:shrink-0 text-xs ${tone}`}>{when}</span>
+        <span className="block min-w-0 md:w-48 md:shrink-0 truncate text-sm font-medium text-slate-900">
+          {lead && onOpen
+            ? <button type="button" onClick={() => onOpen(lead.id)} className="max-w-full truncate hover:text-blue-700 hover:underline align-bottom">{name}</button>
+            : name}
+        </span>
+        <span className="block min-w-0 md:flex-1 text-sm text-slate-600 md:truncate" title={what}>
+          {what}{owner && <span className="text-slate-500"> · {owner}</span>}
+        </span>
+      </div>
+      <div className="flex gap-1.5 md:shrink-0">{children}</div>
+    </li>
+  )
+}

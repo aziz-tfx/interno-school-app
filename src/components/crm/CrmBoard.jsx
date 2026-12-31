@@ -1,161 +1,247 @@
-// Kanban board of one pipeline: a column per stage, deals as cards. Cards
-// are dragged between columns on desktop; on phones the stage is changed
-// from the deal card. Updates from other managers arrive live. Filters are
-// set above the board (CrmFilters), shared with the list view.
+// Kanban board of one funnel: a column per stage, deals as cards. Every card
+// says what to do next. On a computer cards are dragged between columns and
+// empty stages shrink to a strip; on a phone one stage fills the screen,
+// stages are swiped and changed by the button on the card. Updates from other
+// people arrive live, but never while a card is being dragged.
 
-import { useState, useEffect, useRef, useCallback } from 'react'
-import { Loader, Clock, AlertCircle } from 'lucide-react'
-import { crm, watchCrm, sourceMeta, formatPhone, formatSum, ago, bookingGaps } from '../../backend/crm'
+import { useState, useEffect, useRef, useMemo } from 'react'
+import { Loader, AlertCircle, CalendarClock, Phone, ArrowRightLeft } from 'lucide-react'
+import {
+  crm, sourceMeta, formatPhone, formatSum, formatDue, dueState, ago, bookingGaps, dataName, DUE_TEXT,
+} from '../../backend/crm'
+import { shortSum } from '../../utils/debts'
+import { tr as t } from '../../i18n'
 import { toast } from '../Toaster'
+import { useLive, useMinute } from './useLive'
+import { useCrm, Spinner, Failed, Stale } from './common'
 
 const PAGE = 50
+const MAX_PAGE = 200 // the server's limit per stage
 const NO_RESPONSE_ALERT_MIN = 15 // a new lead nobody answered for this long gets a red mark
 
-export default function CrmBoard({ pipeline, query, people, refreshKey, readOnly = false, onOpenLead, onMove }) {
-  const [columns, setColumns] = useState(null)
-  const [dragOver, setDragOver] = useState(null)
+export default function CrmBoard({ pipeline, query, onOpenLead, onMove, onPickStage, onCounts, refreshKey }) {
+  const { can } = useCrm()
+  const [loaded, setLoaded] = useState({}) // stage id → how many cards «Показать ещё» has brought
   const [loadingMore, setLoadingMore] = useState(null)
+  const [dragOver, setDragOver] = useState(null)
+  const [dragging, setDragging] = useState(false)
+  const hold = useRef(false)
+  useMinute()
 
-  // filters come from the page (shared with the list view, see CrmFilters)
   const filters = { pipelineId: pipeline.id, ...query }
-  const filtersKey = JSON.stringify(filters)
+  const key = JSON.stringify(filters)
+  useEffect(() => { setLoaded({}) }, [key])
 
-  const load = useCallback(async () => {
-    try {
-      const board = await crm.board({ ...JSON.parse(filtersKey), perStage: PAGE })
-      setColumns(board.stages)
-    } catch (err) {
-      toast(err.message, 'error')
-      setColumns(c => c || [])
-    }
-  }, [filtersKey])
+  const { data, error, loading, reload, setData } = useLive(async () => {
+    const perStage = Math.min(MAX_PAGE, Math.max(PAGE, ...Object.values(loaded)))
+    const board = await crm.board({ ...filters, perStage })
+    onCounts(board.openCounts)
+    return board
+  }, key, ['crm_leads', 'crm_tasks'], { hold })
+  useEffect(() => { if (refreshKey) reload() }, [refreshKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { load() }, [load, refreshKey])
-
-  // Someone else moved, created or edited a deal → refresh (debounced:
-  // one save can produce several events)
-  const timer = useRef(null)
-  useEffect(() => watchCrm(['crm_leads'], () => {
-    clearTimeout(timer.current)
-    timer.current = setTimeout(load, 400)
-  }), [load])
-  useEffect(() => () => clearTimeout(timer.current), [])
+  const setStages = (fn) => setData(b => ({ ...b, stages: fn(b.stages) }))
+  const stages = data?.stages
 
   const loadMore = async (stage) => {
     setLoadingMore(stage.id)
     try {
-      const { items } = await crm.leads({ ...filters, stageId: stage.id, offset: stage.leads.length, limit: PAGE })
-      setColumns(cols => cols.map(c => (c.id === stage.id ? { ...c, leads: [...c.leads, ...items] } : c)))
+      const { items } = await crm.leads({ ...filters, stageId: stage.id, sort: 'updated', offset: stage.leads.length, limit: PAGE })
+      setLoaded(l => ({ ...l, [stage.id]: stage.leads.length + items.length }))
+      setStages(all => all.map(c => (c.id === stage.id
+        ? { ...c, leads: [...c.leads, ...items.filter(i => !c.leads.some(l => l.id === i.id))] } : c)))
     } catch (err) {
       toast(err.message, 'error')
     }
     setLoadingMore(null)
   }
 
-  // Optimistic: move the card now; the parent saves (or asks first) and a
+  // Optimistic: move the card now; the page saves (or asks first) and a
   // refresh puts it back if that fails or is cancelled.
   const drop = (stageId, leadId) => {
     setDragOver(null)
-    const from = columns.find(c => c.leads.some(l => l.id === leadId))
-    const to = columns.find(c => c.id === stageId)
+    const from = stages.find(c => c.leads.some(l => l.id === leadId))
+    const to = stages.find(c => c.id === stageId)
     if (!from || !to || from.id === to.id) return
     const lead = from.leads.find(l => l.id === leadId)
-    setColumns(cols => cols.map(c => {
-      if (c.id === from.id) return { ...c, leads: c.leads.filter(l => l.id !== leadId), count: c.count - 1, amount: c.amount - (lead.amount || 0) }
-      if (c.id === to.id) return { ...c, leads: [{ ...lead, stageId }, ...c.leads], count: c.count + 1, amount: c.amount + (lead.amount || 0) }
+    const filled = lead.amount > 0 ? 1 : 0
+    setStages(all => all.map(c => {
+      if (c.id === from.id) return { ...c, leads: c.leads.filter(l => l.id !== leadId), count: c.count - 1, amount: c.amount - (lead.amount || 0), withAmount: c.withAmount - filled }
+      if (c.id === to.id) return { ...c, leads: [{ ...lead, stageId }, ...c.leads], count: c.count + 1, amount: c.amount + (lead.amount || 0), withAmount: c.withAmount + filled }
       return c
     }))
     onMove(lead, to)
   }
+  const drag = {
+    start: (e, lead) => {
+      e.dataTransfer.setData('text/lead-id', lead.id)
+      e.dataTransfer.effectAllowed = 'move'
+      hold.current = true
+      setDragging(true)
+    },
+    end: () => { hold.current = false; setDragging(false); setDragOver(null) },
+  }
 
+  if (!stages) return error ? <Failed error={error} onRetry={reload} /> : <Spinner />
   return (
-    <div className="space-y-4">
-      {columns === null ? (
-        <div className="flex items-center justify-center py-20"><Loader size={24} className="animate-spin text-slate-400" /></div>
-      ) : (
-        <div className="flex gap-3 overflow-x-auto pb-4 -mx-1 px-1 snap-x" data-testid="crm-board">
-          {columns.map(stage => (
-            <div key={stage.id}
-              data-stage={stage.name}
-              onDragOver={e => { e.preventDefault(); setDragOver(stage.id) }}
-              onDragLeave={() => setDragOver(d => (d === stage.id ? null : d))}
-              onDrop={e => { e.preventDefault(); drop(stage.id, e.dataTransfer.getData('text/lead-id')) }}
-              className={`flex-shrink-0 w-[280px] snap-start rounded-2xl flex flex-col max-h-[calc(100dvh-280px)] md:max-h-[calc(100dvh-420px)] min-h-[200px] transition-colors ${
-                dragOver === stage.id ? 'bg-blue-50/80 ring-2 ring-blue-300' : 'bg-white/40'
-              }`}>
-              <div className="px-3 pt-3 pb-2 sticky top-0">
-                <div className="h-1 rounded-full mb-2" style={{ background: stage.color || '#94a3b8' }} />
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-semibold text-slate-800 truncate">{stage.name}</p>
-                  <span className="text-xs font-medium text-slate-500 bg-white/80 rounded-full px-2 py-0.5">{stage.count}</span>
-                </div>
-                {stage.amount > 0 && <p className="text-xs text-slate-500 mt-0.5">{formatSum(stage.amount)}</p>}
-              </div>
-              <div className="flex-1 overflow-y-auto px-2 pb-2 space-y-2">
-                {stage.leads.length === 0 && (
-                  <p className="text-xs text-slate-400 text-center py-6">Нет сделок</p>
-                )}
-                {stage.leads.map(lead => (
-                  <LeadCard key={lead.id} lead={lead} stage={stage} people={people} readOnly={readOnly} onOpen={() => onOpenLead(lead.id)} />
-                ))}
-                {stage.leads.length < stage.count && (
-                  <button onClick={() => loadMore(stage)} disabled={loadingMore === stage.id}
-                    className="w-full text-xs text-blue-600 hover:text-blue-700 py-2 disabled:opacity-50">
-                    {loadingMore === stage.id ? 'Загрузка…' : `Показать ещё (${stage.count - stage.leads.length})`}
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+    <div className="flex-1 min-h-0 flex flex-col gap-2">
+      <Stale error={error} onRetry={reload} />
+      <Stages stages={stages} dim={loading} dragOver={dragOver} dragging={dragging}
+        dropProps={(stage) => ({
+          onDragOver: e => { e.preventDefault(); setDragOver(stage.id) },
+          onDragLeave: e => { if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(d => (d === stage.id ? null : d)) },
+          onDrop: e => { e.preventDefault(); drag.end(); drop(stage.id, e.dataTransfer.getData('text/lead-id')) },
+        })}
+        renderCard={(lead, stage) => (
+          <LeadCard key={lead.id} lead={lead} stage={stage} canMove={can.write} drag={drag}
+            onOpen={() => onOpenLead(lead.id)} onPickStage={() => onPickStage(lead)} />
+        )}
+        footer={(stage) => stage.leads.length < stage.count && (
+          <button type="button" onClick={() => loadMore(stage)} disabled={loadingMore === stage.id}
+            className="w-full text-xs text-blue-600 hover:text-blue-700 py-2 disabled:opacity-50">
+            {loadingMore === stage.id ? <Loader size={14} className="animate-spin mx-auto" /> : t('crm.show_more', { n: stage.count - stage.leads.length })}
+          </button>
+        )} />
     </div>
   )
 }
 
-function LeadCard({ lead, stage, people, readOnly, onOpen }) {
-  const src = sourceMeta(lead.source)
-  const owner = people[lead.responsibleId]
-  // only inbound leads (landing, channels) — not deals a manager typed in
-  const waitingMin = !lead.createdBy && !lead.firstResponseAt && stage.kind === 'open'
-    ? Math.round((Date.now() - Date.parse(lead.createdAt)) / 60000)
-    : 0
-  const phone = lead.contact?.phones?.[0]
-  const gaps = bookingGaps(lead, stage)
+function Stages({ stages, dim, dragOver, dragging, dropProps, renderCard, footer }) {
+  const board = useRef(null)
+  const tabs = useRef(null)
+  const [current, setCurrent] = useState(null) // phones: the stage on screen
+  const shown = stages.find(s => s.id === current) || stages.find(s => s.count > 0) || stages[0]
+
+  // Phones open on the first stage that has deals
+  const first = useRef(true)
+  useEffect(() => {
+    if (!first.current || !shown || window.innerWidth >= 768) return
+    first.current = false
+    goTo(shown.id, 'instant')
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const goTo = (id, behavior = 'smooth') => {
+    const el = board.current?.querySelector(`[data-stage-id="${id}"]`)
+    if (el) board.current.scrollTo({ left: el.offsetLeft - board.current.offsetLeft, behavior })
+    setCurrent(id)
+  }
+  // Swiping moves the chosen stage above the board, too
+  const onScroll = () => {
+    if (window.innerWidth >= 768) return
+    const el = board.current
+    const stage = stages[Math.round(el.scrollLeft / el.clientWidth)]
+    if (stage && stage.id !== current) setCurrent(stage.id)
+  }
+  useEffect(() => {
+    const tab = tabs.current?.querySelector('[aria-selected="true"]')
+    if (tab) tabs.current.scrollTo({ left: tab.offsetLeft - tabs.current.offsetLeft - 60, behavior: 'smooth' })
+  }, [shown?.id])
 
   return (
-    <div draggable={!readOnly}
-      onDragStart={e => { e.dataTransfer.setData('text/lead-id', lead.id); e.dataTransfer.effectAllowed = 'move' }}
+    <>
+      <div ref={tabs} role="tablist" aria-label={t('crm.stages')} className="md:hidden flex gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+        {stages.map(s => (
+          <button key={s.id} type="button" role="tab" aria-selected={s.id === shown?.id} onClick={() => goTo(s.id)}
+            className={`shrink-0 px-3 py-1.5 rounded-lg text-xs border ${s.id === shown?.id ? 'bg-blue-600 text-white border-transparent font-medium' : 'bg-white/70 border-slate-200 text-slate-600'}`}>
+            {dataName(s.name)} · {s.count}
+          </button>
+        ))}
+      </div>
+      <div ref={board} onScroll={onScroll} data-testid="crm-board"
+        className={`flex-1 min-h-0 flex gap-2 overflow-x-auto max-md:snap-x max-md:snap-mandatory max-md:no-scrollbar transition-opacity ${dim ? 'opacity-60' : ''}`}>
+        {stages.map(stage => {
+          const strip = stage.count === 0
+          const over = dragOver === stage.id
+          return (
+            <section key={stage.id} data-stage={stage.name} data-stage-id={stage.id} data-strip={strip || undefined} aria-label={`${dataName(stage.name)}: ${stage.count}`} {...dropProps(stage)}
+              className={`min-h-0 flex flex-col rounded-xl border transition-colors w-full shrink-0 snap-start snap-always ${
+                strip ? `md:w-9 ${dragging ? 'md:border-dashed' : ''}` : 'md:w-auto md:min-w-0 md:flex-[1_0_214px] md:max-w-[320px]'
+              } ${over ? 'bg-blue-50 border-blue-400' : 'bg-white/40 border-slate-200'}`}>
+              {strip && (
+                <div className="hidden md:flex flex-1 min-h-0 flex-col items-center gap-2 pt-2 overflow-hidden" title={dataName(stage.name)}>
+                  <span className="w-2 h-2 rounded-full shrink-0" style={{ background: stage.color || '#94a3b8' }} />
+                  <span className="text-xs text-slate-400">0</span>
+                  <span className="text-xs text-slate-500 [writing-mode:vertical-rl] whitespace-nowrap">{dataName(stage.name)}</span>
+                </div>
+              )}
+              <header className={`px-2.5 pt-2 pb-1.5 shrink-0 ${strip ? 'md:hidden' : ''}`}>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full shrink-0" style={{ background: stage.color || '#94a3b8' }} />
+                  <h3 className="text-[13px] font-semibold text-slate-800 truncate" title={dataName(stage.name)}>{dataName(stage.name)}</h3>
+                  <span className="text-xs text-slate-500 ml-auto shrink-0">{stage.count}</span>
+                </div>
+                {stage.amount > 0 && (
+                  <p className="text-[11px] text-slate-500 truncate" title={formatSum(stage.amount)}>
+                    {stage.withAmount < stage.count ? t('crm.board.sum_part', { sum: shortSum(stage.amount), n: stage.withAmount, total: stage.count }) : shortSum(stage.amount)}
+                  </p>
+                )}
+              </header>
+              <div className={`flex-1 min-h-0 overflow-y-auto px-1.5 pb-1.5 space-y-1.5 ${strip ? 'md:hidden' : ''}`}>
+                {stage.leads.length === 0 && <p className="text-sm text-slate-400 text-center py-10">{t('crm.board.empty')}</p>}
+                {stage.leads.map(lead => renderCard(lead, stage))}
+                {footer(stage)}
+              </div>
+            </section>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
+function LeadCard({ lead, stage, canMove, drag, onOpen, onPickStage }) {
+  const { people, courses, branchName } = useCrm()
+  const owner = people[lead.responsibleId]?.name
+  // only inbound leads (landing, channels) — not deals a manager typed in
+  const waiting = !lead.createdBy && !lead.firstResponseAt && stage.kind === 'open'
+    && Date.now() - Date.parse(lead.createdAt) >= NO_RESPONSE_ALERT_MIN * 60_000
+  const phone = lead.contact?.phones?.[0]
+  const about = useMemo(
+    () => [courses.find(c => c.id === lead.courseId)?.name, branchName(lead.branchId)].filter(Boolean).join(' · '),
+    [courses, lead.courseId, lead.branchId, branchName]
+  )
+  const name = lead.contact?.name || lead.title || t('crm.no_name')
+  const due = lead.nextTaskAt && dueState(lead.nextTaskAt)
+  const open = stage.kind === 'open'
+
+  return (
+    <article draggable={canMove} data-testid="lead-card" data-lead={lead.id}
+      onDragStart={e => drag.start(e, lead)} onDragEnd={drag.end}
       onClick={onOpen}
-      data-testid="lead-card"
-      className="bg-white rounded-xl p-3 shadow-sm border border-slate-100 hover:shadow-md hover:border-slate-200 transition-all cursor-pointer select-none">
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-sm font-medium text-slate-800 leading-snug line-clamp-2">{lead.title || lead.contact?.name || 'Без названия'}</p>
-        {waitingMin >= NO_RESPONSE_ALERT_MIN && (
-          <span title="Клиенту ещё никто не ответил" className="flex items-center gap-0.5 text-[10px] font-semibold text-red-600 bg-red-50 rounded-full px-1.5 py-0.5 flex-shrink-0">
-            <AlertCircle size={10} /> {ago(lead.createdAt)}
-          </span>
+      className="group relative bg-white rounded-lg px-2.5 py-2 border border-slate-200 hover:border-blue-300 hover:shadow-sm focus-within:border-blue-400 cursor-pointer select-none max-md:px-3 max-md:py-3">
+      <div className="flex items-baseline gap-2">
+        <button type="button" onClick={e => { e.stopPropagation(); onOpen() }}
+          className="flex-1 min-w-0 truncate text-left text-[13px] max-md:text-sm font-semibold text-slate-900 leading-[18px]" title={lead.title && lead.title !== name ? `${name} — ${lead.title}` : name}>{name}</button>
+        {lead.amount > 0 && <span className="text-xs text-slate-600 shrink-0" title={formatSum(lead.amount)}>{shortSum(lead.amount)}</span>}
+      </div>
+      <p className="text-xs text-slate-500 truncate leading-4" title={about}>{about || t('crm.board.no_course')}</p>
+      {/* the phone takes this line's place while the card is pointed at */}
+      <p className="text-xs text-slate-500 truncate leading-4">
+        <span className={phone ? 'md:group-hover:hidden md:group-focus-within:hidden' : ''}>{sourceMeta(lead.source).label} · {owner || t('crm.nobody')}</span>
+        {phone && (
+          <span className="hidden md:group-hover:inline md:group-focus-within:inline text-slate-700">{formatPhone(phone)}</span>
+        )}
+      </p>
+      {open && (
+        <p className={`flex items-center gap-1 text-xs leading-4 mt-1 ${due ? DUE_TEXT[due] : 'text-red-600 font-medium'}`} data-testid="card-task"
+          title={lead.nextTaskText ? `${t(`crm.due.${due}`)}: ${lead.nextTaskText}` : t('crm.board.no_task_hint')}>
+          {due ? <CalendarClock size={12} className="shrink-0" /> : <AlertCircle size={12} className="shrink-0" />}
+          <span className="truncate">{due ? `${formatDue(lead.nextTaskAt)}${lead.nextTaskText ? ` · ${lead.nextTaskText}` : ''}` : t('crm.no_task')}</span>
+        </p>
+      )}
+      {waiting && (
+        <p className="text-xs leading-4 text-red-600 truncate" title={t('crm.board.no_answer_hint')}>{t('crm.board.no_answer', { time: ago(lead.createdAt) })}</p>
+      )}
+      {bookingGaps(lead, stage).map(g => <p key={g} className="text-xs leading-4 text-amber-700 truncate" title={g}>{g}</p>)}
+      {/* phones: no dragging, no pointer */}
+      <div className="md:hidden flex gap-2 mt-2.5" onClick={e => e.stopPropagation()}>
+        {phone && (
+          <a href={`tel:+${phone}`} className="btn flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium bg-blue-50 text-blue-700"><Phone size={14} /> {t('crm.call')}</a>
+        )}
+        {canMove && (
+          <button type="button" onClick={onPickStage} className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium border border-slate-200 text-slate-700"><ArrowRightLeft size={14} /> {t('crm.stage')}</button>
         )}
       </div>
-      {lead.contact?.name && lead.contact.name !== lead.title && (
-        <p className="text-xs text-slate-500 mt-0.5 truncate">{lead.contact.name}</p>
-      )}
-      {phone && <p className="text-xs text-slate-500 mt-0.5">{formatPhone(phone)}</p>}
-      {lead.tags?.length > 0 && (
-        <div className="flex flex-wrap gap-1 mt-1.5">
-          {lead.tags.slice(0, 3).map(t => <span key={t} className="text-[10px] bg-slate-100 text-slate-600 rounded px-1.5 py-0.5">{t}</span>)}
-          {lead.tags.length > 3 && <span className="text-[10px] text-slate-400">+{lead.tags.length - 3}</span>}
-        </div>
-      )}
-      {gaps.map(g => <p key={g} className="text-[11px] font-medium text-orange-700 bg-orange-50 rounded-lg px-2 py-1 mt-1.5">{g}</p>)}
-      <div className="flex items-center justify-between gap-2 mt-2">
-        <span className={`text-[10px] font-medium rounded-full px-2 py-0.5 ${src.color}`}>{src.label}</span>
-        {lead.amount > 0 && <span className="text-xs font-semibold text-slate-700">{formatSum(lead.amount)}</span>}
-      </div>
-      <div className="flex items-center justify-between gap-2 mt-2 text-[11px] text-slate-400">
-        <span className="truncate">{owner?.name || 'Не назначен'}</span>
-        <span className="flex items-center gap-1 flex-shrink-0"><Clock size={10} /> {ago(lead.lastActivityAt || lead.createdAt)}</span>
-      </div>
-    </div>
+    </article>
   )
 }

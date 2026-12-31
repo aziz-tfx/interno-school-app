@@ -1,25 +1,25 @@
-import { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from 'react'
+import { useState, useEffect, useMemo, lazy, Suspense } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
-  CalendarCheck, Square, ListTodo, UserPlus, Wallet, CalendarDays, ClipboardCheck, AlertTriangle,
+  CalendarCheck, ListTodo, UserPlus, Wallet, CalendarDays, ClipboardCheck, AlertTriangle,
   CheckCircle2, XCircle, Clock, ChevronRight, Phone, Plus, Target, PenTool, MessageCircle, Loader, UserX, Coffee,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useData, useLmsData } from '../contexts/DataContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { USE_SERVER } from '../backend/api'
-import { crm, watchCrm, sourceMeta, formatSum, ago } from '../backend/crm'
+import { formatSum, ago } from '../backend/crm'
 import { sameBranch } from '../utils/branchMatch'
 import { expectedPayments, shortSum } from '../utils/debts'
 import { todayISO, nowHHMM, DAY_KEYS } from '../utils/dates'
 import Modal from '../components/Modal'
-import { toast } from '../components/Toaster'
+import TodayQueue, { useToday } from '../components/crm/TodayQueue'
 
 // ─── «Мой день» ─────────────────────────────────────────────────────────
 // One screen with what this person has to do today, built from the role's
 // permissions rather than a hard-coded role list:
-//   CRM access        → my tasks (overdue / today), new leads without an
-//                       answer, my deals with no next step
+//   CRM access        → the CRM's «Сегодня» queue: missed calls, unanswered
+//                       leads, tasks, deals with no next step
 //   finance access    → my plan for the month, payments we are waiting for
 //   attendance / schedule → today's lessons and whether attendance is marked
 //   teacher           → works to review, unread chats, students who stopped coming
@@ -27,8 +27,6 @@ import { toast } from '../components/Toaster'
 
 const PaymentForm = lazy(() => import('../components/PaymentForm'))
 
-const endOfToday = () => { const d = new Date(); d.setHours(23, 59, 59, 999); return d }
-const timeOf = (iso) => new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
 const dayMonth = (iso) => new Date(`${String(iso).slice(0, 10)}T00:00:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
 
 function Section({ icon: Icon, tone = 'text-blue-500', title, count, action, children }) {
@@ -77,149 +75,19 @@ function Tile({ icon: Icon, tone, value, label, to }) {
     : <div className={cls}>{body}</div>
 }
 
-// ─── CRM: my tasks, unanswered leads, deals without a next step ─────────
-function useCrmDay(enabled) {
-  const [state, setState] = useState({ tasks: null, newLeads: [], idle: { total: 0, items: [] } })
-  const { user } = useAuth()
-  const me = user?._docId
-
-  const load = useCallback(async () => {
-    if (!enabled) return
-    try {
-      const [tasks, feed, idle] = await Promise.all([
-        crm.tasks({ assigneeId: 'me', status: 'open' }),
-        crm.notifications().catch(() => ({ items: [] })),
-        me
-          ? crm.leads({ responsibleId: me, status: 'open', tasks: 'none', sort: 'activity', direction: 'asc', limit: 6 })
-          : { total: 0, items: [] },
-      ])
-      setState({ tasks, newLeads: (feed.items || []).filter(i => i.type === 'lead_new'), idle })
-    } catch (err) {
-      toast(err.message, 'error')
-      setState(s => ({ ...s, tasks: s.tasks || [] }))
-    }
-  }, [enabled, me])
-
-  useEffect(() => { load() }, [load])
-
-  const timer = useRef(null)
-  useEffect(() => {
-    if (!enabled) return
-    const stop = watchCrm(['crm_tasks', 'crm_leads'], () => {
-      clearTimeout(timer.current)
-      timer.current = setTimeout(load, 800)
-    })
-    return () => { stop(); clearTimeout(timer.current) }
-  }, [enabled, load])
-
-  const completeTask = async (task) => {
-    setState(s => ({ ...s, tasks: (s.tasks || []).filter(t => t.id !== task.id) }))
-    try {
-      await crm.updateTask(task.id, { done: true })
-    } catch (err) {
-      toast(err.message, 'error')
-      load()
-    }
-  }
-
-  return { ...state, completeTask }
-}
-
-function TasksBlock({ tasks, onDone, t }) {
-  const now = new Date()
-  const eod = endOfToday()
-  const overdue = tasks.filter(x => new Date(x.dueAt) < now)
-  const today = tasks.filter(x => { const d = new Date(x.dueAt); return d >= now && d <= eod })
-  const later = tasks.length - overdue.length - today.length
-  const row = (task, isOverdue) => (
-    <div key={task.id} className="flex items-start gap-3 py-2.5">
-      <button type="button" onClick={() => onDone(task)} aria-label={t('myday.task_done')} title={t('myday.task_done')}
-        className="mt-0.5 p-1 -m-1 text-slate-400 hover:text-emerald-600 transition-colors">
-        <Square size={18} />
-      </button>
-      <div className="flex-1 min-w-0">
-        <p className="text-sm text-slate-800 break-words">{task.text}</p>
-        <div className="flex flex-wrap gap-x-3 text-xs text-slate-400 mt-0.5">
-          <span className={isOverdue ? 'text-red-600 font-medium' : ''}>
-            {isOverdue ? `${dayMonth(task.dueAt)}, ${timeOf(task.dueAt)}` : timeOf(task.dueAt)}
-          </span>
-          {task.leadId && (
-            <Link to={`/crm?lead=${task.leadId}`} className="text-blue-600 hover:underline truncate max-w-[220px]">
-              {task.leadTitle || t('myday.deal')}
-            </Link>
-          )}
-        </div>
+// ─── CRM: the same queue as the first screen of the CRM ─────────────────
+function CrmQueue({ t }) {
+  const navigate = useNavigate()
+  const live = useToday()
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center gap-2">
+        <ListTodo size={18} className="text-violet-500" />
+        <h3 className="text-sm font-semibold text-slate-800 flex-1">{t('myday.crm')}</h3>
+        <MoreLink to="/crm/tasks">{t('myday.all_tasks')}</MoreLink>
       </div>
-    </div>
-  )
-  return (
-    <Section icon={ListTodo} tone="text-violet-500" title={t('myday.tasks')} count={overdue.length + today.length}
-      action={<MoreLink to="/crm?tab=tasks">{t('myday.all_tasks')}</MoreLink>}>
-      {overdue.length + today.length === 0 ? (
-        <Empty>{later > 0 ? t('myday.tasks_none_today', { n: later }) : t('myday.tasks_none')}</Empty>
-      ) : (
-        <>
-          {overdue.length > 0 && (
-            <>
-              <p className="text-xs font-semibold text-red-600">{t('myday.overdue')} · {overdue.length}</p>
-              <div className="divide-y divide-slate-100 mb-2">{overdue.map(x => row(x, true))}</div>
-            </>
-          )}
-          {today.length > 0 && (
-            <>
-              <p className="text-xs font-semibold text-slate-600">{t('myday.today')} · {today.length}</p>
-              <div className="divide-y divide-slate-100">{today.map(x => row(x, false))}</div>
-            </>
-          )}
-          {later > 0 && <p className="text-xs text-slate-400 mt-2">{t('myday.tasks_later', { n: later })}</p>}
-        </>
-      )}
-    </Section>
-  )
-}
-
-function LeadsBlock({ newLeads, idle, t }) {
-  if (newLeads.length === 0 && idle.total === 0) return null
-  return (
-    <Section icon={UserPlus} tone="text-blue-500" title={t('myday.leads')} count={newLeads.length + idle.total}
-      action={<MoreLink to="/crm">CRM</MoreLink>}>
-      {newLeads.length > 0 && (
-        <>
-          <p className="text-xs font-semibold text-blue-700">{t('myday.leads_new')} · {newLeads.length}</p>
-          <div className="divide-y divide-slate-100 mb-2">
-            {newLeads.slice(0, 6).map(l => (
-              <Link key={l.id} to={`/crm?lead=${l.leadId}`} className="flex items-center gap-3 py-2.5 group">
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-slate-800 truncate group-hover:text-blue-700">{l.title || t('notif.no_name')}</p>
-                  <p className="text-xs text-slate-400 truncate">
-                    {sourceMeta(l.source).label}{l.unassigned ? ` · ${t('notif.unassigned')}` : ''}
-                  </p>
-                </div>
-                <span className="text-xs text-slate-400 shrink-0">{ago(l.at)}</span>
-              </Link>
-            ))}
-          </div>
-        </>
-      )}
-      {idle.total > 0 && (
-        <>
-          <p className="text-xs font-semibold text-amber-700">{t('myday.leads_idle')} · {idle.total}</p>
-          <div className="divide-y divide-slate-100">
-            {idle.items.map(l => (
-              <Link key={l.id} to={`/crm?lead=${l.id}`} className="flex items-center gap-3 py-2.5 group">
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-slate-800 truncate group-hover:text-blue-700">
-                    {l.contact?.name || l.title || t('notif.no_name')}
-                  </p>
-                  {Number(l.amount) > 0 && <p className="text-xs text-slate-400">{formatSum(l.amount)}</p>}
-                </div>
-                <span className="text-xs text-slate-400 shrink-0">{ago(l.lastActivityAt || l.createdAt)}</span>
-              </Link>
-            ))}
-          </div>
-        </>
-      )}
-    </Section>
+      <TodayQueue live={live} onOpenLead={(id) => navigate(`/crm/leads/${id}`)} />
+    </section>
   )
 }
 
@@ -539,7 +407,6 @@ export default function MyDay() {
   const canTake = hasPermission('finance', 'payments')
   const canMark = hasPermission('attendance', 'mark')
 
-  const crmDay = useCrmDay(canCrm)
   const { lessons, allowed: lessonsAllowed, wholeSchool, isTeacher } = useTodayLessons()
   const expected = useMemo(
     () => (canFinance ? expectedPayments({ students, getStudentIncome, user, branches }) : []),
@@ -555,18 +422,11 @@ export default function MyDay() {
   const firstName = (user?.name || '').trim().split(/\s+/).slice(-1)[0] || ''
 
   // ─── Numbers on top ───
-  const now = new Date()
-  const eod = endOfToday()
-  const tasks = crmDay.tasks || []
-  const tasksOverdue = tasks.filter(x => new Date(x.dueAt) < now).length
-  const tasksToday = tasks.filter(x => { const d = new Date(x.dueAt); return d >= now && d <= eod }).length
   const payToday = expected.filter(e => e.daysUntil === 0)
   const payOverdue = expected.filter(e => e.daysUntil !== null && e.daysUntil < 0)
   const lessonsMissed = lessons.filter(l => l.missed).length
 
   const tiles = [
-    canCrm && { icon: ListTodo, tone: tasksOverdue ? 'red' : 'violet', value: crmDay.tasks ? tasksOverdue + tasksToday : '…', label: tasksOverdue ? t('myday.tile_tasks_overdue', { n: tasksOverdue }) : t('myday.tile_tasks'), to: '/crm?tab=tasks' },
-    canCrm && { icon: UserPlus, tone: crmDay.newLeads.length ? 'blue' : 'emerald', value: crmDay.tasks ? crmDay.newLeads.length : '…', label: t('myday.tile_leads'), to: '/crm' },
     canFinance && { icon: Wallet, tone: payToday.length ? 'amber' : 'emerald', value: payToday.length, label: t('myday.tile_pay_today', { sum: shortSum(payToday.reduce((s, e) => s + e.debt, 0)) }) },
     canFinance && { icon: AlertTriangle, tone: payOverdue.length ? 'red' : 'emerald', value: payOverdue.length, label: t('myday.tile_pay_overdue', { sum: shortSum(payOverdue.reduce((s, e) => s + e.debt, 0)) }) },
     lessonsAllowed && { icon: CalendarDays, tone: lessonsMissed ? 'red' : 'blue', value: lessons.length, label: lessonsMissed ? t('myday.tile_lessons_missed', { n: lessonsMissed }) : t('myday.tile_lessons') },
@@ -615,7 +475,7 @@ export default function MyDay() {
       </div>
 
       {tiles.length > 0 && (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           {tiles.map((tile, i) => <Tile key={i} {...tile} />)}
         </div>
       )}
@@ -628,14 +488,10 @@ export default function MyDay() {
         </div>
       )}
 
+      {canCrm && <CrmQueue t={t} />}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-        {canCrm && (
-          crmDay.tasks === null
-            ? <Section icon={ListTodo} tone="text-violet-500" title={t('myday.tasks')}><div className="flex justify-center py-5"><Loader size={20} className="animate-spin text-slate-400" /></div></Section>
-            : <TasksBlock tasks={tasks} onDone={crmDay.completeTask} t={t} />
-        )}
         {lessonsAllowed && <LessonsBlock lessons={lessons} wholeSchool={wholeSchool} isTeacher={isTeacher} canMark={canMark} t={t} />}
-        {canCrm && <LeadsBlock newLeads={crmDay.newLeads} idle={crmDay.idle} t={t} />}
         {canFinance && <PlanBlock t={t} />}
         {canFinance && (
           <PaymentsBlock expected={expected} canTake={canTake} t={t}

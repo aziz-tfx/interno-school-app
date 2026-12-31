@@ -1,5 +1,6 @@
 import { sameBranch } from './branchMatch'
 import { todayISO, daysUntil } from './dates'
+import { tr } from '../i18n'
 
 // Students who have started paying for their course and still owe the rest —
 // the «ждём доплату» list behind the bell, «Мой день» and the debtors screens.
@@ -50,7 +51,7 @@ export function expectedPayments({ students, getStudentIncome, user, branches, t
 /** "12,5 млн" / "850 тыс" — compact sums for tiles and one-line rows. */
 export function shortSum(n) {
   const v = Number(n) || 0
-  if (Math.abs(v) >= 1e6) return `${(v / 1e6).toFixed(v % 1e6 === 0 ? 0 : 1).replace('.', ',')} млн`
-  if (Math.abs(v) >= 1e3) return `${Math.round(v / 1e3)} тыс`
+  if (Math.abs(v) >= 1e6) return `${(v / 1e6).toFixed(v % 1e6 === 0 ? 0 : 1).replace('.', ',')} ${tr('crm.sum.mln')}`
+  if (Math.abs(v) >= 1e3) return `${Math.round(v / 1e3)} ${tr('crm.sum.ths')}`
   return String(Math.round(v))
 }

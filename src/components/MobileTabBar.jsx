@@ -9,6 +9,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { USE_SERVER } from '../backend/api'
 import { haptic } from '../utils/telegramWebApp'
+import { tr } from '../i18n'
 
 // [ru, uz] — tab labels must stay short to fit five in 320px
 const L = {
@@ -78,7 +79,7 @@ export default function MobileTabBar({ onMenuClick, menuOpen }) {
 
   return (
     <nav
-      aria-label="Основные разделы"
+      aria-label={tr('shell.sections')}
       className="mobile-tabbar md:hidden fixed bottom-0 inset-x-0 z-40 glass-strong border-t border-white/40 px-1.5 pt-1"
     >
       <div className="flex items-stretch gap-0.5 h-14">

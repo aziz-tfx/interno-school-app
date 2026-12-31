@@ -1,7 +1,9 @@
 // CRM API client (server backend only — see server/src/routes/crm).
 
-import { api, apiFetch, ApiError } from './api'
+import { api as request, apiFetch, ApiError } from './api'
 import { live } from './serverStore'
+import { tr, currentLanguage } from '../i18n'
+import { errorUz, nameUz, systemTextUz } from '../locales/crmDataUz'
 
 const qs = (params) => {
   const p = new URLSearchParams()
@@ -10,6 +12,14 @@ const qs = (params) => {
   return s ? `?${s}` : ''
 }
 const json = (method, body) => ({ method, body })
+
+// The server answers in Russian; its messages are translated here
+const inLanguage = (message, status) =>
+  currentLanguage() === 'uz' ? errorUz(message) || tr('crm.err.generic', { status }) : message
+const api = (path, options) => request(path, options).catch(err => {
+  err.message = inLanguage(err.message, err.status)
+  throw err
+})
 
 export const crm = {
   pipelines: () => api('/api/crm/pipelines'),
@@ -49,6 +59,8 @@ export const crm = {
   duplicates: () => api('/api/crm/contacts/duplicates'),
   mergeContacts: (id, ids) => api(`/api/crm/contacts/${id}/merge`, json('POST', { ids })),
 
+  // «Сегодня»: what to do now — see server/src/routes/crm/today.js
+  today: (assigneeId = 'me') => api(`/api/crm/today${qs({ assigneeId })}`),
   tasks: (params) => api(`/api/crm/tasks${qs(params)}`),
   createTask: (body) => api('/api/crm/tasks', json('POST', body)),
   updateTask: (id, body) => api(`/api/crm/tasks/${id}`, json('PATCH', body)),
@@ -72,7 +84,7 @@ export const crm = {
       method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
     })
     const data = await res.json().catch(() => null)
-    if (!res.ok) throw new ApiError(res.status, res.status === 413 ? 'Файл больше 25 МБ' : (data?.error || 'Не удалось загрузить файл'), data)
+    if (!res.ok) throw new ApiError(res.status, res.status === 413 ? tr('crm.err.file_big') : data?.error ? inLanguage(data.error, res.status) : tr('crm.err.upload'), data)
     return data
   },
   downloadFile: (file) => download(`/api/crm/files/${file.id}`, file.name),
@@ -92,7 +104,7 @@ async function download(path, filename) {
   const res = await apiFetch(path)
   if (!res.ok) {
     const data = await res.json().catch(() => null)
-    throw new ApiError(res.status, data?.error || 'Не удалось скачать', data)
+    throw new ApiError(res.status, data?.error ? inLanguage(data.error, res.status) : tr('crm.err.download'), data)
   }
   const url = URL.createObjectURL(await res.blob())
   const a = document.createElement('a')
@@ -112,17 +124,27 @@ export function watchCrm(tables, onChange) {
 
 // ─── Display helpers shared by the CRM screens ─────────────────────────
 
-export const SOURCES = {
-  instagram: { label: 'Instagram', color: 'bg-pink-100 text-pink-700' },
-  instagram_comment: { label: 'IG комментарий', color: 'bg-pink-100 text-pink-700' },
-  telegram: { label: 'Telegram', color: 'bg-sky-100 text-sky-700' },
-  landing: { label: 'Лендинг', color: 'bg-violet-100 text-violet-700' },
-  call: { label: 'Звонок', color: 'bg-amber-100 text-amber-700' },
-  manual: { label: 'Вручную', color: 'bg-slate-100 text-slate-600' },
-  amo: { label: 'amoCRM', color: 'bg-blue-100 text-blue-700' },
+const SOURCE_COLORS = {
+  instagram: 'bg-pink-100 text-pink-700',
+  instagram_comment: 'bg-pink-100 text-pink-700',
+  telegram: 'bg-sky-100 text-sky-700',
+  landing: 'bg-violet-100 text-violet-700',
+  call: 'bg-amber-100 text-amber-700',
+  manual: 'bg-slate-100 text-slate-600',
+  amo: 'bg-blue-100 text-blue-700',
 }
+export const SOURCES = Object.keys(SOURCE_COLORS)
 
-export const sourceMeta = (source) => SOURCES[source] || { label: source || '—', color: 'bg-slate-100 text-slate-600' }
+export const sourceMeta = (source) => ({
+  label: SOURCE_COLORS[source] ? tr(`crm.source.${source}`) : source || '—',
+  color: SOURCE_COLORS[source] || 'bg-slate-100 text-slate-600',
+})
+
+/** Name of a stage, funnel or branch: the standard ones have an Uzbek name. */
+export const dataName = (name) => (currentLanguage() === 'uz' && nameUz(name)) || name || ''
+
+/** Text the server itself wrote into the timeline. */
+export const systemText = (text) => (currentLanguage() === 'uz' && systemTextUz(text)) || text || ''
 
 export function formatPhone(digits) {
   const d = String(digits || '').replace(/\D/g, '')
@@ -133,7 +155,7 @@ export function formatPhone(digits) {
 }
 
 export function formatSum(n) {
-  return `${Number(n || 0).toLocaleString('ru-RU').replace(/,/g, ' ')} сум`
+  return `${Number(n || 0).toLocaleString('ru-RU').replace(/,/g, ' ')} ${tr('crm.sum')}`
 }
 
 /** What a booking still lacks to become a sale; [] for other deals. */
@@ -141,22 +163,63 @@ export function bookingGaps(lead, stage) {
   if (stage?.code !== 'booking' || !lead.saleState) return []
   const { remaining, signed } = lead.saleState
   return [
-    remaining > 0 && `ещё ${formatSum(remaining)} до месячной оплаты`,
-    !signed && 'договор не подписан',
+    remaining > 0 && tr('crm.gap.money', { sum: formatSum(remaining) }),
+    !signed && tr('crm.gap.contract'),
   ].filter(Boolean)
 }
 
 /** "5 мин", "3 ч", "2 дн" since an ISO date. */
 export function ago(iso) {
   if (!iso) return ''
-  const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000))
-  if (min < 60) return `${min} мин`
+  return duration(Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000)))
+}
+
+export function duration(min) {
+  if (min < 60) return tr('crm.time.min', { n: min })
   const h = Math.round(min / 60)
-  if (h < 24) return `${h} ч`
-  return `${Math.round(h / 24)} дн`
+  return h < 24 ? tr('crm.time.h', { n: h }) : tr('crm.time.d', { n: Math.round(h / 24) })
 }
 
 export function formatDateTime(iso) {
   if (!iso) return ''
   return new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
+
+const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate())
+
+/** "сегодня, 18:00", "завтра, 10:00", "03.01, 10:00" */
+export function formatDue(iso) {
+  const d = new Date(iso)
+  const days = Math.round((dayStart(d) - dayStart(new Date())) / 86400_000)
+  const word = { '-1': 'yesterday', 0: 'today', 1: 'tomorrow' }[days]
+  if (!word) return formatDateTime(iso)
+  return `${tr(`crm.time.${word}`)}, ${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`
+}
+
+/** 'overdue' | 'today' | 'later' — the only reasons for a colour. */
+export function dueState(iso) {
+  const d = new Date(iso)
+  if (d < new Date()) return 'overdue'
+  return +dayStart(d) === +dayStart(new Date()) ? 'today' : 'later'
+}
+export const DUE_TEXT = { overdue: 'text-red-600 font-medium', today: 'text-amber-700 font-medium', later: 'text-slate-500' }
+
+/** <input type="datetime-local"> value of a Date, in local time. */
+export const toInputTime = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+
+/**
+ * Where to write to a client until the CRM has its own chat: Telegram (by
+ * username, else by phone) and Instagram; the channel they came from first.
+ */
+export function writeLinks(contact, source) {
+  if (!contact) return []
+  const links = []
+  const tg = String(contact.telegramUsername || '').replace(/^@/, '')
+  const phone = contact.phones?.[0]
+  if (tg) links.push({ id: 'telegram', label: `Telegram · @${tg}`, href: `https://t.me/${encodeURIComponent(tg)}` })
+  else if (phone) links.push({ id: 'telegram', label: tr('crm.write.tg_phone'), href: `https://t.me/+${phone}` })
+  const ig = String(contact.instagram || '').replace(/^@|^https?:\/\/(www\.)?instagram\.com\/|[/?].*$/g, '')
+  // a bare number is Instagram's internal id, there is no page behind it
+  if (ig && !/^\d+$/.test(ig)) links.push({ id: 'instagram', label: `Instagram · @${ig}`, href: `https://www.instagram.com/${encodeURIComponent(ig)}/` })
+  return String(source).startsWith('instagram') ? links.sort((a, b) => (a.id === 'instagram' ? -1 : 0) - (b.id === 'instagram' ? -1 : 0)) : links
 }

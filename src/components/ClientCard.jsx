@@ -17,7 +17,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useData, useLmsData } from '../contexts/DataContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { USE_SERVER } from '../backend/api'
-import { crm, watchCrm, formatSum, formatDateTime } from '../backend/crm'
+import { crm, watchCrm, formatSum, formatDateTime, dataName } from '../backend/crm'
 import { todayISO } from '../utils/dates'
 import ActivityItem from './crm/ActivityItem'
 import Modal from './Modal'
@@ -87,7 +87,7 @@ export function ClientCrmHistory({ student }) {
   // names of the funnel stages for «Этап А → Этап Б» lines
   useEffect(() => {
     crm.pipelines()
-      .then(pipes => setStages(Object.fromEntries(pipes.flatMap(p => p.stages.map(s => [s.id, s])))))
+      .then(pipes => setStages(Object.fromEntries(pipes.flatMap(p => [...(p.mergedStages || []), ...p.stages].map(s => [s.id, s])))))
       .catch(() => {})
   }, [])
   // a note or a call logged elsewhere shows up without reopening the card
@@ -131,7 +131,7 @@ export function ClientCrmHistory({ student }) {
       <div className="space-y-2">
         <p className="text-sm font-semibold text-slate-800">{t('client.deals')} · {data.leads.length}</p>
         {data.leads.map(l => (
-          <button key={l.id} type="button" onClick={() => navigate(`/crm?lead=${l.id}`)}
+          <button key={l.id} type="button" onClick={() => navigate(`/crm/leads/${l.id}`)}
             className="w-full text-left rounded-xl bg-white/60 border border-slate-100 hover:border-blue-200 p-3 group">
             <div className="flex items-center justify-between gap-2">
               <p className="text-sm font-medium text-slate-800 truncate group-hover:text-blue-700">{l.title || t('client.deal_untitled')}</p>
@@ -142,10 +142,10 @@ export function ClientCrmHistory({ student }) {
             </div>
             <p className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-1.5">
               <span className="w-2 h-2 rounded-full" style={{ background: l.stage?.color || '#94a3b8' }} />
-              {l.stage?.name || '—'}
+              {dataName(l.stage?.name) || '—'}
               <span>· {formatDateTime(l.createdAt)}</span>
               {people[l.responsibleId]?.name && <span>· {people[l.responsibleId].name}</span>}
-              {l.lossReason && <span>· {l.lossReason}</span>}
+              {l.lossReason && <span>· {dataName(l.lossReason)}</span>}
             </p>
           </button>
         ))}
@@ -169,7 +169,7 @@ export function ClientCrmHistory({ student }) {
           ? <p className="text-xs text-slate-400">{t('client.timeline_empty')}</p>
           : data.activities.map(a => (
             <ActivityItem key={a.id} a={a} allStages={stages} people={people}
-              showLead={data.leads.length > 1} onOpenLead={(id) => navigate(`/crm?lead=${id}`)} />
+              showLead={data.leads.length > 1} onOpenLead={(id) => navigate(`/crm/leads/${id}`)} />
           ))}
       </div>
     </div>

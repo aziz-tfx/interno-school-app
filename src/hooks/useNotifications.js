@@ -101,19 +101,19 @@ export default function useNotifications() {
     for (const n of serverItems) {
       if (n.type === 'lead_new') {
         out.push({
-          id: n.id, kind: 'lead', at: n.at, to: `/crm?lead=${n.leadId}`,
+          id: n.id, kind: 'lead', at: n.at, to: `/crm/leads/${n.leadId}`,
           title: t('notif.lead_new', { name: n.title || t('notif.no_name') }),
           text: [sourceMeta(n.source).label, n.unassigned ? t('notif.unassigned') : ''].filter(Boolean).join(' · '),
         })
       } else if (n.type === 'task_overdue') {
         out.push({
-          id: n.id, kind: 'task_overdue', at: n.at, to: n.leadId ? `/crm?lead=${n.leadId}` : '/crm?tab=tasks',
+          id: n.id, kind: 'task_overdue', at: n.at, to: n.leadId ? `/crm/leads/${n.leadId}` : '/crm/tasks',
           title: t('notif.task_overdue', { text: n.title }), text: n.leadTitle || '',
         })
       } else if (n.type === 'task_new') {
         const due = n.dueAt ? new Date(n.dueAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''
         out.push({
-          id: n.id, kind: 'task', at: n.at, to: n.leadId ? `/crm?lead=${n.leadId}` : '/crm?tab=tasks',
+          id: n.id, kind: 'task', at: n.at, to: n.leadId ? `/crm/leads/${n.leadId}` : '/crm/tasks',
           title: t('notif.task_new', { text: n.title }),
           text: [people[n.authorId]?.name, due && t('notif.due', { date: due }), n.leadTitle].filter(Boolean).join(' · '),
         })

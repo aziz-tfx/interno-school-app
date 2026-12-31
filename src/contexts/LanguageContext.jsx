@@ -1,10 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react'
-import ru from '../locales/ru'
-import uz from '../locales/uz'
+import { translate, setCurrentLanguage } from '../i18n'
 
 const LanguageContext = createContext(null)
-
-const locales = { ru, uz }
 
 export function LanguageProvider({ children }) {
   const [language, setLanguageState] = useState(() => {
@@ -19,14 +16,8 @@ export function LanguageProvider({ children }) {
     if (lang === 'ru' || lang === 'uz') setLanguageState(lang)
   }, [])
 
-  const t = useCallback((key, params) => {
-    const val = locales[language]?.[key] ?? locales.ru?.[key] ?? key
-    if (!params) return val
-    if (typeof val === 'string') {
-      return val.replace(/\{(\w+)\}/g, (_, k) => params[k] ?? `{${k}}`)
-    }
-    return val
-  }, [language])
+  setCurrentLanguage(language) // for helpers outside React — see i18n.js
+  const t = useCallback((key, params) => translate(language, key, params), [language])
 
   return (
     <LanguageContext.Provider value={{ t, language, setLanguage }}>

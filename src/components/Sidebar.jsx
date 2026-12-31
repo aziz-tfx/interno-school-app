@@ -42,7 +42,7 @@ import Logo from './Logo'
 import { USE_SERVER } from '../backend/api'
 
 export default function Sidebar({ open, onClose }) {
-  const { user, hasPermission, getRoleLabel, logout } = useAuth()
+  const { user, hasPermission, logout } = useAuth()
   const { t } = useLanguage()
   const { theme, toggleTheme } = useTheme()
   const navigate = useNavigate()
@@ -83,17 +83,17 @@ export default function Sidebar({ open, onClose }) {
     // What this person has to do today — every staff role has one
     { to: '/today', icon: CalendarCheck, label: t('sidebar.my_day'), permission: null },
     // Учёт времени (Face ID): owner and admins only
-    ...(USE_SERVER && ['owner', 'admin'].includes(user?.role) ? [{ to: '/timeclock', icon: Fingerprint, label: 'Учёт времени', permission: null }] : []),
+    ...(USE_SERVER && ['owner', 'admin'].includes(user?.role) ? [{ to: '/timeclock', icon: Fingerprint, label: t('shell.timeclock'), permission: null }] : []),
     { to: '/dashboard', icon: LayoutDashboard, label: t('sidebar.dashboard'), permission: 'dashboard' },
     { to: '/branches', icon: Building2, label: t('sidebar.branches'), permission: 'branches' },
     // Операционный экран филиала — только для операционных ролей
     ...(['owner', 'admin', 'branch_director', 'branch_admin', 'rop'].includes(user?.role)
-      ? [{ to: '/branch-ops', icon: ClipboardCheck, label: 'Операционка', permission: 'attendance' }]
+      ? [{ to: '/branch-ops', icon: ClipboardCheck, label: t('shell.branch_ops'), permission: 'attendance' }]
       : []),
     {
       group: 'learning',
       icon: BookOpen,
-      label: 'Обучение',
+      label: t('shell.learning'),
       children: [
         { to: '/students', icon: GraduationCap, label: t('sidebar.students'), permission: 'students' },
         { to: '/teachers', icon: Users, label: t('sidebar.teachers'), permission: 'teachers' },
@@ -111,20 +111,20 @@ export default function Sidebar({ open, onClose }) {
       label: t('sidebar.finance'),
       children: [
         { to: '/finance', icon: DollarSign, label: t('sidebar.finance'), permission: 'finance' },
-        { to: '/amo', icon: Zap, label: 'amoCRM эффективность', permission: 'finance' },
+        { to: '/amo', icon: Zap, label: t('shell.amo'), permission: 'finance' },
         { to: '/leaderboard', icon: Trophy, label: t('sidebar.leaderboard'), permission: 'finance' },
       ],
     },
-    { to: '/ai-agent', icon: Bot, label: 'ИИ-агент', permission: 'settings' },
+    { to: '/ai-agent', icon: Bot, label: t('shell.ai_agent'), permission: 'settings' },
     {
       group: 'settings',
       icon: Sliders,
-      label: 'Настройки школы',
+      label: t('shell.school'),
       children: [
         { to: '/employees', icon: UserCog, label: t('sidebar.employees'), permission: 'employees' },
-        { to: '/automations', icon: Zap, label: 'Автоматизации', permission: 'settings' },
+        { to: '/automations', icon: Zap, label: t('shell.automations'), permission: 'settings' },
         { to: '/integrations', icon: Plug, label: t('sidebar.integrations'), permission: 'settings' },
-        { to: '/contract-templates', icon: FileText, label: 'Шаблоны договоров', permission: 'settings' },
+        { to: '/contract-templates', icon: FileText, label: t('shell.templates'), permission: 'settings' },
         { to: '/audit', icon: ScrollText, label: t('sidebar.audit'), permission: 'audit' },
       ],
     },
@@ -271,7 +271,7 @@ export default function Sidebar({ open, onClose }) {
       `}>
         {/* Mobile close button */}
         <div className="md:hidden flex justify-end p-2">
-          <button onClick={onClose} aria-label="Закрыть меню" className="p-2 text-slate-400 hover:text-white hover:bg-white/10 rounded-xl transition-colors">
+          <button onClick={onClose} aria-label={t('shell.close_menu')} className="p-2 text-slate-400 hover:text-white hover:bg-white/10 rounded-xl transition-colors">
             <X size={20} />
           </button>
         </div>
@@ -391,17 +391,17 @@ export default function Sidebar({ open, onClose }) {
             </div>
             <div className="flex-1 min-w-0 text-left">
               <p className="text-sm font-medium truncate">{user?.name}</p>
-              <p className="text-xs text-slate-400">{getRoleLabel()}</p>
+              <p className="text-xs text-slate-400">{user?.role ? t(`role.${user.role}`) : ''}</p>
             </div>
             <Settings size={14} className="text-slate-500" />
           </button>
           <button
             onClick={toggleTheme}
-            title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
+            title={t(theme === 'dark' ? 'shell.light' : 'shell.dark')}
             className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-slate-400 hover:text-white hover:bg-white/8 rounded-xl transition-all"
           >
             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-            {theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}
+            {t(theme === 'dark' ? 'shell.light' : 'shell.dark')}
           </button>
           <button
             onClick={logout}

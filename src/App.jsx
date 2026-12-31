@@ -183,7 +183,7 @@ export default function App() {
           <Route path="timeclock" element={['owner', 'admin'].includes(user.role) ? <Timeclock /> : <Navigate to="/" />} />
         )}
         {USE_SERVER && (
-          <Route path="crm" element={
+          <Route path="crm/*" element={
             <ProtectedRoute permission="crm"><Crm /></ProtectedRoute>
           } />
         )}

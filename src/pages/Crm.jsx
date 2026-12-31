@@ -1,30 +1,39 @@
-// CRM: deals board, tasks and funnel report on top of the INTERNO server
-// (replaces amoCRM). Only routed when VITE_BACKEND=server — see App.jsx.
+// CRM on top of the INTERNO server (replaces amoCRM). Only routed when
+// VITE_BACKEND=server — see App.jsx.
 //
-// The open deal lives in the URL (?lead=<id>) so it can be linked to and
-// the back button closes it; the tab lives in ?tab=.
+// Where you are lives in the address, so a refresh, the back button and a
+// link sent to a colleague all give the same screen:
+//   /crm                    «Сегодня»        ?who=
+//   /crm/deals              board or list    ?pipeline=&view=&<filters>
+//   /crm/leads/:id          a deal as a page
+//   /crm/tasks, /contacts, /analytics, /settings/:tab
+// ?lead= opens a deal in the side panel over any of them, ?contact= a contact.
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { Plus, Settings2, SquareKanban, ListTodo, BarChart3, Loader, Rows3, Columns3, SlidersHorizontal, Users } from 'lucide-react'
+import { useLocation, useNavigate, Navigate, Link } from 'react-router-dom'
+import { Plus, Settings2 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useData } from '../contexts/DataContext'
-import { crm, watchCrm, formatPhone } from '../backend/crm'
+import { useLanguage } from '../contexts/LanguageContext'
+import { crm, watchCrm, formatPhone, dataName } from '../backend/crm'
+import { sameBranch } from '../utils/branchMatch'
+import { missingStageFields } from '../utils/stageFields'
 import { toast } from '../components/Toaster'
 import Modal from '../components/Modal'
 import PaymentForm from '../components/PaymentForm'
+import { CrmContext, Spinner, Failed } from '../components/crm/common'
+import CrmToday from '../components/crm/CrmToday'
 import CrmBoard from '../components/crm/CrmBoard'
 import CrmList from '../components/crm/CrmList'
-import CrmFilters, { EMPTY_FILTERS, toQuery } from '../components/crm/CrmFilters'
-import FieldSettings from '../components/crm/FieldSettings'
+import CrmFilters, { filtersFrom, filtersTo, toQuery } from '../components/crm/CrmFilters'
 import CrmContacts from '../components/crm/CrmContacts'
 import ContactModal from '../components/crm/ContactModal'
-import LeadModal from '../components/crm/LeadModal'
+import DealCard, { DealPanel } from '../components/crm/DealCard'
 import NewLeadForm from '../components/crm/NewLeadForm'
 import CrmTasks from '../components/crm/CrmTasks'
 import CrmAnalytics from '../components/crm/CrmAnalytics'
-import PipelineSettings from '../components/crm/PipelineSettings'
-import { LossReasonDialog, WonDialog } from '../components/crm/StageDialogs'
+import CrmSettings from '../components/crm/CrmSettings'
+import { StageSheet, StageFieldsDialog, LossReasonDialog, WonDialog } from '../components/crm/StageDialogs'
 
 // Same lists as the server (server/src/crm/service.js).
 export const CRM_ROLES = ['owner', 'admin', 'branch_director', 'branch_admin', 'rop', 'sales', 'smm']
@@ -35,49 +44,43 @@ const rolePermissions = (role) => {
   const manager = MANAGER_ROLES.includes(role)
   return { write: true, assign: true, configure: manager, editReasons: manager, export: manager, delete: manager, seeMoney: true }
 }
+
+const recall = (key, storage = localStorage) => { try { return storage.getItem(key) || '' } catch { return '' } }
+const remember = (key, value, storage = localStorage) => { try { storage.setItem(key, value) } catch { /* not critical */ } }
 const PIPELINE_KEY = 'interno_crm_pipeline'
 const VIEW_KEY = 'interno_crm_view'
+const FILTERS_KEY = 'interno_crm_filters' // of this browser tab
 
-const TABS = [
-  { id: 'board', label: 'Сделки', icon: SquareKanban },
-  { id: 'contacts', label: 'Контакты', icon: Users },
-  { id: 'tasks', label: 'Задачи', icon: ListTodo },
-  { id: 'analytics', label: 'Аналитика', icon: BarChart3 },
-]
+const LEGACY_TABS = { board: '/crm/deals', tasks: '/crm/tasks', contacts: '/crm/contacts', analytics: '/crm/analytics' }
+const pipelineKey = (p) => p.code || p.id
 
 export default function Crm() {
-  const { user, employees } = useAuth()
-  const { courses } = useData()
-  const [params, setParams] = useSearchParams()
-  const tab = params.get('tab') || 'board'
-  const openLeadId = params.get('lead')
-  const openContactId = params.get('contact')
+  const { user, employees, hasPermission } = useAuth()
+  const { courses, branches } = useData()
+  const { t, language } = useLanguage()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const params = useMemo(() => new URLSearchParams(location.search), [location.search])
+  const [section = '', sub = ''] = location.pathname.replace(/^\/crm\/?/, '').split('/')
 
   const [pipelines, setPipelines] = useState(null)
-  const [pipelineId, setPipelineId] = useState(() => {
-    try { return localStorage.getItem(PIPELINE_KEY) || '' } catch { return '' }
-  })
-  const [newLeadOpen, setNewLeadOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const [fieldsOpen, setFieldsOpen] = useState(false)
-  const [view, setView] = useState(() => {
-    try { return localStorage.getItem(VIEW_KEY) || 'board' } catch { return 'board' }
-  })
-  const [filters, setFilters] = useState(EMPTY_FILTERS)
+  const [loadError, setLoadError] = useState(null)
+  const [counts, setCounts] = useState({}) // open deals per funnel
   const [fields, setFields] = useState([])
   const [settings, setSettings] = useState(null) // switches and permissions
   const [tags, setTags] = useState([])
-  // Stage moves that need a question first (lost → reason, won → payment?)
-  const [pendingMove, setPendingMove] = useState(null) // { lead, stage }
+  const [reasons, setReasons] = useState([])
+  const [newLeadOpen, setNewLeadOpen] = useState(false)
+  // Stage moves that need a question first
+  const [pendingMove, setPendingMove] = useState(null) // { lead, stage, missing? }
+  const [stageFor, setStageFor] = useState(null) // the deal whose stage is being chosen (phones)
   const [saleFor, setSaleFor] = useState(null) // { lead, stage? }
-  // Bumped after a change made here, so the board refreshes immediately
+  const [payer, setPayer] = useState(null) // a student paying the next part («Сегодня»)
+  // Bumped after a change made here: the board and the open deal refresh at once
   const [refreshKey, setRefreshKey] = useState(0)
-  // Bumped after a stage move or sale finished outside the open deal card
-  // (loss reason / won dialogs, payment), so the card shows the new stage
-  const [leadReloadKey, setLeadReloadKey] = useState(0)
+  const refresh = useCallback(() => setRefreshKey(k => k + 1), [])
 
   const me = user?._docId
-  const isManager = MANAGER_ROLES.includes(user?.role)
   const can = settings?.can || rolePermissions(user?.role)
   const isOwner = user?.role === 'owner' || user?.role === 'admin'
 
@@ -89,30 +92,18 @@ export default function Crm() {
   )
   const people = useMemo(() => Object.fromEntries(employees.map(e => [e._docId, e])), [employees])
 
-  const loadPipelines = useCallback(async () => {
-    try {
-      setPipelines(await crm.pipelines())
-    } catch (err) {
-      toast(err.message, 'error')
-      setPipelines([])
-    }
-  }, [])
-
-  useEffect(() => { loadPipelines() }, [loadPipelines])
-
-  const loadSettings = useCallback(() => crm.settings().then(setSettings).catch(() => {}), [])
-  useEffect(() => { loadSettings() }, [loadSettings])
-
+  const loadPipelines = useCallback(
+    () => crm.pipelines().then(p => { setPipelines(p); setLoadError(null) }).catch(setLoadError), [])
   const loadFields = useCallback(() => crm.fields().then(setFields).catch(() => {}), [])
-  useEffect(() => { loadFields() }, [loadFields])
+  useEffect(() => {
+    loadPipelines()
+    loadFields()
+    crm.settings().then(setSettings).catch(() => {})
+  }, [loadPipelines, loadFields])
   // tag list for filters and suggestions; refreshed after changes made here
   useEffect(() => { crm.tags().then(setTags).catch(() => {}) }, [refreshKey])
 
-  const switchView = (v) => {
-    setView(v)
-    try { localStorage.setItem(VIEW_KEY, v) } catch { /* not critical */ }
-  }
-  const query = useMemo(() => toQuery(filters, user?._docId), [filters, user?._docId])
+  useEffect(() => { if (language === 'uz') crm.lossReasons().then(setReasons).catch(() => {}) }, [language])
 
   // Stage edits by another manager show up live
   const reloadTimer = useRef(null)
@@ -121,64 +112,103 @@ export default function Crm() {
     reloadTimer.current = setTimeout(loadPipelines, 300)
   }), [loadPipelines])
 
-  const pipeline = useMemo(() => {
-    if (!pipelines?.length) return null
-    return pipelines.find(p => p.id === pipelineId) || pipelines.find(p => p.isDefault) || pipelines[0]
-  }, [pipelines, pipelineId])
-
   const allStages = useMemo(
     () => Object.fromEntries((pipelines || []).flatMap(p => [...(p.mergedStages || []), ...p.stages].map(s => [s.id, s]))),
     [pipelines]
   )
+  // The funnel in the address, else the last one used, else the main one
+  const wanted = params.get('pipeline')
+  const pipeline = useMemo(() => {
+    const find = (key) => key && pipelines?.find(p => p.id === key || p.code === key)
+    return find(wanted) || find(recall(PIPELINE_KEY)) || pipelines?.find(p => p.isDefault) || pipelines?.[0] || null
+  }, [pipelines, wanted])
 
-  const selectPipeline = (id) => {
-    setPipelineId(id)
-    try { localStorage.setItem(PIPELINE_KEY, id) } catch { /* not critical */ }
+  const onDeals = section === 'deals'
+  const view = params.get('view') || recall(VIEW_KEY) || 'board'
+  const filterText = useMemo(() => filtersTo(new URLSearchParams(), filtersFrom(params)).toString(), [params])
+  const filters = useMemo(() => filtersFrom(new URLSearchParams(filterText)), [filterText])
+  const query = useMemo(() => toQuery(filters, { me, branches }), [filters, me, branches])
+  useEffect(() => {
+    if (!onDeals || !pipeline || !wanted) return
+    remember(PIPELINE_KEY, pipelineKey(pipeline))
+    remember(FILTERS_KEY, filterText, sessionStorage)
+  }, [onDeals, pipeline, wanted, filterText])
+
+  // Numbers on the funnel tabs for the screens that don't load a board
+  const hasPipeline = !!pipeline
+  useEffect(() => {
+    if (onDeals && view === 'board') return
+    if (hasPipeline) crm.board({ pipelineId: pipeline.id, perStage: 1 }).then(b => setCounts(b.openCounts)).catch(() => {})
+  }, [onDeals, view, hasPipeline, refreshKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const branchName = useCallback((id) => {
+    if (!id) return ''
+    const b = branches.find(x => x.id === id) || branches.find(x => sameBranch(x.id, id, branches))
+    return b ? dataName(b.name) : ''
+  }, [branches])
+
+  // Deals keep the reason as Russian text; its Uzbek name is in the school's list
+  const reasonName = useCallback(
+    (text) => (language === 'uz' && reasons.find(r => r.nameRu === text)?.nameUz) || dataName(text), [language, reasons])
+
+  const context = useMemo(
+    () => ({ me, can, isOwner, settings, pipelines: pipelines || [], allStages, people, staff, courses, branches, branchName, reasonName, fields, tags }),
+    [me, can, isOwner, settings, pipelines, allStages, people, staff, courses, branches, branchName, reasonName, fields, tags]
+  )
+
+  // ─── Getting around ────────────────────────────────────────────────────
+  const dealsLink = (p, extra = recall(FILTERS_KEY, sessionStorage)) => {
+    const next = new URLSearchParams(extra)
+    next.set('pipeline', pipelineKey(p))
+    return `/crm/deals?${next}`
+  }
+  const withParams = (change) => {
+    const next = new URLSearchParams(location.search)
+    change(next)
+    const text = next.toString()
+    return `${location.pathname}${text ? `?${text}` : ''}`
+  }
+  // A deal or a contact lies over the current screen; closing it is one step
+  // back, or just takes it off when it was opened by a link
+  const openLead = (id) => {
+    if (section === 'leads') navigate(`/crm/leads/${id}`, { state: { over: true } })
+    else navigate(withParams(p => { p.set('lead', id); p.delete('contact') }), { state: { over: true } })
+  }
+  const openContact = (id) => navigate(withParams(p => { p.set('contact', id); p.delete('lead') }), { state: { over: true } })
+  const closeOver = () => {
+    if (location.state?.over) navigate(-1)
+    else navigate(withParams(p => { p.delete('lead'); p.delete('contact') }), { replace: true })
+  }
+  const closePage = () => (location.key !== 'default' ? navigate(-1) : navigate(pipeline ? dealsLink(pipeline) : '/crm', { replace: true }))
+
+  const setFilters = (f) => navigate(withParams(p => filtersTo(p, f)), { replace: true })
+  const setView = (v) => {
+    remember(VIEW_KEY, v)
+    navigate(withParams(p => p.set('view', v)), { replace: true })
   }
 
-  const setParam = (key, value) => {
-    const next = new URLSearchParams(params)
-    if (value) next.set(key, value)
-    else next.delete(key)
-    setParams(next, { replace: key === 'tab' })
-  }
-  const openLead = (id) => setParam('lead', id)
-  const openContact = (id) => setParam('contact', id)
-  // From the deal card: the contact card replaces the deal (it would open
-  // underneath it otherwise); back returns to the deal
-  const openContactFromLead = (id) => {
-    const next = new URLSearchParams(params)
-    next.delete('lead')
-    next.set('contact', id)
-    setParams(next)
-  }
-
-  // ─── Stage moves (board drag & drop and the deal card share this) ─────
+  // ─── Stage moves (the board, the list and the deal card share this) ───
   const applyMove = async (lead, stage, extra = {}) => {
     try {
       await crm.updateLead(lead.id, { stageId: stage.id, ...extra })
-      setRefreshKey(k => k + 1)
-      setLeadReloadKey(k => k + 1)
-      return true
+      refresh()
     } catch (err) {
       toast(err.message, 'error')
-      setRefreshKey(k => k + 1) // undo the optimistic move
-      return false
+      refresh() // undo the optimistic move
     }
   }
-
+  const funnelOf = (lead) => pipelines?.find(p => p.id === lead.pipelineId)
   // «Бронь» and «Успешно» of the sales funnel are set by the server from payments
-  const isAuto = (lead) => !!settings?.autoStages && pipelines?.find(p => p.id === lead.pipelineId)?.code === 'sales'
+  const isAuto = (lead) => !!settings?.autoStages && funnelOf(lead)?.code === 'sales'
 
-  /** Returns true if the move happened right away (no dialog). */
-  const moveLead = async (lead, stage) => {
-    if (!stage || stage.id === lead.stageId) return false
-    if (stage.kind === 'lost' || stage.kind === 'won' || (stage.code === 'booking' && isAuto(lead))) {
-      setPendingMove({ lead, stage })
-      return false
-    }
-    return applyMove(lead, stage)
+  const moveLead = (lead, stage) => {
+    if (!stage || stage.id === lead.stageId) return
+    const missing = settings?.stageFields ? missingStageFields(stage, funnelOf(lead)?.code, lead, { seeMoney: can.seeMoney }) : []
+    if (missing.length || stage.kind !== 'open' || (stage.code === 'booking' && isAuto(lead))) setPendingMove({ lead, stage, missing })
+    else applyMove(lead, stage)
   }
+  const cancelMove = () => { setPendingMove(null); refresh() }
+  const confirmMove = (extra) => { setPendingMove(null); applyMove(pendingMove.lead, pendingMove.stage, extra) }
 
   // After a payment made from a deal: link the payment and the student to it
   // (and the contact to the student). The stage then follows by itself, or —
@@ -187,196 +217,130 @@ export default function Crm() {
     const { lead, stage } = saleFor || {}
     if (!lead) return
     const auto = isAuto(lead)
-    const code = pipelines.find(p => p.id === lead.pipelineId)?.code
+    const code = funnelOf(lead)?.code
     const target = auto || (code && code !== 'sales') ? null
       : stage || Object.values(allStages).find(s => s.pipelineId === lead.pipelineId && s.kind === 'won')
     try {
-      await crm.updateLead(lead.id, {
-        ...(target && { stageId: target.id }),
-        paymentId, ...(studentId && { studentId }),
-      })
+      await crm.updateLead(lead.id, { ...(target && { stageId: target.id }), paymentId, ...(studentId && { studentId }) })
       if (studentId && lead.contactId && !lead.contact?.studentId) {
         await crm.updateContact(lead.contactId, { studentId }).catch(() => {})
       }
-      toast(target ? 'Оплата проведена, сделка закрыта как успешная'
-        : auto ? 'Оплата проведена. Этап сделки обновится сам через несколько секунд' : 'Оплата проведена и привязана к сделке', 'success')
-      setRefreshKey(k => k + 1)
-      setLeadReloadKey(k => k + 1)
+      toast(t(target ? 'crm.sale.closed' : auto ? 'crm.sale.auto' : 'crm.sale.linked'), 'success')
+      refresh()
     } catch (err) {
-      toast(`Оплата сохранена, но сделку обновить не удалось: ${err.message}`, 'error')
+      toast(t('crm.sale.link_failed', { error: err.message }), 'error')
     }
   }
+  const closeSale = () => { setSaleFor(null); refresh() }
 
-  if (pipelines === null) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <Loader size={24} className="animate-spin text-slate-400" />
-      </div>
-    )
+  // Old addresses: /crm?tab=…, /crm?contact=…
+  const legacy = section === '' && (LEGACY_TABS[params.get('tab')] || (params.get('contact') && LEGACY_TABS.contacts))
+  if (legacy) {
+    const next = new URLSearchParams(params)
+    next.delete('tab')
+    return <Navigate replace to={`${legacy}${next.size ? `?${next}` : ''}`} />
   }
+  if (!pipelines) return loadError ? <Failed error={loadError} onRetry={loadPipelines} /> : <Spinner className="py-24" />
+  if (onDeals && pipeline && !wanted) return <Navigate replace to={withParams(p => p.set('pipeline', pipelineKey(pipeline)))} state={location.state} />
+  if (!['', 'deals', 'leads', 'tasks', 'contacts', 'analytics', 'settings'].includes(section) || (section === 'leads' && !sub)) return <Navigate replace to="/crm" />
+
+  const dealProps = {
+    reloadKey: refreshKey, onOpenLead: openLead, onOpenContact: openContact, onMove: moveLead, onChanged: refresh,
+    onPickStage: setStageFor, onSale: (lead) => setSaleFor({ lead }), onOpenPage: (id) => navigate(`/crm/leads/${id}`),
+  }
+  const leadId = section !== 'leads' && params.get('lead')
+  const contactId = params.get('contact')
+  // These fill the window and scroll inside; the others scroll as a page
+  const fills = (onDeals && view === 'board') || section === 'leads'
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <div>
-          <h2 className="text-xl md:text-2xl font-bold text-slate-900">CRM</h2>
-          <p className="text-slate-500 mt-1 text-sm">Заявки, сделки и задачи отдела продаж</p>
-        </div>
-        <div className="flex flex-wrap gap-2 items-center">
-          {pipelines.length > 1 && (
-            <select value={pipeline?.id || ''} onChange={e => selectPipeline(e.target.value)}
-              className="bg-white/70 text-sm rounded-xl px-3 py-2 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500">
-              {pipelines.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          )}
-          {can.configure && (
-            <button onClick={() => setFieldsOpen(true)} title="Поля карточки"
-              className="p-2.5 rounded-xl bg-white/70 border border-slate-200 text-slate-600 hover:bg-white transition-colors">
-              <SlidersHorizontal size={18} />
-            </button>
-          )}
-          {(can.configure || can.editReasons) && (
-            <button onClick={() => setSettingsOpen(true)} title="Настроить воронку"
-              className="p-2.5 rounded-xl bg-white/70 border border-slate-200 text-slate-600 hover:bg-white transition-colors">
-              <Settings2 size={18} />
-            </button>
-          )}
-          {can.write && (
-            <button onClick={() => setNewLeadOpen(true)} disabled={!pipeline}
-              className="bg-blue-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-blue-700 transition-colors shadow-lg shadow-blue-500/25 flex items-center gap-2 disabled:opacity-50">
-              <Plus size={16} /> Новая сделка
-            </button>
-          )}
-        </div>
-      </div>
+    <CrmContext.Provider value={context}>
+      {/* The window less the header (56/64px) and the page's own padding */}
+      <div className={`crm md:-mt-3 md:-mb-3 flex flex-col gap-2 ${
+        fills ? 'h-[calc(100dvh-var(--tabbar-h)-84px)] sm:h-[calc(100dvh-var(--tabbar-h)-88px)] md:h-[calc(100dvh-88px)] min-h-[420px]' : ''}`}>
+        {section !== 'leads' && (
+          <nav aria-label="CRM" className="shrink-0 flex items-center gap-2">
+            <NavTabs>
+              <NavTab to="/crm" active={section === ''}>{t('crm.nav.today')}</NavTab>
+              {pipelines.map(p => (
+                <NavTab key={p.id} to={dealsLink(p)} active={onDeals && p.id === pipeline?.id} count={counts[p.id]}>{dataName(p.name)}</NavTab>
+              ))}
+              <NavTab to="/crm/contacts" active={section === 'contacts'}>{t('crm.nav.contacts')}</NavTab>
+              <NavTab to="/crm/analytics" active={section === 'analytics'}>{t('crm.nav.analytics')}</NavTab>
+              {(can.configure || can.editReasons) && (
+                <NavTab to="/crm/settings" active={section === 'settings'} title={t('crm.nav.settings')}><Settings2 size={17} className="my-0.5" /></NavTab>
+              )}
+            </NavTabs>
+            {can.write && (
+              <button type="button" onClick={() => setNewLeadOpen(true)} disabled={!pipeline} title={t('crm.new_deal')} aria-label={t('crm.new_deal')}
+                className="shrink-0 h-9 bg-blue-600 text-white px-3 md:px-4 rounded-xl text-sm font-medium hover:bg-blue-700 flex items-center gap-1.5 disabled:opacity-50">
+                <Plus size={17} /> <span className="hidden sm:inline">{t('crm.deal')}</span>
+              </button>
+            )}
+          </nav>
+        )}
 
-      <div className="flex gap-1 glass rounded-xl p-1 overflow-x-auto no-scrollbar">
-        {TABS.map(t => (
-          <button key={t.id} onClick={() => setParam('tab', t.id === 'board' ? '' : t.id)}
-            className={`shrink-0 sm:shrink sm:flex-1 px-3 sm:px-4 py-2.5 text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-2 whitespace-nowrap ${
-              tab === t.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
-            }`}>
-            <t.icon size={16} /> {t.label}
-          </button>
-        ))}
-      </div>
-
-      {!pipeline ? (
-        <div className="glass-card rounded-2xl p-10 text-center text-slate-500">Воронок пока нет.</div>
-      ) : tab === 'contacts' ? (
-        <CrmContacts staff={staff} people={people} can={can} onOpenContact={openContact} />
-      ) : tab === 'tasks' ? (
-        <CrmTasks me={me} isManager={isManager} people={people} onOpenLead={openLead} />
-      ) : tab === 'analytics' ? (
-        <CrmAnalytics pipeline={pipeline} people={people} />
-      ) : (
-        <div className="space-y-4">
-          <div className="flex items-start gap-2">
-            <div className="flex-1 min-w-0">
-              <CrmFilters value={filters} onChange={setFilters} staff={staff} tags={tags} />
-            </div>
-            <div className="flex flex-col gap-1 glass rounded-xl p-1">
-              <button onClick={() => switchView('board')} title="Канбан"
-                className={`p-2 rounded-lg ${view === 'board' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500'}`}><Columns3 size={18} /></button>
-              <button onClick={() => switchView('list')} title="Список"
-                className={`p-2 rounded-lg ${view === 'list' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500'}`}><Rows3 size={18} /></button>
-            </div>
+        {section === 'leads' ? (
+          <div className="flex-1 min-h-0 glass-card rounded-2xl flex flex-col overflow-hidden max-md:-mx-1" data-testid="deal-page">
+            <DealCard key={sub} leadId={sub} onClose={closePage} {...dealProps} />
           </div>
-          {view === 'list' ? (
-            <CrmList
-              pipeline={pipeline} query={query} me={me} staff={staff} people={people} allStages={allStages}
-              can={can} refreshKey={refreshKey} onOpenLead={openLead}
-              onChanged={() => setRefreshKey(k => k + 1)}
-            />
-          ) : (
-            <CrmBoard
-              pipeline={pipeline} query={query} people={people}
-              refreshKey={refreshKey} readOnly={!can.write} onOpenLead={openLead} onMove={moveLead}
-            />
-          )}
-        </div>
+        ) : !pipeline ? (
+          <div className="glass-card rounded-2xl p-10 text-center text-slate-500">{t('crm.no_pipelines')}</div>
+        ) : onDeals ? (
+          <>
+            <div className="shrink-0"><CrmFilters value={filters} onChange={setFilters} view={view} onView={setView} /></div>
+            {view === 'list'
+              ? <CrmList pipeline={pipeline} query={query} refreshKey={refreshKey} onOpenLead={openLead} onChanged={refresh} />
+              : (
+                <CrmBoard key={pipeline.id} pipeline={pipeline} query={query} refreshKey={refreshKey}
+                  onOpenLead={openLead} onMove={moveLead} onPickStage={setStageFor} onCounts={setCounts} />
+              )}
+          </>
+        ) : section === 'tasks' ? (
+          <CrmTasks onOpenLead={openLead} />
+        ) : section === 'contacts' ? (
+          <CrmContacts onOpenContact={openContact} />
+        ) : section === 'analytics' ? (
+          <CrmAnalytics pipeline={pipeline} onSelect={(p) => navigate(`/crm/analytics?pipeline=${pipelineKey(p)}`, { replace: true })} />
+        ) : section === 'settings' ? (
+          <CrmSettings tab={sub} pipeline={pipeline} onSettings={setSettings} onChanged={loadPipelines} onFields={loadFields}
+            onMapped={() => { loadPipelines(); refresh() }} onOpenLead={openLead}
+            onSelect={(id) => navigate(`/crm/settings/stages?pipeline=${id}`, { replace: true })} />
+        ) : (
+          <CrmToday who={params.get('who') || 'me'} onWho={(w) => navigate(withParams(p => (w === 'me' ? p.delete('who') : p.set('who', w))), { replace: true })}
+            refreshKey={refreshKey} onOpenLead={openLead} onPayment={hasPermission('finance', 'payments') ? setPayer : undefined}
+            dealsOf={(id, tasks) => dealsLink(pipelines.find(p => p.code === 'sales') || pipeline, `who=${id}${tasks ? `&tasks=${tasks}` : ''}`)} />
+        )}
+      </div>
+
+      {leadId && <DealPanel key={leadId} leadId={leadId} onClose={closeOver} {...dealProps} />}
+      {contactId && <ContactModal key={contactId} contactId={contactId} onClose={closeOver} onOpenLead={openLead} onOpenContact={openContact} />}
+
+      {newLeadOpen && (
+        <Modal isOpen onClose={() => setNewLeadOpen(false)} title={t('crm.new_deal')}>
+          <NewLeadForm pipeline={onDeals ? pipeline : pipelines.find(p => p.isDefault) || pipeline}
+            onCancel={() => setNewLeadOpen(false)}
+            onCreated={(lead) => { setNewLeadOpen(false); refresh(); openLead(lead.id) }} />
+        </Modal>
       )}
 
-      {openContactId && (
-        <ContactModal
-          contactId={openContactId} can={can} me={me}
-          pipelines={pipelines} allStages={allStages} staff={staff} people={people}
-          fields={fields.filter(f => f.entity === 'contact')}
-          onClose={() => setParam('contact', '')}
-          onOpenLead={openLead}
-          onOpenContact={openContact}
-        />
+      {stageFor && funnelOf(stageFor) && (
+        <StageSheet lead={stageFor} pipeline={funnelOf(stageFor)} onClose={() => setStageFor(null)}
+          onPick={(stage) => { setStageFor(null); moveLead(stageFor, stage) }} />
       )}
+      {pendingMove && (pendingMove.missing.length > 0 ? (
+        <StageFieldsDialog {...pendingMove} onCancel={cancelMove} onConfirm={confirmMove} />
+      ) : pendingMove.stage.kind === 'lost' ? (
+        <LossReasonDialog lead={pendingMove.lead} onCancel={cancelMove} onConfirm={confirmMove} />
+      ) : (
+        <WonDialog lead={pendingMove.lead} auto={isAuto(pendingMove.lead)} onCancel={cancelMove} onJustMove={() => confirmMove()}
+          onPayment={() => { setSaleFor(pendingMove); setPendingMove(null) }} />
+      ))}
 
-      {openLeadId && (
-        <LeadModal
-          leadId={openLeadId} me={me} can={can}
-          pipelines={pipelines} allStages={allStages} staff={staff} people={people} courses={courses}
-          fields={fields.filter(f => f.entity === 'lead')} tags={tags} reloadKey={leadReloadKey}
-          onClose={() => setParam('lead', '')}
-          onOpenContact={openContactFromLead}
-          onMove={moveLead}
-          onSale={(lead) => setSaleFor({ lead })}
-          onChanged={() => setRefreshKey(k => k + 1)}
-        />
-      )}
-
-      <Modal isOpen={newLeadOpen} onClose={() => setNewLeadOpen(false)} title="Новая сделка">
-        <NewLeadForm
-          pipeline={pipeline} me={me} staff={staff} courses={courses} can={can}
-          onCancel={() => setNewLeadOpen(false)}
-          onCreated={(lead) => { setNewLeadOpen(false); setRefreshKey(k => k + 1); openLead(lead.id) }}
-        />
-      </Modal>
-
-      {fieldsOpen && (
-        <FieldSettings fields={fields} onClose={() => setFieldsOpen(false)} onChanged={loadFields} />
-      )}
-
-      {settingsOpen && pipeline && (
-        <PipelineSettings
-          pipeline={pipeline} pipelines={pipelines} can={can} isOwner={isOwner} settings={settings}
-          onClose={() => setSettingsOpen(false)}
-          onChanged={loadPipelines}
-          onSettings={setSettings}
-          onMapped={() => { loadPipelines(); setRefreshKey(k => k + 1) }}
-          onOpenLead={(id) => { setSettingsOpen(false); openLead(id) }}
-          onSelect={selectPipeline}
-        />
-      )}
-
-      {pendingMove?.stage.kind === 'lost' && (
-        <LossReasonDialog
-          lead={pendingMove.lead}
-          onCancel={() => { setPendingMove(null); setRefreshKey(k => k + 1) }}
-          onConfirm={async (reason) => {
-            const { lead, stage } = pendingMove
-            setPendingMove(null)
-            await applyMove(lead, stage, reason)
-          }}
-        />
-      )}
-
-      {pendingMove && pendingMove.stage.kind !== 'lost' && (
-        <WonDialog
-          lead={pendingMove.lead} auto={isAuto(pendingMove.lead)}
-          onCancel={() => { setPendingMove(null); setRefreshKey(k => k + 1) }}
-          onJustMove={async () => {
-            const { lead, stage } = pendingMove
-            setPendingMove(null)
-            await applyMove(lead, stage)
-          }}
-          onPayment={() => {
-            setSaleFor({ lead: pendingMove.lead, stage: pendingMove.stage })
-            setPendingMove(null)
-          }}
-        />
-      )}
-
-      <Modal isOpen={!!saleFor} onClose={() => { setSaleFor(null); setRefreshKey(k => k + 1) }} title="Оформить оплату" size="xl">
+      <Modal isOpen={!!saleFor} onClose={closeSale} title={t('crm.sale.title')} size="xl">
         {saleFor && (
           <PaymentForm
-            onClose={() => { setSaleFor(null); setRefreshKey(k => k + 1) }}
+            onClose={closeSale}
             preselectedStudentId={saleFor.lead.studentId || saleFor.lead.contact?.studentId || undefined}
             prefill={{
               clientName: saleFor.lead.contact?.name || saleFor.lead.title,
@@ -390,6 +354,33 @@ export default function Crm() {
           />
         )}
       </Modal>
-    </div>
+      <Modal isOpen={!!payer} onClose={() => setPayer(null)} title={t('crm.pay_next')} size="xl">
+        {payer && <PaymentForm mode="doplata" preselectedStudentId={payer.id} onClose={() => { setPayer(null); refresh() }} />}
+      </Modal>
+    </CrmContext.Provider>
+  )
+}
+
+/** One row that scrolls sideways; the current tab is brought into view. */
+function NavTabs({ children }) {
+  const row = useRef(null)
+  const { pathname, search } = useLocation()
+  useEffect(() => {
+    const now = row.current?.querySelector('[aria-current]')
+    if (!now) return
+    const left = now.offsetLeft - row.current.offsetLeft
+    if (left < row.current.scrollLeft || left + now.offsetWidth > row.current.scrollLeft + row.current.clientWidth) row.current.scrollTo({ left: left - 40 })
+  }, [pathname, search])
+  return <div ref={row} className="flex-1 min-w-0 flex gap-0.5 overflow-x-auto no-scrollbar">{children}</div>
+}
+
+function NavTab({ to, active, count, title, children }) {
+  return (
+    <Link to={to} title={title} aria-label={title} aria-current={active ? 'page' : undefined}
+      className={`shrink-0 h-9 flex items-center gap-1.5 px-3 rounded-xl text-sm whitespace-nowrap transition-colors ${
+        active ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'}`}>
+      {children}
+      {count > 0 && <span className={`text-xs font-normal ${active ? 'text-blue-700' : 'text-slate-400'}`}>{count}</span>}
+    </Link>
   )
 }

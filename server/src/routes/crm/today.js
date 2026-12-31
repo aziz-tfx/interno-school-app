@@ -2,8 +2,8 @@
 //
 //   GET /api/crm/today?assigneeId=me (default) | all | <employee id>
 //
-//   missed   clients whose last call nobody picked up or returned
-//   leads    requests nobody has answered yet
+//   missed   clients whose last call nobody picked up, returned or planned to
+//   leads    requests nobody has answered yet and nobody has planned to
 //   overdue, today   open tasks
 //   idle     open deals without a task
 //   team     per manager: open deals, no answer, no task, overdue (heads only)
@@ -25,6 +25,8 @@ const UNANSWERED = `l.first_response_at IS NULL AND l.created_by IS NULL AND l.c
 const NO_TASK = 'NOT EXISTS (SELECT 1 FROM crm_tasks xt WHERE xt.lead_id = l.id AND xt.done_at IS NULL)'
 const DEAL = `l.id AS lead_id, l.title AS lead_title, l.source, l.course_id, l.branch_id, l.stage_id, l.responsible_id,
   c.name AS contact_name, c.phones, c.instagram, c.telegram_username`
+// Taking a free request also moves it from «Неразобранное» to «Новая заявка»
+const TAKE_STAGE = `CASE WHEN s.code = 'inbox' THEN (SELECT n.id FROM crm_stages n WHERE n.pipeline_id = s.pipeline_id AND n.code = 'new') END`
 // 23:59:59 of the school's day
 const END_OF_DAY = `(((now() AT TIME ZONE 'Asia/Tashkent')::date + 1)::timestamp AT TIME ZONE 'Asia/Tashkent')`
 
@@ -32,7 +34,7 @@ export default async function crmTodayRoutes(app, { pool }) {
   const { crm } = crmGuards(app, pool)
 
   app.get('/api/crm/today', crm, async (req) => {
-    const { scope } = req.crm
+    const { scope, rules } = req.crm
     const tenantId = req.user.tenantId
     const who = String(req.query.assigneeId || 'me')
     const person = who === 'me' ? req.user.employeeId : who === 'all' ? null : who
@@ -60,13 +62,14 @@ export default async function crmTodayRoutes(app, { pool }) {
         FROM last JOIN crm_leads l ON l.id = last.lead_id JOIN crm_stages s ON s.id = l.stage_id
         LEFT JOIN crm_contacts c ON c.id = l.contact_id
        WHERE last.direction = 'in' AND last.meta->>'answered' = 'false' AND l.deleted_at IS NULL AND s.kind = 'open'
+         AND NOT EXISTS (SELECT 1 FROM crm_tasks xt WHERE xt.lead_id = l.id AND xt.created_at > last.created_at)
          AND ${owner} AND ${seen}
        ORDER BY last.created_at DESC LIMIT ${limit}`
 
     const leadsSql = ({ owner, seen, limit }) => `
-      SELECT ${DEAL}, l.created_at AS at, count(*) OVER () AS total
+      SELECT ${DEAL}, ${TAKE_STAGE} AS take_stage, l.created_at AS at, count(*) OVER () AS total
         FROM crm_leads l JOIN crm_stages s ON s.id = l.stage_id LEFT JOIN crm_contacts c ON c.id = l.contact_id
-       WHERE l.tenant_id = $1 AND l.deleted_at IS NULL AND s.kind = 'open' AND ${UNANSWERED} AND ${owner} AND ${seen}
+       WHERE l.tenant_id = $1 AND l.deleted_at IS NULL AND s.kind = 'open' AND ${UNANSWERED} AND ${NO_TASK} AND ${owner} AND ${seen}
        ORDER BY l.created_at DESC LIMIT ${limit}`
 
     const idleSql = ({ owner, seen, limit }) => `
@@ -104,8 +107,11 @@ export default async function crmTodayRoutes(app, { pool }) {
       query(idleSql, { limit: IDLE_LIMIT }),
       canSeeTeam ? teamSummary(pool, tenantId, scope) : null,
     ])
-    const list = ({ total, rows }) => ({ total, items: rows.map(r => ({ at: r.at, lead: deal(r) })) })
-    return { missed: list(missed), leads: list(leads), overdue, today, idle: list(idle), team }
+    const list = ({ total, rows }) => ({ total, items: rows.map(r => ({ at: r.at, lead: deal(r), ...(r.take_stage && { takeStageId: r.take_stage }) })) })
+    return {
+      canWrite: !scope.readOnly, nextTaskRequired: rules.next_task.enabled,
+      missed: list(missed), leads: list(leads), overdue, today, idle: list(idle), team,
+    }
   })
 }
 

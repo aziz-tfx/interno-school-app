@@ -2,12 +2,13 @@
 // client who writes again from another channel doesn't become a duplicate.
 
 import { useState } from 'react'
-import { crm, SOURCES } from '../../backend/crm'
+import { crm, SOURCES, sourceMeta, dataName } from '../../backend/crm'
+import { tr as t } from '../../i18n'
 import { toast } from '../Toaster'
+import { useCrm, inputCls, primaryBtn } from './common'
 
-const inputCls = 'w-full px-3 py-2 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
-
-export default function NewLeadForm({ pipeline, me, staff, courses, can, onCancel, onCreated }) {
+export default function NewLeadForm({ pipeline, onCancel, onCreated }) {
+  const { me, can, staff, courses } = useCrm()
   const [form, setForm] = useState({
     name: '', phone: '', source: 'manual', amount: '', courseId: '', responsibleId: me || '', note: '',
   })
@@ -29,7 +30,7 @@ export default function NewLeadForm({ pipeline, me, staff, courses, can, onCance
         responsibleId: form.responsibleId || null,
         note: form.note.trim() || null,
       })
-      toast(lead.existing ? 'У клиента уже есть открытая сделка — заявка добавлена в неё' : 'Сделка создана', lead.existing ? 'info' : 'success')
+      toast(t(lead.existing ? 'crm.new.existing' : 'crm.new.created'), lead.existing ? 'info' : 'success')
       onCreated(lead)
     } catch (err) {
       if (err.status === 409) setTaken(true)
@@ -42,7 +43,7 @@ export default function NewLeadForm({ pipeline, me, staff, courses, can, onCance
     setSaving(true)
     try {
       await crm.requestTransfer({ phone: form.phone.trim(), comment: form.note.trim() })
-      toast('Запрос отправлен: ответственный получит задачу', 'success')
+      toast(t('crm.new.asked'), 'success')
       onCancel()
     } catch (err) {
       toast(err.message, 'error')
@@ -53,51 +54,51 @@ export default function NewLeadForm({ pipeline, me, staff, courses, can, onCance
   return (
     <form onSubmit={submit} className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <label className="text-xs text-slate-500">Имя клиента *
-          <input autoFocus required className={inputCls + ' mt-1'} value={form.name} onChange={set('name')} placeholder="Малика" />
+        <label className="text-xs text-slate-500">{t('crm.new.name')} *
+          <input autoFocus required className={inputCls + ' mt-1'} value={form.name} onChange={set('name')} />
         </label>
-        <label className="text-xs text-slate-500">Телефон
+        <label className="text-xs text-slate-500">{t('crm.phone')}
           <input className={inputCls + ' mt-1'} type="tel" value={form.phone} onChange={e => { setTaken(false); set('phone')(e) }} placeholder="+998 90 123 45 67" />
         </label>
-        <label className="text-xs text-slate-500">Источник
+        <label className="text-xs text-slate-500">{t('crm.field.source')}
           <select className={inputCls + ' mt-1'} value={form.source} onChange={set('source')}>
-            {Object.entries(SOURCES).filter(([k]) => k !== 'amo').map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+            {SOURCES.filter(k => k !== 'amo').map(k => <option key={k} value={k}>{sourceMeta(k).label}</option>)}
           </select>
         </label>
-        {can.seeMoney && <label className="text-xs text-slate-500">Сумма, сум
+        {can.seeMoney && <label className="text-xs text-slate-500">{t('crm.field.amount')}
           <input className={inputCls + ' mt-1'} inputMode="numeric" value={form.amount}
             onChange={e => setForm(f => ({ ...f, amount: e.target.value.replace(/[^\d\s]/g, '') }))} placeholder="0" />
         </label>}
-        <label className="text-xs text-slate-500">Курс
+        <label className="text-xs text-slate-500">{t('crm.field.courseId')}
           <select className={inputCls + ' mt-1'} value={form.courseId} onChange={set('courseId')}>
-            <option value="">Не выбран</option>
+            <option value="">{t('crm.not_chosen')}</option>
             {courses.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>
-        <label className="text-xs text-slate-500">Ответственный
+        <label className="text-xs text-slate-500">{t('crm.field.responsible')}
           <select className={inputCls + ' mt-1'} value={form.responsibleId} onChange={set('responsibleId')}>
-            <option value="">Не назначен</option>
+            <option value="">{t('crm.nobody')}</option>
             {(can.assign ? staff : staff.filter(e => e._docId === me)).map(e => <option key={e._docId} value={e._docId}>{e.name}</option>)}
           </select>
         </label>
       </div>
-      <label className="block text-xs text-slate-500">Примечание
+      <label className="block text-xs text-slate-500">{t('crm.kind.note_one')}
         <textarea className={inputCls + ' mt-1'} rows={3} value={form.note} onChange={set('note')}
-          placeholder="Что интересует клиента, удобное время для звонка…" />
+          placeholder={t('crm.new.note_hint')} />
       </label>
       {taken && (
         <div className="flex flex-wrap items-center gap-2 text-sm text-amber-800 bg-amber-50 rounded-xl px-3 py-2">
-          <span className="flex-1 min-w-[180px]">Клиент уже в работе у другого менеджера.</span>
+          <span className="flex-1 min-w-[180px]">{t('crm.new.taken')}</span>
           <button type="button" onClick={askTransfer} disabled={saving}
-            className="px-3 py-1.5 rounded-lg text-sm font-medium bg-white border border-amber-200 hover:bg-amber-100 disabled:opacity-50">Запросить передачу</button>
+            className="px-3 py-1.5 rounded-lg text-sm font-medium bg-white border border-amber-200 hover:bg-amber-100 disabled:opacity-50">{t('crm.new.ask')}</button>
         </div>
       )}
-      <p className="text-xs text-slate-400">Сделка попадёт в первый этап воронки «{pipeline?.name}».</p>
+      <p className="text-xs text-slate-500">{t('crm.new.where', { funnel: dataName(pipeline?.name) })}</p>
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onCancel} className="px-4 py-2 rounded-xl text-sm text-slate-600 hover:bg-slate-100">Отмена</button>
+        <button type="button" onClick={onCancel} className="px-4 py-2 rounded-xl text-sm text-slate-600 hover:bg-slate-100">{t('crm.cancel')}</button>
         <button type="submit" disabled={saving || taken || !form.name.trim()}
-          className="px-4 py-2 rounded-xl text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40">
-          {saving ? 'Сохранение…' : 'Создать сделку'}
+          className={primaryBtn}>
+          {t(saving ? 'crm.saving' : 'crm.new.create')}
         </button>
       </div>
     </form>

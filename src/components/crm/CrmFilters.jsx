@@ -1,18 +1,34 @@
-// Deal filters shared by the board and the list: search, manager, source,
-// status, tags, creation period and task state. `toQuery` turns them into
-// the API's query parameters (see server/src/crm/leadQuery.js).
+// Deal filters shared by the board and the list. They live in the address
+// (see filtersFrom / filtersTo), so a filtered screen survives a refresh, the
+// back button and being sent to a colleague. `toQuery` turns them into the
+// API's parameters (server/src/crm/leadQuery.js).
 
-import { useState, useEffect, useRef } from 'react'
-import { Search, Filter, X, Tag, ChevronDown } from 'lucide-react'
-import { SOURCES } from '../../backend/crm'
+import { useState, useEffect } from 'react'
+import { Search, SlidersHorizontal, X, ChevronDown, Columns3, Rows3 } from 'lucide-react'
+import { SOURCES, sourceMeta, dataName } from '../../backend/crm'
+import { branchKey } from '../../utils/branchMatch'
+import { tr as t } from '../../i18n'
+import Modal from '../Modal'
+import { useCrm, inputCls, primaryBtn } from './common'
 
-export const EMPTY_FILTERS = { q: '', responsibleId: '', source: '', status: '', tags: [], period: '', from: '', to: '', tasks: '' }
+const TEXT = ['q', 'who', 'branch', 'source', 'status', 'period', 'from', 'to', 'tasks']
 
-const PERIODS = [
-  ['', 'За всё время'], ['today', 'Сегодня'], ['yesterday', 'Вчера'], ['7d', '7 дней'],
-  ['30d', '30 дней'], ['month', 'Этот месяц'], ['custom', 'Период…'],
-]
+/** Address → filters: every key is a string, `tags` a list. */
+export const filtersFrom = (params) => ({
+  ...Object.fromEntries(TEXT.map(k => [k, params.get(k) || ''])),
+  tags: (params.get('tags') || '').split(',').filter(Boolean),
+})
+/** Writes the filters into `params` (URLSearchParams); empty ones are removed. */
+export function filtersTo(params, f) {
+  for (const k of [...TEXT, 'tags']) {
+    const v = String(f[k] || '') // a list joins with commas
+    if (v) params.set(k, v)
+    else params.delete(k)
+  }
+  return params
+}
 
+const PERIODS = ['today', 'yesterday', '7d', '30d', 'month', 'custom']
 // Dates are school days in Tashkent (UTC+5), like the server's filters.
 const tashkentDay = (offsetDays = 0) =>
   new Date(Date.now() + 5 * 3600_000 + offsetDays * 86400_000).toISOString().slice(0, 10)
@@ -30,128 +46,136 @@ function periodRange(f) {
 }
 
 /** Filters → API query params. */
-export function toQuery(f, me) {
+export function toQuery(f, { me, branches }) {
   const [createdFrom, createdTo] = periodRange(f)
   return {
     q: f.q.trim(),
-    responsibleId: f.responsibleId === 'me' ? me : f.responsibleId,
-    source: f.source,
-    status: f.status,
-    tags: f.tags.join(','),
-    createdFrom, createdTo,
-    tasks: f.tasks,
+    responsibleId: f.who === 'me' ? me : f.who,
+    // one branch can be written as a slug or as a document id
+    branchId: f.branch && [f.branch, ...branches.filter(b => branchKey(b.id, branches) === f.branch).map(b => b.id)].filter((v, i, a) => a.indexOf(v) === i).join(','),
+    source: f.source, status: f.status, tags: f.tags.join(','),
+    createdFrom, createdTo, tasks: f.tasks,
   }
 }
 
-export const activeCount = (f) =>
-  ['responsibleId', 'source', 'status', 'period', 'tasks'].filter(k => f[k]).length + (f.tags.length ? 1 : 0)
+const MORE = ['source', 'status', 'period', 'tasks']
+const moreCount = (f) => MORE.filter(k => f[k]).length + (f.tags.length ? 1 : 0)
+const selectCls = 'h-9 bg-white/70 border border-slate-200 text-sm rounded-xl px-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500'
 
-const selectCls = 'bg-white/50 text-sm rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500'
-
-export default function CrmFilters({ value, onChange, staff, tags = [] }) {
+export default function CrmFilters({ value, onChange, view, onView }) {
+  const { staff, branches } = useCrm()
   const [q, setQ] = useState(value.q)
-  const [tagsOpen, setTagsOpen] = useState(false)
-  // Phones: only the search is shown until «Фильтры» is tapped (md+: always open)
   const [open, setOpen] = useState(false)
-  const count = activeCount(value)
-  const tagsRef = useRef(null)
   const set = (patch) => onChange({ ...value, ...patch })
 
   // Search is debounced; the rest applies at once
   useEffect(() => { setQ(value.q) }, [value.q])
   useEffect(() => {
     if (q === value.q) return
-    const t = setTimeout(() => onChange({ ...value, q }), 300)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => onChange({ ...value, q }, true), 300)
+    return () => clearTimeout(timer)
   }, [q]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    if (!tagsOpen) return
-    const close = (e) => { if (!tagsRef.current?.contains(e.target)) setTagsOpen(false) }
-    document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
-  }, [tagsOpen])
+  const branchList = [...new Map(branches.map(b => [branchKey(b.id, branches), b.name])).entries()]
+  const count = moreCount(value)
+  const phoneCount = count + (value.who ? 1 : 0) + (value.branch ? 1 : 0)
+  const any = phoneCount > 0 || !!value.q
 
-  const toggleTag = (name) => set({ tags: value.tags.includes(name) ? value.tags.filter(t => t !== name) : [...value.tags, name] })
+  const who = (cls) => (
+    <select value={value.who} aria-label={t('crm.filter.who')} onChange={e => set({ who: e.target.value })} className={cls}>
+      <option value="">{t('crm.filter.who_all')}</option>
+      <option value="me">{t('crm.filter.who_me')}</option>
+      <option value="none">{t('crm.filter.who_none')}</option>
+      {staff.map(e => <option key={e._docId} value={e._docId}>{e.name}</option>)}
+    </select>
+  )
+  const branch = (cls) => branchList.length > 1 && (
+    <select value={value.branch} aria-label={t('crm.filter.branch')} onChange={e => set({ branch: e.target.value })} className={cls}>
+      <option value="">{t('crm.filter.branch_all')}</option>
+      {branchList.map(([key, name]) => <option key={key} value={key}>{dataName(name)}</option>)}
+    </select>
+  )
 
   return (
-    // z-20: the tags menu must open above the board below (glass-card is its own stacking context)
-    <div className="glass-card relative z-20 rounded-2xl p-3 md:p-4 space-y-3">
-      <div className="flex flex-wrap gap-3 items-center">
-        <div className="relative flex-1 min-w-0 md:min-w-[200px]">
-          <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Поиск по имени, названию или телефону"
-            className="w-full pl-10 pr-4 py-2 bg-white/50 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-        </div>
-        <button onClick={() => setOpen(o => !o)} aria-expanded={open}
-          className={`md:hidden shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm ${count || open ? 'bg-blue-50 text-blue-700' : 'bg-white/50 text-slate-700'}`}>
-          <Filter size={15} /> Фильтры{count ? ` (${count})` : ''} <ChevronDown size={14} className={open ? 'rotate-180' : ''} />
-        </button>
-        <div className={`${open ? 'flex' : 'hidden'} md:flex items-center gap-2 flex-wrap`}>
-          <Filter size={16} className="text-slate-400 hidden md:block" />
-          <select value={value.responsibleId} onChange={e => set({ responsibleId: e.target.value })} className={selectCls}>
-            <option value="">Все менеджеры</option>
-            <option value="me">Мои сделки</option>
-            <option value="none">Без ответственного</option>
-            {staff.map(e => <option key={e._docId} value={e._docId}>{e.name}</option>)}
-          </select>
-          <select value={value.status} onChange={e => set({ status: e.target.value })} className={selectCls}>
-            <option value="">Все статусы</option>
-            <option value="open">В работе</option>
-            <option value="won">Успешные</option>
-            <option value="lost">Отказы</option>
-          </select>
-          <select value={value.period} onChange={e => set({ period: e.target.value })} className={selectCls} title="Дата создания">
-            {PERIODS.map(([k, label]) => <option key={k} value={k}>{k ? `Созданы: ${label.toLowerCase()}` : label}</option>)}
-          </select>
-          {value.period === 'custom' && (
-            <>
-              <input type="date" value={value.from} onChange={e => set({ from: e.target.value })} className={selectCls} />
-              <span className="text-slate-400">—</span>
-              <input type="date" value={value.to} onChange={e => set({ to: e.target.value })} className={selectCls} />
-            </>
-          )}
-        </div>
+    <div className="flex items-center gap-2">
+      <div className="relative flex-1 min-w-0 md:max-w-xs">
+        <Search size={16} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+        <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={t('crm.filter.search')} aria-label={t('crm.filter.search')}
+          className="w-full h-9 pl-8 pr-2 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
       </div>
-      <div className={`${open ? 'flex' : 'hidden'} md:flex flex-wrap gap-2 items-center`}>
-        <select value={value.source} onChange={e => set({ source: e.target.value })} className={selectCls}>
-          <option value="">Все источники</option>
-          {Object.entries(SOURCES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-        </select>
-        <select value={value.tasks} onChange={e => set({ tasks: e.target.value })} className={selectCls}>
-          <option value="">Задачи: любые</option>
-          <option value="none">Без задач</option>
-          <option value="overdue">С просроченной задачей</option>
-        </select>
-        <div className="relative" ref={tagsRef}>
-          <button onClick={() => setTagsOpen(o => !o)}
-            className={`${selectCls} flex items-center gap-1.5 ${value.tags.length ? 'text-blue-700' : 'text-slate-700'}`}>
-            <Tag size={14} /> {value.tags.length ? `Теги: ${value.tags.length}` : 'Теги'} <ChevronDown size={14} />
+      <span className="hidden md:contents">
+        {who(`${selectCls} max-w-[170px]`)}
+        {branch(`${selectCls} max-w-[150px]`)}
+      </span>
+      <button type="button" onClick={() => setOpen(true)} aria-label={t('crm.filter.more')}
+        className={`h-9 shrink-0 flex items-center gap-1.5 px-3 rounded-xl text-sm border ${count ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-white/70 border-slate-200 text-slate-700'}`}>
+        <SlidersHorizontal size={15} /> <span className="hidden md:inline">{t('crm.filter.more')}</span>
+        {count > 0 && <span className="hidden md:inline">({count})</span>}
+        {phoneCount > 0 && <span className="md:hidden font-semibold">{phoneCount}</span>}
+        <ChevronDown size={14} className="hidden md:block" />
+      </button>
+      {any && (
+        <button type="button" onClick={() => onChange(filtersFrom(new URLSearchParams()))} title={t('crm.filter.reset')} aria-label={t('crm.filter.reset')}
+          className="h-9 w-9 shrink-0 flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-800 hover:bg-white/70"><X size={16} /></button>
+      )}
+      <div className="md:ml-auto shrink-0 flex gap-0.5 bg-white/60 border border-slate-200 rounded-xl p-0.5" role="group" aria-label={t('crm.view.label')}>
+        {[['board', Columns3], ['list', Rows3]].map(([id, Icon]) => (
+          <button key={id} type="button" onClick={() => onView(id)} aria-pressed={view === id} title={t(`crm.view.${id}`)} aria-label={t(`crm.view.${id}`)}
+            className={`h-8 flex items-center gap-1.5 px-2.5 rounded-lg text-sm ${view === id ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-500 hover:text-slate-800'}`}>
+            <Icon size={15} /> <span className="hidden lg:inline">{t(`crm.view.${id}`)}</span>
           </button>
-          {tagsOpen && (
-            <div className="absolute z-20 mt-1 w-64 max-h-72 overflow-y-auto rounded-xl bg-white shadow-xl border border-slate-100 p-2">
-              {tags.length === 0 && <p className="text-xs text-slate-400 p-2">Тегов пока нет</p>}
-              {tags.map(t => (
-                <label key={t.name} className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-50 text-sm cursor-pointer">
-                  <input type="checkbox" checked={value.tags.includes(t.name)} onChange={() => toggleTag(t.name)} />
-                  <span className="flex-1 truncate">{t.name}</span>
-                  <span className="text-xs text-slate-400">{t.count}</span>
-                </label>
-              ))}
-            </div>
-          )}
-        </div>
-        {value.tags.map(t => (
-          <span key={t} className="flex items-center gap-1 text-xs bg-blue-50 text-blue-700 rounded-full pl-2.5 pr-1.5 py-1">
-            {t} <button onClick={() => toggleTag(t)} className="hover:text-blue-900"><X size={12} /></button>
-          </span>
         ))}
-        {count > 0 && (
-          <button onClick={() => onChange({ ...EMPTY_FILTERS, q: value.q })} className="text-xs text-slate-500 hover:text-slate-700 ml-auto">
-            Сбросить фильтры
-          </button>
-        )}
       </div>
+
+      {open && <MoreFilters value={value} set={set} onClose={() => setOpen(false)} phone={<>{who(inputCls)}{branch(inputCls)}</>} />}
     </div>
+  )
+}
+
+function MoreFilters({ value, set, onClose, phone }) {
+  const { tags } = useCrm()
+  const toggleTag = (name) => set({ tags: value.tags.includes(name) ? value.tags.filter(x => x !== name) : [...value.tags, name] })
+  const field = (label, key, options) => (
+    <label className="block text-xs text-slate-500">{label}
+      <select value={value[key]} onChange={e => set({ [key]: e.target.value })} className={inputCls + ' mt-1'}>
+        <option value="">{t('crm.filter.any')}</option>
+        {options.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
+      </select>
+    </label>
+  )
+  return (
+    <Modal isOpen closeOnEscape onClose={onClose} title={t('crm.filter.title')} size="sm">
+      <div className="space-y-3">
+        <div className="md:hidden space-y-3">{phone}</div>
+        {field(t('crm.filter.status'), 'status', ['open', 'won', 'lost'].map(k => [k, t(`crm.filter.status_${k}`)]))}
+        {field(t('crm.filter.tasks'), 'tasks', ['none', 'overdue'].map(k => [k, t(`crm.filter.tasks_${k}`)]))}
+        {field(t('crm.filter.source'), 'source', SOURCES.map(k => [k, sourceMeta(k).label]))}
+        {field(t('crm.filter.created'), 'period', PERIODS.map(k => [k, t(`crm.period.${k}`)]))}
+        {value.period === 'custom' && (
+          <div className="flex items-center gap-2">
+            <input type="date" aria-label={t('crm.filter.from')} value={value.from} onChange={e => set({ from: e.target.value })} className={inputCls} />
+            <span className="text-slate-400">—</span>
+            <input type="date" aria-label={t('crm.filter.to')} value={value.to} onChange={e => set({ to: e.target.value })} className={inputCls} />
+          </div>
+        )}
+        {tags.length > 0 && (
+          <div>
+            <p className="text-xs text-slate-500 mb-1.5">{t('crm.tags')}</p>
+            <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+              {tags.map(x => {
+                const on = value.tags.includes(x.name)
+                return (
+                  <button key={x.name} type="button" aria-pressed={on} onClick={() => toggleTag(x.name)}
+                    className={`text-xs px-2.5 py-1.5 rounded-lg border ${on ? 'bg-blue-600 text-white border-transparent' : 'bg-white/70 border-slate-200 text-slate-600'}`}>
+                    {x.name} <span className="opacity-60">{x.count}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+        <div className="flex justify-end pt-1"><button type="button" onClick={onClose} className={primaryBtn}>{t('crm.filter.show')}</button></div>
+      </div>
+    </Modal>
   )
 }

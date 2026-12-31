@@ -4,11 +4,12 @@ import Logo from './Logo'
 import { useAuth } from '../contexts/AuthContext'
 import { useData } from '../contexts/DataContext'
 import { useLanguage } from '../contexts/LanguageContext'
+import { dataName } from '../backend/crm'
 import GlobalSearch from './GlobalSearch'
 import NotificationCenter from './NotificationCenter'
 
 export default function Header() {
-  const { user, getRoleLabel } = useAuth()
+  const { user } = useAuth()
   const { getBranchName } = useData()
   const { t, language, setLanguage } = useLanguage()
 
@@ -25,13 +26,13 @@ export default function Header() {
       <div className="h-14 md:h-16 flex items-center justify-between gap-2 px-3 md:px-6">
         <div className="flex items-center gap-2 md:gap-4 min-w-0">
         {/* Phones: the logo (the tab bar has the menu); desktop: today's date */}
-        <Link to="/" className="md:hidden shrink-0" aria-label="На главную">
+        <Link to="/" className="md:hidden shrink-0" aria-label={t('shell.home')}>
           <Logo size="sm" variant="auto" className="!justify-start [&_img]:w-24" />
         </Link>
         <p className="hidden md:block text-sm text-slate-500 capitalize truncate">{today}</p>
         {user?.branch !== 'all' && (
           <span className="hidden md:inline text-xs bg-blue-500/10 text-blue-700 px-2.5 py-1 rounded-full font-medium backdrop-blur-sm">
-            {getBranchName(user.branch)}
+            {dataName(getBranchName(user.branch))}
           </span>
         )}
       </div>
@@ -66,7 +67,7 @@ export default function Header() {
         {user?.role !== 'student' && <NotificationCenter />}
         <div className="hidden md:flex items-center gap-1.5 text-xs text-slate-500 glass-btn px-3 py-1.5 rounded-xl font-medium">
           <Shield size={12} />
-          {getRoleLabel()}
+          {user?.role ? t(`role.${user.role}`) : ''}
         </div>
       </div>
       </div>

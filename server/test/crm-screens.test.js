@@ -38,13 +38,18 @@ test('«Сегодня»: each kind of work in its own list, once', async () => 
   const q = (await sales().get('/api/crm/today')).json()
   assert.deepEqual(names(q.missed), ['Пропущенный звонок'])
   assert.deepEqual(names(q.leads), ['Новый', 'Свободный'])
+  assert.equal(q.leads.items[0].takeStageId, st.new)
+  assert.deepEqual([q.canWrite, q.nextTaskRequired], [true, false])
   assert.deepEqual(q.overdue.items.map(t => [t.text, t.lead.contact.name, t.needsNext]), [['Перезвонить', 'Просрочен', false]])
   assert.deepEqual(names(q.idle), ['Без плана', 'Пропущенный звонок'])
   assert.equal(q.team, null) // a manager's queue has no team
 
-  // calling back takes the client off the list
+  // calling back takes the client off the list; so does planning to
   await ctx.phoneCall(made['Пропущенный звонок'].id)
   assert.equal((await sales().get('/api/crm/today')).json().missed.total, 0)
+  const plan = (await sales().post('/api/crm/tasks', { leadId: made['Новый'].id, text: 'Написать вечером', dueAt: inHours(1) })).json()
+  assert.deepEqual(names((await sales().get('/api/crm/today')).json().leads), ['Свободный'])
+  await ctx.pool.query('DELETE FROM crm_tasks WHERE id = $1', [plan.id])
 })
 
 test('the head sees the team; other schools and teachers see nothing', async () => {

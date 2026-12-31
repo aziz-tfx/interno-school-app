@@ -234,8 +234,9 @@ html:not(.dark) :where(.rounded-2xl) { border-radius: 20px; }
 html:not(.dark) :where(.rounded-3xl) { border-radius: 24px; }
 html:not(.dark) .glass-card { border-radius: 20px; }
 
-/* Pill buttons — the monday signature. Element+class beats the utility. */
-html:not(.dark) button:where(.rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl) {
+/* Pill buttons — the monday signature. Element+class beats the utility.
+   A link that looks like a button (tel:, Telegram) takes the class `btn`. */
+html:not(.dark) :is(button, a.btn):where(.rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl) {
   border-radius: 9999px;
 }
 
@@ -426,13 +427,26 @@ html.dark :where(.text-slate-500) { color: #8578a0; }
 html.dark :where(.text-slate-400) { color: #6b5d8a; }
 html.dark :where(.text-white) { color: #f8f6fc; }
 
+/* CRM: coloured text carries meaning there (overdue, today, done), and the
+   600–700 shades are unreadable on near-black. Chips keep their light bg-*-100. */
+html.dark :is(.crm, body:has(.crm) .modal-body) :is(.text-red-600, .text-red-700):not([class*="-100 "]) { color: #f98080; }
+html.dark :is(.crm, body:has(.crm) .modal-body) :is(.text-amber-700, .text-amber-800):not([class*="-100 "]) { color: #fbbf4d; }
+html.dark :is(.crm, body:has(.crm) .modal-body) :is(.text-blue-600, .text-blue-700):not([class*="-100 "]) { color: #93b1ff; }
+html.dark :is(.crm, body:has(.crm) .modal-body) :is(.text-emerald-600, .text-emerald-700):not([class*="-100 "]) { color: #45d6a0; }
+/* …and the light hover surfaces: the :where() remaps below lose to Tailwind */
+html.dark :is(.crm, body:has(.crm) .modal-body) :is(
+  .hover\:bg-white, .hover\:bg-slate-50, .hover\:bg-slate-100, .hover\:bg-red-50, .hover\:bg-blue-100,
+  .hover\:bg-emerald-100, .hover\:bg-amber-100, [class*="hover:bg-white/"]
+):hover { background-color: rgba(139, 92, 246, 0.14); }
+
 /* Borders — purple-tinted */
-html.dark :where(.border-slate-100) { border-color: rgba(139, 92, 246, 0.08); }
+html.dark :where(.border-slate-50, .border-slate-100) { border-color: rgba(139, 92, 246, 0.08); }
 html.dark :where(.border-slate-200) { border-color: rgba(139, 92, 246, 0.12); }
 html.dark :where(.border-slate-300) { border-color: rgba(139, 92, 246, 0.18); }
 html.dark :where(.border-white) { border-color: rgba(139, 92, 246, 0.12); }
-html.dark :where(.divide-slate-100 > * + *) { border-color: rgba(139, 92, 246, 0.08); }
-html.dark :where(.divide-slate-200 > * + *) { border-color: rgba(139, 92, 246, 0.12); }
+/* !important: Tailwind's own divide-* selector is more specific than :where() */
+html.dark :where(.divide-slate-100 > * + *) { border-color: rgba(139, 92, 246, 0.08) !important; }
+html.dark :where(.divide-slate-200 > * + *) { border-color: rgba(139, 92, 246, 0.12) !important; }
 
 /* Soft brand-tinted backgrounds — semi-transparent on dark purple */
 html.dark :where(

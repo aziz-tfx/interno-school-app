@@ -1,50 +1,56 @@
-// One line of a CRM timeline (deal card, contact card): note, call,
-// message, stage move, finished task, sale or system event.
+// One line of a CRM timeline (deal card, contact card): note, call, message,
+// stage move, finished task, sale, payment or system event.
 
 import { useState } from 'react'
 import {
-  PhoneIncoming, PhoneOutgoing, MessageCircle, StickyNote, ArrowRight, CheckSquare, DollarSign, Info, Play, Loader,
+  PhoneIncoming, PhoneOutgoing, PhoneMissed, MessageCircle, StickyNote, ArrowRight, CheckSquare, DollarSign, Info, Play, Loader, CreditCard,
 } from 'lucide-react'
-import { crm, formatDateTime } from '../../backend/crm'
+import { crm, formatDateTime, formatSum, dataName, systemText } from '../../backend/crm'
+import { tr as t } from '../../i18n'
+
+const LOOK = {
+  note: [StickyNote, 'bg-amber-100 text-amber-600'],
+  call: [PhoneOutgoing, 'bg-sky-100 text-sky-600'],
+  message: [MessageCircle, 'bg-violet-100 text-violet-600'],
+  stage_change: [ArrowRight, 'bg-indigo-100 text-indigo-600'],
+  task: [CheckSquare, 'bg-emerald-100 text-emerald-600'],
+  sale: [DollarSign, 'bg-emerald-100 text-emerald-600'],
+  payment: [CreditCard, 'bg-emerald-100 text-emerald-600'],
+}
+
+function describe(a, allStages) {
+  if (a.type === 'call') {
+    if (a.meta?.answered === false) return t(a.direction === 'in' ? 'crm.act.missed' : 'crm.act.not_reached')
+    const min = a.meta?.duration ? ` · ${a.meta.duration < 60 ? t('crm.time.sec', { n: a.meta.duration }) : t('crm.time.min', { n: Math.round(a.meta.duration / 60) })}` : ''
+    return `${t(a.direction === 'in' ? 'crm.act.call_in' : 'crm.act.call_out')}${min}${a.body ? ` — ${a.body}` : ''}`
+  }
+  if (a.type === 'stage_change') {
+    const from = allStages[a.meta?.from]?.name
+    const to = dataName(allStages[a.meta?.to]?.name) || '—'
+    return from ? `${dataName(from)} → ${to}` : t('crm.act.created', { stage: to })
+  }
+  if (a.type === 'task') return `${t('crm.act.task_done', { text: a.body })}${a.meta?.result ? ` — ${a.meta.result}` : ''}`
+  if (a.type === 'payment') return t('crm.act.payment', { sum: formatSum(a.meta.amount) })
+  if (a.type === 'note' || a.type === 'message') return a.body
+  return systemText(a.body)
+}
 
 export default function ActivityItem({ a, allStages, people, showLead = false, onOpenLead }) {
   const author = people[a.authorId]?.name
-  let Icon = Info
-  let color = 'bg-slate-100 text-slate-500'
-  let text = a.body
-  if (a.type === 'note') { Icon = StickyNote; color = 'bg-amber-100 text-amber-600' }
-  else if (a.type === 'call') {
-    Icon = a.direction === 'in' ? PhoneIncoming : PhoneOutgoing
-    color = 'bg-sky-100 text-sky-600'
-    const dur = a.meta?.duration ? ` · ${Math.round(a.meta.duration / 60)} мин` : ''
-    text = `${a.direction === 'in' ? 'Входящий звонок' : 'Исходящий звонок'}${dur}${a.body ? ` — ${a.body}` : ''}`
-  } else if (a.type === 'message') {
-    Icon = MessageCircle
-    color = 'bg-violet-100 text-violet-600'
-  } else if (a.type === 'stage_change') {
-    Icon = ArrowRight
-    color = 'bg-indigo-100 text-indigo-600'
-    const from = allStages[a.meta?.from]?.name
-    const to = allStages[a.meta?.to]?.name || '—'
-    text = from ? `${from} → ${to}` : `Сделка создана · ${to}`
-  } else if (a.type === 'task') {
-    Icon = CheckSquare
-    color = 'bg-emerald-100 text-emerald-600'
-    text = `Задача выполнена: ${a.body}${a.meta?.result ? ` — ${a.meta.result}` : ''}`
-  } else if (a.type === 'sale') {
-    Icon = DollarSign
-    color = 'bg-emerald-100 text-emerald-600'
-  }
+  const missed = a.type === 'call' && a.meta?.answered === false
+  const [Icon, color] = missed ? [PhoneMissed, 'bg-red-100 text-red-600']
+    : a.type === 'call' && a.direction === 'in' ? [PhoneIncoming, LOOK.call[1]]
+      : LOOK[a.type] || [Info, 'bg-slate-100 text-slate-500']
   return (
     <div className="flex gap-3">
       <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${color}`}><Icon size={15} /></div>
       <div className="flex-1 min-w-0">
-        <p className="text-sm text-slate-700 whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>
-        {a.type === 'call' && (a.meta?.link || a.meta?.uuid) && a.meta?.answered !== false && <CallRecord id={a.id} />}
-        <p className="text-[11px] text-slate-400 mt-0.5">
+        <p className="text-sm text-slate-700 whitespace-pre-wrap [overflow-wrap:anywhere]">{describe(a, allStages)}</p>
+        {a.type === 'call' && (a.meta?.link || a.meta?.uuid) && !missed && <CallRecord id={a.id} />}
+        <p className="text-[11px] text-slate-500 mt-0.5">
           {formatDateTime(a.createdAt)}{author ? ` · ${author}` : ''}
           {showLead && a.leadTitle && (
-            <> · <button onClick={() => onOpenLead?.(a.leadId)} className="text-blue-600 hover:underline">{a.leadTitle}</button></>
+            <> · <button type="button" onClick={() => onOpenLead?.(a.leadId)} className="text-blue-600 hover:underline">{a.leadTitle}</button></>
           )}
         </p>
       </div>
@@ -56,15 +62,15 @@ export default function ActivityItem({ a, allStages, people, showLead = false, o
 function CallRecord({ id }) {
   const [state, setState] = useState(null) // null | 'loading' | { url } | { error }
   if (state?.url) return <audio controls autoPlay src={state.url} className="mt-1 h-8 w-full max-w-xs" />
-  if (state?.error) return <p className="text-[11px] text-slate-400 mt-1">{state.error}</p>
+  if (state?.error) return <p className="text-[11px] text-slate-500 mt-1">{state.error}</p>
   return (
-    <button disabled={state === 'loading'}
+    <button type="button" disabled={state === 'loading'}
       onClick={async () => {
         setState('loading')
         try { setState(await crm.callRecord(id)) } catch (err) { setState({ error: err.message }) }
       }}
       className="mt-1 text-xs text-blue-600 hover:text-blue-700 flex items-center gap-1 disabled:opacity-50">
-      {state === 'loading' ? <Loader size={12} className="animate-spin" /> : <Play size={12} />} Запись
+      {state === 'loading' ? <Loader size={12} className="animate-spin" /> : <Play size={12} />} {t('crm.act.record')}
     </button>
   )
 }
