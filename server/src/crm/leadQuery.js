@@ -11,16 +11,17 @@
 //   tasks         none (no open task) | overdue (an open task past due)
 
 import { badRequest } from '../lib/errors.js'
+import { SYSTEM_SCOPE } from './access.js'
 
 export const isUuid = (v) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v))
 export const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
 const list = (v) => String(v || '').split(',').map(s => s.trim()).filter(Boolean)
 
-/** SQL conditions for the filters in `q`; values are appended to `params`. */
-export function leadFilters(q, params) {
+/** SQL conditions for the filters in `q` within what `scope` may see; values are appended to `params`. */
+export function leadFilters(q, params, scope = SYSTEM_SCOPE) {
   const p = (v) => { params.push(v); return `$${params.length}` }
-  const where = []
+  const where = scope.all ? [] : [scope.lead(params)]
   if (q.responsibleId === 'none') where.push('l.responsible_id IS NULL')
   else if (q.responsibleId) where.push(`l.responsible_id = ${p(q.responsibleId)}`)
   if (q.source) where.push(`l.source = ${p(q.source)}`)
@@ -56,7 +57,9 @@ export function leadFilters(q, params) {
   if (q.q) {
     const text = String(q.q).trim()
     const digits = text.replace(/\D/g, '')
-    if (digits.length >= 5) {
+    if (digits.length >= 5 && scope.hidePhones) {
+      where.push('false') // no guessing a number by searching for it
+    } else if (digits.length >= 5) {
       where.push(`EXISTS (SELECT 1 FROM unnest(c.phones) ph WHERE ph LIKE ${p(`%${digits}%`)})`)
     } else {
       const like = p(`%${text}%`)
@@ -72,8 +75,8 @@ const SORTS = {
 }
 
 /** ORDER BY for ?sort=<key>&direction=asc|desc (default: last updated first). */
-export function leadOrder(q) {
-  const col = SORTS[q.sort] || SORTS.updated
+export function leadOrder(q, scope = SYSTEM_SCOPE) {
+  const col = (!(scope.hideMoney && q.sort === 'amount') && SORTS[q.sort]) || SORTS.updated
   const dir = q.direction === 'asc' ? 'ASC' : 'DESC'
   return `${col} ${dir} NULLS LAST, l.id`
 }
@@ -82,9 +85,9 @@ export function leadOrder(q) {
  * WHERE clause for the leads of a school matching the request filters,
  * including the pipeline / stage / contact ids of the list endpoint.
  */
-export function leadWhere(tenantId, q, params) {
+export function leadWhere(tenantId, q, params, scope = SYSTEM_SCOPE) {
   params.push(tenantId)
-  const where = [`l.tenant_id = $${params.length}`, 'l.deleted_at IS NULL', ...leadFilters(q, params)]
+  const where = [`l.tenant_id = $${params.length}`, 'l.deleted_at IS NULL', ...leadFilters(q, params, scope)]
   for (const [key, col] of [['pipelineId', 'pipeline_id'], ['stageId', 'stage_id'], ['contactId', 'contact_id']]) {
     if (!q[key]) continue
     if (!isUuid(q[key])) throw badRequest(`${key}: неверный id`)

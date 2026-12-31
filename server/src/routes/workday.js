@@ -19,7 +19,8 @@
 import { notFound } from '../lib/errors.js'
 import { isAdmin, isStudent } from '../collections.js'
 import { normalizePhone } from '../lib/phone.js'
-import { CRM_ROLES, mapContact, mapLead, mapActivity } from '../crm/service.js'
+import { mapContact, mapLead, mapActivity } from '../crm/service.js'
+import { CRM_LIVE_ROLES, crmContext, redactLead, redactContact, redactActivity } from '../crm/access.js'
 
 // How far back "new" goes. Older things belong to reports, not to a bell.
 const NEW_LEAD_DAYS = 7
@@ -37,7 +38,16 @@ export default async function workdayRoutes(app, { pool }) {
     const items = []
     const tenantId = T(req)
 
-    if (CRM_ROLES.has(req.user.role)) {
+    // 403 here only means "no CRM part in this person's bell"
+    const crm = CRM_LIVE_ROLES.has(req.user.role) ? await crmContext(pool, req.user).catch((err) => {
+      if (err.statusCode === 403) return null
+      throw err
+    }) : null
+    if (crm) {
+      const { scope } = crm
+      const newLead = [tenantId, me(req), NEW_LEAD_DAYS]
+      const late = [tenantId, me(req)]
+      const given = [tenantId, me(req), NEW_TASK_DAYS]
       const [leads, overdue, assigned] = await Promise.all([
         // Came in and nobody has reacted: mine, or not assigned to anyone yet.
         // A deal I created myself is not news to me.
@@ -51,39 +61,42 @@ export default async function workdayRoutes(app, { pool }) {
              AND l.created_at > now() - make_interval(days => $3)
              AND l.created_by IS DISTINCT FROM $2
              AND (l.responsible_id = $2 OR l.responsible_id IS NULL)
-           ORDER BY l.created_at DESC LIMIT ${PER_KIND}`, [tenantId, me(req), NEW_LEAD_DAYS]),
+             AND ${scope.lead(newLead)}
+           ORDER BY l.created_at DESC LIMIT ${PER_KIND}`, newLead),
         pool.query(`
-          SELECT t.id, t.text, t.due_at, t.lead_id, l.title AS lead_title
+          SELECT t.id, t.text, t.due_at, t.lead_id, l.title AS lead_title, ${scope.lead(late)} AS seen
             FROM crm_tasks t LEFT JOIN crm_leads l ON l.id = t.lead_id
            WHERE t.tenant_id = $1 AND t.assignee_id = $2 AND t.done_at IS NULL AND t.due_at < now()
              AND (l.id IS NULL OR l.deleted_at IS NULL)
-           ORDER BY t.due_at DESC LIMIT ${PER_KIND}`, [tenantId, me(req)]),
+           ORDER BY t.due_at DESC LIMIT ${PER_KIND}`, late),
         pool.query(`
-          SELECT t.id, t.text, t.due_at, t.created_at, t.created_by, t.lead_id, l.title AS lead_title
+          SELECT t.id, t.text, t.due_at, t.created_at, t.created_by, t.lead_id, l.title AS lead_title, ${scope.lead(given)} AS seen
             FROM crm_tasks t LEFT JOIN crm_leads l ON l.id = t.lead_id
            WHERE t.tenant_id = $1 AND t.assignee_id = $2 AND t.done_at IS NULL AND t.due_at >= now()
              AND t.created_by IS NOT NULL AND t.created_by <> $2
              AND t.created_at > now() - make_interval(days => $3)
              AND (l.id IS NULL OR l.deleted_at IS NULL)
-           ORDER BY t.created_at DESC LIMIT ${PER_KIND}`, [tenantId, me(req), NEW_TASK_DAYS]),
+           ORDER BY t.created_at DESC LIMIT ${PER_KIND}`, given),
       ])
+      // A task may be mine while its deal is a colleague's
+      const dealOf = (r) => (r.seen ? { leadId: r.lead_id, leadTitle: redactLead(scope, { title: r.lead_title }).title } : { leadId: null, leadTitle: null })
       for (const r of leads.rows) {
         items.push({
           id: `lead_new:${r.id}`, type: 'lead_new', at: r.created_at,
-          leadId: r.id, title: r.contact_name || r.title || '', source: r.source,
+          leadId: r.id, title: redactLead(scope, { title: r.contact_name || r.title || '' }).title, source: r.source,
           unassigned: !r.responsible_id,
         })
       }
       for (const r of overdue.rows) {
         items.push({
           id: `task_overdue:${r.id}`, type: 'task_overdue', at: r.due_at,
-          taskId: r.id, leadId: r.lead_id, title: r.text, leadTitle: r.lead_title,
+          taskId: r.id, ...dealOf(r), title: r.text,
         })
       }
       for (const r of assigned.rows) {
         items.push({
           id: `task_new:${r.id}`, type: 'task_new', at: r.created_at,
-          taskId: r.id, leadId: r.lead_id, title: r.text, leadTitle: r.lead_title,
+          taskId: r.id, ...dealOf(r), title: r.text,
           dueAt: r.due_at, authorId: r.created_by,
         })
       }
@@ -113,7 +126,8 @@ export default async function workdayRoutes(app, { pool }) {
 
   app.get('/api/crm/students/:studentId/history', {
     preHandler: [app.authenticate, async (req) => {
-      if (!CRM_ROLES.has(req.user.role)) throw notFound()
+      // to everyone outside the CRM this page doesn't exist
+      req.crm = await crmContext(pool, req.user).catch((err) => { throw err.statusCode === 403 ? notFound() : err })
     }],
   }, async (req) => {
     const tenantId = T(req)
@@ -125,38 +139,45 @@ export default async function workdayRoutes(app, { pool }) {
 
     // Too short to be a phone number → would match half the contacts
     const phone = student.phone_digits?.length >= 9 ? normalizePhone(student.phone_digits) : ''
+    const { scope } = req.crm
+    const cParams = [tenantId, student.id, phone]
     const { rows: contacts } = await pool.query(`
-      SELECT * FROM crm_contacts
-       WHERE tenant_id = $1 AND deleted_at IS NULL
-         AND (student_id = $2 OR ($3 <> '' AND phones @> ARRAY[$3]::text[]))
-       ORDER BY (student_id = $2) DESC NULLS LAST, created_at
-       LIMIT 5`, [tenantId, student.id, phone])
+      SELECT c.* FROM crm_contacts c
+       WHERE c.tenant_id = $1 AND c.deleted_at IS NULL
+         AND (c.student_id = $2 OR ($3 <> '' AND c.phones @> ARRAY[$3]::text[]))
+         AND ${scope.contact(cParams)}
+       ORDER BY (c.student_id = $2) DESC NULLS LAST, c.created_at
+       LIMIT 5`, cParams)
     const contactIds = contacts.map(c => c.id)
 
     // Deals of those contacts, plus deals linked to the student directly
+    const lParams = [tenantId, student.id, contactIds]
     const { rows: leads } = await pool.query(`
       SELECT l.*, s.name AS stage_name, s.kind AS stage_kind, s.color AS stage_color
         FROM crm_leads l JOIN crm_stages s ON s.id = l.stage_id
        WHERE l.tenant_id = $1 AND l.deleted_at IS NULL
          AND (l.student_id = $2 OR l.contact_id = ANY($3::uuid[]))
-       ORDER BY l.created_at DESC LIMIT 50`, [tenantId, student.id, contactIds])
+         AND ${scope.lead(lParams)}
+       ORDER BY l.created_at DESC LIMIT 50`, lParams)
     const leadIds = leads.map(l => l.id)
 
     const limit = Math.min(Number(req.query.limit) || 200, 500)
+    const aParams = [tenantId, contactIds, leadIds]
+    const seen = scope.all ? '' : `AND (a.lead_id IS NULL OR ${scope.lead(aParams)})`
     const { rows: activities } = (contactIds.length || leadIds.length)
       ? await pool.query(`
           SELECT a.*, l.title AS lead_title
             FROM crm_activities a LEFT JOIN crm_leads l ON l.id = a.lead_id
-           WHERE a.tenant_id = $1 AND (a.contact_id = ANY($2::uuid[]) OR a.lead_id = ANY($3::uuid[]))
-           ORDER BY a.created_at DESC LIMIT ${limit}`, [tenantId, contactIds, leadIds])
+           WHERE a.tenant_id = $1 AND (a.contact_id = ANY($2::uuid[]) OR a.lead_id = ANY($3::uuid[])) ${seen}
+           ORDER BY a.created_at DESC LIMIT ${limit}`, aParams)
       : { rows: [] }
 
     return {
-      contacts: contacts.map(mapContact),
+      contacts: contacts.map(c => redactContact(scope, mapContact(c))),
       leads: leads.map(l => ({
-        ...mapLead(l), stage: { name: l.stage_name, kind: l.stage_kind, color: l.stage_color },
+        ...redactLead(scope, mapLead(l)), stage: { name: l.stage_name, kind: l.stage_kind, color: l.stage_color },
       })),
-      activities: activities.map(a => ({ ...mapActivity(a), leadTitle: a.lead_title })),
+      activities: activities.map(a => redactActivity(scope, { ...mapActivity(a), leadTitle: a.lead_title })),
     }
   })
 }

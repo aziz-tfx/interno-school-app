@@ -5,11 +5,12 @@
 // the transaction.
 
 import { normalizePhone, normalizePhones } from '../lib/phone.js'
-import { notFound, badRequest } from '../lib/errors.js'
-
-// Who works in the CRM at all, and who configures it / sees everything.
-export const CRM_ROLES = new Set(['owner', 'admin', 'branch_director', 'branch_admin', 'rop', 'sales', 'smm'])
-export const CRM_MANAGER_ROLES = new Set(['owner', 'admin', 'branch_director', 'rop'])
+import { notFound, badRequest, forbidden, HttpError } from '../lib/errors.js'
+import { audit } from '../lib/audit.js'
+import { SYSTEM_SCOPE, assertLeadPatch } from './access.js'
+import { loadRules } from './rules.js'
+import { enqueue } from './events.js'
+import { resolveReason } from './lossReasons.js'
 
 export const DEFAULT_STAGES = [
   { name: 'Неразобранное', color: '#94a3b8', kind: 'open', isInbox: true },
@@ -44,7 +45,7 @@ export async function assertRefs(db, tenantId, input) {
 
 export const mapStage = (r) => ({
   id: r.id, pipelineId: r.pipeline_id, name: r.name, color: r.color, sort: r.sort,
-  kind: r.kind, isInbox: r.is_inbox,
+  kind: r.kind, isInbox: r.is_inbox, code: r.code,
 })
 
 export const mapContact = (r) => ({
@@ -57,7 +58,8 @@ export const mapContact = (r) => ({
 export const mapLead = (r) => ({
   id: r.id, title: r.title, contactId: r.contact_id, pipelineId: r.pipeline_id, stageId: r.stage_id,
   responsibleId: r.responsible_id, source: r.source, branchId: r.branch_id, courseId: r.course_id,
-  amount: r.amount, tags: r.tags, custom: r.custom, lossReason: r.loss_reason,
+  amount: r.amount, tags: r.tags, custom: r.custom, lossReason: r.loss_reason, lossReasonId: r.loss_reason_id,
+  parentLeadId: r.parent_lead_id, originSource: r.origin_source, stageBySystem: r.stage_by_system, saleState: r.sale_state,
   studentId: r.student_id, paymentId: r.payment_id,
   stageChangedAt: r.stage_changed_at, closedAt: r.closed_at, firstResponseAt: r.first_response_at,
   lastActivityAt: r.last_activity_at, createdBy: r.created_by, createdAt: r.created_at, updatedAt: r.updated_at,
@@ -86,8 +88,10 @@ export async function listPipelines(db, tenantId) {
     'SELECT * FROM crm_stages WHERE tenant_id = $1 ORDER BY sort, created_at', [tenantId]
   )
   return pipes.map(p => ({
-    id: p.id, name: p.name, sort: p.sort, isDefault: p.is_default,
-    stages: stages.filter(s => s.pipeline_id === p.id).map(mapStage),
+    id: p.id, name: p.name, code: p.code, sort: p.sort, isDefault: p.is_default,
+    stages: stages.filter(s => s.pipeline_id === p.id && !s.merged_into).map(mapStage),
+    // folded into other stages by the mapping: only their names, for the timeline
+    mergedStages: stages.filter(s => s.pipeline_id === p.id && s.merged_into).map(s => ({ id: s.id, name: s.name })),
   }))
 }
 
@@ -129,7 +133,9 @@ async function defaultPipeline(db, tenantId) {
 }
 
 async function getStage(db, tenantId, stageId) {
-  const { rows } = await db.query('SELECT * FROM crm_stages WHERE id = $1 AND tenant_id = $2', [stageId, tenantId])
+  const { rows } = await db.query(
+    `SELECT s.*, p.code AS pipeline_code FROM crm_stages s JOIN crm_pipelines p ON p.id = s.pipeline_id
+      WHERE s.id::text = $1 AND s.tenant_id = $2 AND s.merged_into IS NULL`, [String(stageId), tenantId])
   if (!rows[0]) throw badRequest('Этап не найден')
   return rows[0]
 }
@@ -137,11 +143,14 @@ async function getStage(db, tenantId, stageId) {
 /** First stage new leads land in: the inbox if the pipeline has one. */
 async function entryStage(db, pipelineId) {
   const { rows } = await db.query(
-    `SELECT * FROM crm_stages WHERE pipeline_id = $1 AND kind = 'open' ORDER BY is_inbox DESC, sort LIMIT 1`, [pipelineId]
+    `SELECT * FROM crm_stages WHERE pipeline_id = $1 AND kind = 'open' AND merged_into IS NULL ORDER BY is_inbox DESC, sort LIMIT 1`, [pipelineId]
   )
   if (!rows[0]) throw badRequest('В воронке нет открытых этапов')
   return rows[0]
 }
+
+/** Held until the end of the caller's transaction. */
+const lock = (db, key) => db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [key])
 
 // ─── Contacts ────────────────────────────────────────────────────────────
 
@@ -175,6 +184,10 @@ export async function createContact(db, tenantId, input, authorId = null) {
  */
 export async function findOrCreateContact(db, tenantId, input, authorId = null) {
   const phones = normalizePhones([...(input.phones || []), input.phone])
+  // Two requests at once (a double click on the landing) must meet in one
+  // contact: the second waits until the first has saved it. Sorted, so two
+  // transactions never wait for each other.
+  for (const phone of [...phones].sort()) await lock(db, `crm-phone:${tenantId}:${phone}`)
   let existing = null
   if (phones.length) {
     const { rows } = await db.query(
@@ -234,24 +247,72 @@ export async function addActivity(db, tenantId, { leadId = null, contactId = nul
 
 // ─── Leads ───────────────────────────────────────────────────────────────
 
-export async function getLeadRow(db, tenantId, id, { forUpdate = false } = {}) {
+/** `scope` limits it to the deals this person may see; the rest are "not found". */
+export async function getLeadRow(db, tenantId, id, { forUpdate = false, scope = SYSTEM_SCOPE } = {}) {
+  const params = [id, tenantId]
   const { rows } = await db.query(
-    `SELECT * FROM crm_leads WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL ${forUpdate ? 'FOR UPDATE' : ''}`,
-    [id, tenantId]
-  )
+    `SELECT l.* FROM crm_leads l WHERE l.id = $1 AND l.tenant_id = $2 AND l.deleted_at IS NULL
+        AND ${scope.lead(params)} ${forUpdate ? 'FOR UPDATE' : ''}`, params)
   if (!rows[0]) throw notFound('Сделка не найдена')
   return rows[0]
+}
+
+const SYSTEM_STAGES = { won: 'Успешно реализовано', booking: 'Бронь' }
+
+/** Stages of the sales funnel that follow the payments can't be set by hand. */
+function assertManualStage(rules, stage) {
+  if (rules.auto_stages.enabled && stage.pipeline_code === 'sales' && SYSTEM_STAGES[stage.code]) {
+    throw badRequest(`На этап «${stage.name}» сделку переводит система по оплате и договору`)
+  }
+}
+
+const SOURCE_NAMES = {
+  instagram: 'Instagram', instagram_comment: 'комментарий в Instagram', telegram: 'Telegram', landing: 'лендинг', call: 'звонок', manual: 'вручную',
+}
+
+async function openLead(db, tenantId, contactId, pipelineId, exceptId = null) {
+  const { rows } = await db.query(
+    `SELECT l.* FROM crm_leads l JOIN crm_stages s ON s.id = l.stage_id
+      WHERE l.tenant_id = $1 AND l.contact_id = $2 AND l.pipeline_id = $3 AND l.deleted_at IS NULL AND s.kind = 'open'
+        AND l.id IS DISTINCT FROM $4::uuid
+      ORDER BY l.last_activity_at DESC NULLS LAST, l.created_at DESC LIMIT 1 FOR UPDATE OF l`,
+    [tenantId, contactId, pipelineId, exceptId])
+  return rows[0] || null
+}
+
+/** A repeat request of a client whose deal is open: goes into that deal. */
+async function appendRequest(db, tenantId, lead, input, authorId) {
+  const { rows: [row] } = await db.query(
+    `UPDATE crm_leads SET responsible_id = coalesce(responsible_id, $2), branch_id = coalesce(branch_id, $3), course_id = coalesce(course_id, $4),
+       amount = CASE WHEN amount = 0 THEN $5 ELSE amount END,
+       tags = (SELECT coalesce(array_agg(DISTINCT t), '{}') FROM unnest(tags || $6::text[]) t)
+     WHERE id = $1 RETURNING *`,
+    [lead.id, input.responsibleId || null, input.branchId || null, input.courseId || null, Number(input.amount) || 0, input.tags || []])
+  await addActivity(db, tenantId, {
+    leadId: lead.id, contactId: lead.contact_id, type: 'system', authorId,
+    body: `Повторная заявка (${SOURCE_NAMES[input.source] || input.source || 'источник неизвестен'})${input.note ? `: ${input.note}` : ''}`,
+    meta: { repeat: true, source: input.source || null, courseId: input.courseId || null, branchId: input.branchId || null, ...(input.custom?.utm && { utm: input.custom.utm }) },
+  })
+  return { ...row, existing: true }
 }
 
 /**
  * Create a lead. `contact` ({name, phone, telegramId…}) is matched against
  * existing contacts by phone, so a client writing again from another channel
  * doesn't become a second contact.
+ *
+ * With `dedupe` on, a contact with an open deal in this funnel gets no second
+ * one: the request is added to it and that deal comes back with existing: true.
+ * `scope` — whose request it is: people can't reach a colleague's client this way.
  */
-export async function createLead(db, tenantId, input, authorId = null) {
+export async function createLead(db, tenantId, input, authorId = null, { scope = SYSTEM_SCOPE, rules = null } = {}) {
+  rules ||= await loadRules(db, tenantId)
+  assertLeadPatch(scope, null, { responsibleId: input.responsibleId || undefined })
   await assertRefs(db, tenantId, { contactId: input.contactId, responsibleId: input.responsibleId })
   let contactId = input.contactId || null
+  if (contactId) await assertContactVisible(db, tenantId, contactId, scope)
   if (!contactId && input.contact) {
+    if (!scope.all) await assertNotTaken(db, tenantId, input.contact, scope)
     contactId = (await findOrCreateContact(db, tenantId, { source: input.source, ...input.contact }, authorId)).contact.id
   }
 
@@ -262,6 +323,15 @@ export async function createLead(db, tenantId, input, authorId = null) {
     stage = await entryStage(db, pipelineId)
   }
   if (input.pipelineId && input.pipelineId !== stage.pipeline_id) throw badRequest('Этап из другой воронки')
+  assertManualStage(rules, stage)
+  if (rules.dedupe.enabled && contactId && stage.kind === 'open') {
+    await lock(db, `crm-deal:${contactId}:${stage.pipeline_id}`)
+    const open = await openLead(db, tenantId, contactId, stage.pipeline_id)
+    if (open) {
+      await getLeadRow(db, tenantId, open.id, { scope }).catch(() => { throw takenError() })
+      return appendRequest(db, tenantId, open, input, authorId)
+    }
+  }
 
   const title = input.title || input.contact?.name || 'Новая сделка'
   const custom = { ...(input.custom || {}) }
@@ -289,6 +359,26 @@ export async function createLead(db, tenantId, input, authorId = null) {
     await addActivity(db, tenantId, { leadId: lead.id, contactId, type: 'note', authorId, body: input.note })
   }
   return lead
+}
+
+export const takenError = () => new HttpError(409, 'Клиент уже в работе у другого менеджера')
+
+async function assertContactVisible(db, tenantId, id, scope) {
+  if (scope.all) return
+  const params = [String(id), tenantId]
+  const { rows } = await db.query(`SELECT 1 FROM crm_contacts c WHERE c.id::text = $1 AND c.tenant_id = $2 AND ${scope.contact(params)}`, params)
+  if (!rows[0]) throw badRequest('contactId: запись не найдена')
+}
+
+/** The phone belongs to a client this person doesn't see → taken. */
+async function assertNotTaken(db, tenantId, contact, scope) {
+  const phones = normalizePhones([...(contact.phones || []), contact.phone])
+  if (!phones.length) return
+  const params = [tenantId, phones]
+  const { rows } = await db.query(
+    `SELECT ${scope.contact(params)} AS visible FROM crm_contacts c
+      WHERE c.tenant_id = $1 AND c.deleted_at IS NULL AND c.phones && $2::text[] ORDER BY c.created_at LIMIT 1`, params)
+  if (rows[0] && !rows[0].visible) throw takenError()
 }
 
 // ─── Custom fields ───────────────────────────────────────────────────────
@@ -346,9 +436,20 @@ const LEAD_FIELDS = {
   contactId: 'contact_id', studentId: 'student_id', paymentId: 'payment_id',
 }
 
-/** Update a lead; a stageId change is logged and maintains closed_at. */
-export async function updateLead(db, tenantId, id, patch, authorId = null) {
-  const lead = await getLeadRow(db, tenantId, id, { forUpdate: true })
+/**
+ * Update a lead; a stageId change is logged and maintains closed_at.
+ * `user` (req.user) signs the action log; without it nothing is logged there
+ * (bulk actions write one entry for all deals).
+ */
+export async function updateLead(db, tenantId, id, patch, authorId = null, { scope = SYSTEM_SCOPE, rules = null, user = null } = {}) {
+  const lead = await getLeadRow(db, tenantId, id, { forUpdate: true, scope })
+  assertLeadPatch(scope, lead, patch)
+  rules ||= await loadRules(db, tenantId)
+  if (patch.contactId) await assertContactVisible(db, tenantId, patch.contactId, scope)
+  const auto = rules.auto_stages.enabled
+  if (auto && lead.stage_by_system && patch.studentId !== undefined && (patch.studentId || null) !== lead.student_id) {
+    throw badRequest('Этап этой сделки определяют оплаты ученика — сменить ученика нельзя')
+  }
   await assertRefs(db, tenantId, {
     contactId: patch.contactId, responsibleId: patch.responsibleId,
     studentId: patch.studentId, paymentId: patch.paymentId,
@@ -357,8 +458,15 @@ export async function updateLead(db, tenantId, id, patch, authorId = null) {
   const params = [id]
   for (const [key, col] of Object.entries(LEAD_FIELDS)) {
     if (patch[key] === undefined || (key === 'custom' && patch.fields !== undefined)) continue
+    if (key === 'lossReason' && patch.lossReasonId) continue // set below, together with its id
     params.push(key === 'amount' ? Number(patch[key]) || 0 : patch[key])
     sets.push(`${col} = $${params.length}`)
+  }
+  if (patch.lossReasonId) {
+    const reason = await resolveReason(db, tenantId, patch.lossReasonId, patch.lossComment)
+    patch = { ...patch, lossReason: reason.comment ? `${reason.name}: ${reason.comment}` : reason.name }
+    params.push(reason.id, patch.lossReason)
+    sets.push(`loss_reason_id = $${params.length - 1}`, `loss_reason = $${params.length}`)
   }
   // Custom field values merge into custom.fields; null removes a value.
   if (patch.fields !== undefined) {
@@ -370,6 +478,28 @@ export async function updateLead(db, tenantId, id, patch, authorId = null) {
 
   if (patch.stageId && patch.stageId !== lead.stage_id) {
     const stage = await getStage(db, tenantId, patch.stageId)
+    assertManualStage(rules, stage)
+    if (auto && lead.stage_by_system) {
+      const { rows: [from] } = await db.query('SELECT kind FROM crm_stages WHERE id = $1', [lead.stage_id])
+      if (from.kind === 'won') throw badRequest('Сделка закрыта оплатой. Чтобы вернуть её, отмените платёж в «Финансах»')
+      if (stage.kind !== 'lost') throw badRequest('По сделке есть оплата — дальше её двигает система. Закрыть в отказ можно')
+    }
+    if (stage.pipeline_id !== lead.pipeline_id && stage.pipeline_code) {
+      const { rows: [from] } = await db.query('SELECT code FROM crm_pipelines WHERE id = $1', [lead.pipeline_id])
+      if (from.code) throw badRequest('Сделка не переезжает между воронками')
+    }
+    if (stage.kind === 'lost' && stage.pipeline_code === 'sales' && !patch.lossReasonId && !String(patch.lossReason || '').trim()) {
+      throw badRequest('Укажите причину отказа')
+    }
+    if (rules.dedupe.enabled && stage.kind === 'open' && lead.contact_id) {
+      const { rows: [from] } = await db.query('SELECT kind FROM crm_stages WHERE id = $1', [lead.stage_id])
+      if (from.kind !== 'open') {
+        await lock(db, `crm-deal:${lead.contact_id}:${stage.pipeline_id}`)
+        if (await openLead(db, tenantId, lead.contact_id, stage.pipeline_id, id)) throw badRequest('У клиента уже есть открытая сделка в этой воронке')
+      }
+    }
+    sets.push('stage_by_system = false', 'sale_state = NULL')
+    if (stage.kind !== 'lost' && lead.loss_reason_id && !patch.lossReasonId) sets.push('loss_reason_id = NULL')
     params.push(stage.id, stage.pipeline_id)
     sets.push(`stage_id = $${params.length - 1}`, `pipeline_id = $${params.length}`, 'stage_changed_at = now()',
       stage.kind === 'open' ? 'closed_at = NULL' : 'closed_at = coalesce(closed_at, now())')
@@ -380,25 +510,39 @@ export async function updateLead(db, tenantId, id, patch, authorId = null) {
   }
   if (!sets.length) return getLeadRow(db, tenantId, id)
   const { rows: [row] } = await db.query(`UPDATE crm_leads SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, params)
+  if (user && patch.responsibleId !== undefined && row.responsible_id !== lead.responsible_id) {
+    await audit(db, tenantId, user, {
+      action: 'update', collection: 'crm_leads', documentId: id, description: `Сделка «${row.title}»: сменён ответственный`,
+      before: { responsibleId: lead.responsible_id }, after: { responsibleId: row.responsible_id },
+    })
+  }
+  // Linked to a student, or paid from the deal: let the payments place it
+  if (auto && row.student_id && (patch.studentId !== undefined || patch.paymentId !== undefined)) {
+    await enqueue(db, tenantId, 'student.money', row.student_id)
+  }
   return row
 }
 
-export async function softDeleteLead(db, tenantId, id) {
-  const { rowCount } = await db.query(
-    'UPDATE crm_leads SET deleted_at = now() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL', [id, tenantId]
-  )
-  if (!rowCount) throw notFound('Сделка не найдена')
+export async function softDeleteLead(db, tenantId, id, { scope = SYSTEM_SCOPE, user = null } = {}) {
+  const lead = await getLeadRow(db, tenantId, id, { forUpdate: true, scope })
+  await db.query('UPDATE crm_leads SET deleted_at = now() WHERE id = $1', [id])
+  if (user) await audit(db, tenantId, user, {
+    action: 'delete', collection: 'crm_leads', documentId: id, description: `Удалена сделка «${lead.title}»`,
+    before: { title: lead.title, stageId: lead.stage_id, responsibleId: lead.responsible_id, amount: lead.amount },
+  })
 }
 
 // ─── Tasks ───────────────────────────────────────────────────────────────
 
-export async function createTask(db, tenantId, input, authorId = null) {
+export async function createTask(db, tenantId, input, authorId = null, { scope = SYSTEM_SCOPE } = {}) {
   if (!input.text) throw badRequest('Укажите текст задачи')
   const due = new Date(input.dueAt)
   if (Number.isNaN(due.getTime())) throw badRequest('Укажите срок задачи')
   await assertRefs(db, tenantId, { leadId: input.leadId, contactId: input.contactId, assigneeId: input.assigneeId })
+  if (scope.readOnly && (input.leadId || input.contactId)) throw forbidden('Сделки доступны только для просмотра')
   let contactId = input.contactId || null
-  if (input.leadId) contactId = contactId || (await getLeadRow(db, tenantId, input.leadId)).contact_id
+  if (contactId) await assertContactVisible(db, tenantId, contactId, scope)
+  if (input.leadId) contactId = (await getLeadRow(db, tenantId, input.leadId, { scope })).contact_id || contactId
   const { rows: [t] } = await db.query(
     `INSERT INTO crm_tasks (tenant_id, lead_id, contact_id, assignee_id, text, due_at, done_at, result, amo_id, created_by, created_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, coalesce($11, now()))
@@ -411,8 +555,10 @@ export async function createTask(db, tenantId, input, authorId = null) {
   return t
 }
 
-export async function updateTask(db, tenantId, id, patch, authorId = null) {
-  const { rows: [task] } = await db.query('SELECT * FROM crm_tasks WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [id, tenantId])
+export async function updateTask(db, tenantId, id, patch, authorId = null, { scope = SYSTEM_SCOPE } = {}) {
+  const visible = [id, tenantId]
+  const { rows: [task] } = await db.query(
+    `SELECT t.* FROM crm_tasks t WHERE t.id = $1 AND t.tenant_id = $2 AND ${scope.task(visible)} FOR UPDATE`, visible)
   if (!task) throw notFound('Задача не найдена')
   await assertRefs(db, tenantId, { assigneeId: patch.assigneeId })
   const sets = []
@@ -440,4 +586,35 @@ export async function updateTask(db, tenantId, id, patch, authorId = null) {
   if (!sets.length) return task
   const { rows: [row] } = await db.query(`UPDATE crm_tasks SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, params)
   return row
+}
+
+/**
+ * Ask for a client who is in work with someone else: a task for that manager,
+ * or for the head of sales when the deal has none.
+ */
+export async function requestTransfer(db, tenantId, user, { phone, comment }, scope = SYSTEM_SCOPE) {
+  const p = normalizePhone(phone)
+  const { rows: [lead] } = p ? await db.query(
+    `SELECT l.id, l.contact_id, l.responsible_id FROM crm_leads l
+       JOIN crm_contacts c ON c.id = l.contact_id JOIN crm_stages s ON s.id = l.stage_id
+      WHERE l.tenant_id = $1 AND l.deleted_at IS NULL AND c.deleted_at IS NULL AND c.phones @> ARRAY[$2]::text[]
+      ORDER BY (s.kind = 'open') DESC, l.created_at DESC LIMIT 1`, [tenantId, p]) : { rows: [] }
+  if (!lead) throw notFound('Клиент с таким телефоном не найден')
+  const seen = await getLeadRow(db, tenantId, lead.id, { scope }).then(() => true, () => false)
+  if (seen) throw badRequest('Эта сделка вам уже доступна')
+
+  const { rows: [again] } = await db.query(
+    'SELECT 1 FROM crm_tasks WHERE lead_id = $1 AND created_by = $2 AND done_at IS NULL LIMIT 1', [lead.id, user.employeeId])
+  if (again) return
+  const { rows: [to] } = await db.query(
+    `SELECT id FROM employees WHERE tenant_id = $1 AND coalesce(status, 'active') = 'active' AND id <> $3
+        AND coalesce(data->>'deleted', 'false') <> 'true' AND (id = $2 OR role IN ('rop', 'owner', 'admin'))
+      ORDER BY (id = $2) DESC NULLS LAST, (role = 'rop' AND data->>'branch' = $4) DESC NULLS LAST, (role = 'rop') DESC, (role = 'owner') DESC LIMIT 1`,
+    [tenantId, lead.responsible_id, user.employeeId, user.branch || null])
+  if (!to) throw badRequest('Некому передать запрос: обратитесь к руководителю')
+  await db.query(
+    `INSERT INTO crm_tasks (tenant_id, lead_id, contact_id, assignee_id, text, due_at, created_by)
+     VALUES ($1, $2, $3, $4, $5, now() + interval '4 hours', $6)`,
+    [tenantId, lead.id, lead.contact_id, to.id,
+     `${user.name || 'Сотрудник'} просит передать клиента${comment?.trim() ? `: ${comment.trim()}` : ''}`, user.employeeId])
 }

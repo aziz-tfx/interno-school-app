@@ -100,7 +100,7 @@ test('student history: deals and timeline by the sale link and by phone', async 
   await sales().patch(`/api/crm/leads/${linked.id}`, { studentId: 'st-linked' })
   // A deal that was never linked, same phone as the student (typed differently)
   const byPhone = (await sales().post('/api/crm/leads', { contact: { name: 'Кто-то', phone: '+998 (90) 800-00-02' } })).json()
-  await sales().post(`/api/crm/leads/${byPhone.id}/activities`, { type: 'call', direction: 'out', body: 'Не взял' })
+  await ctx.phoneCall(byPhone.id, { body: 'Не взял' })
 
   let h = (await sales().get('/api/crm/students/st-linked/history')).json()
   assert.deepEqual(h.leads.map(l => l.id), [linked.id])

@@ -9,6 +9,7 @@ import { createPool } from '../src/db.js'
 import { migrate } from '../src/migrate.js'
 import { buildApp } from '../src/app.js'
 import { hashPassword } from '../src/auth.js'
+import { addActivity } from '../src/crm/service.js'
 
 process.env.NODE_ENV = 'test'
 const DATABASE_URL = process.env.TEST_DATABASE_URL || 'postgres://postgres@localhost:5432/interno_test'
@@ -71,6 +72,11 @@ export function setup(opts = {}) {
     const headers = who ? { authorization: `Bearer ${ctx.tokens[who]}` } : {}
     const call = (method) => (url, payload) => ctx.app.inject({ method, url, payload, headers })
     return { get: call('GET'), post: call('POST'), put: call('PUT'), patch: call('PATCH'), delete: call('DELETE') }
+  }
+  /** A call as telephony records it (people can't type calls in). */
+  ctx.phoneCall = async (leadId, { authorId = 'e-sales', direction = 'out', body = null, meta = {} } = {}) => {
+    const { rows: [l] } = await ctx.pool.query('SELECT tenant_id, contact_id FROM crm_leads WHERE id = $1', [leadId])
+    return addActivity(ctx.pool, l.tenant_id, { leadId, contactId: l.contact_id, type: 'call', direction, channel: 'onlinepbx', authorId, body, meta })
   }
   return ctx
 }

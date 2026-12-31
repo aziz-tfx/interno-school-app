@@ -8,6 +8,7 @@ import { runFollowUps, runAgentHealthChecks } from './vercel/_lib/aiAgent.js'
 import { startAmoMirror } from './vercel/_lib/amoMirror.js'
 import { resolvePayme } from './vercel/_lib/tenantConfig.js'
 import { syncAllCalls } from './routes/crm/telephony.js'
+import { startOutboxWorker } from './crm/outbox.js'
 import { pullAllDevices } from './routes/timeclock.js'
 
 // A background job (amoCRM mirror, AI agent sweep, calls sync…) whose promise
@@ -71,6 +72,9 @@ setInterval(async () => {
   syncingCalls = true
   try { await syncAllCalls(pool, app.log) } finally { syncingCalls = false }
 }, 5 * 60_000).unref()
+
+// Payments move CRM deals: «Бронь», «Успешно» and back (crm/outbox.js)
+startOutboxWorker(pool, app.log)
 
 // Face terminals the server can reach: fetch recognitions the push missed
 // (office internet down, server restarting). Terminals without an address

@@ -1,16 +1,11 @@
 import { sameBranch, branchKey } from './branchMatch'
+import { EXTRA_BRANCH_ACCESS, EXTRA_BRANCH_ROLES } from '../../server/shared/branchAccess.js'
 
-// Extra branches whose students a branch's sales staff may also work with.
-// Keys and values are canonical branch slugs (see utils/branchSlug).
-// Tashkent managers sell to and take доплаты from Samarkand clients.
-export const EXTRA_BRANCH_ACCESS = {
-  tashkent: ['samarkand'],
-}
-const SALES_ROLES = ['sales', 'rop', 'branch_director']
+export { EXTRA_BRANCH_ACCESS }
 
 /** True when the user's role+branch grants access to the student's branch. */
 function hasExtraBranchAccess(student, user, branches) {
-  if (!SALES_ROLES.includes(user.role)) return false
+  if (!EXTRA_BRANCH_ROLES.includes(user.role)) return false
   const extra = EXTRA_BRANCH_ACCESS[branchKey(user.branch, branches)]
   if (!extra?.length) return false
   return extra.includes(branchKey(student.branch, branches))

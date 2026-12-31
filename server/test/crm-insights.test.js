@@ -21,7 +21,7 @@ test('insights: now, daily, sources, loss reasons, manager activity', async () =
   await sales().patch(`/api/crm/leads/${a.id}`, { stageId: stage('won').id })
   await sales().patch(`/api/crm/leads/${b.id}`, { stageId: stage('lost').id, lossReason: 'Дорого' })
   await sales().post(`/api/crm/leads/${a.id}/notes`, { body: 'Оплатит наличными' })
-  await sales().post(`/api/crm/leads/${a.id}/activities`, { type: 'call', direction: 'out', meta: { duration: 120 } })
+  await ctx.phoneCall(a.id, { meta: { duration: 120 } })
   await sales().post('/api/crm/tasks', { leadId: a.id, text: 'Старая', dueAt: new Date(Date.now() - 3600_000).toISOString() })
 
   const res = await sales().get(`/api/crm/analytics/insights?pipelineId=${pipeline.id}&from=${today}&to=${today}`)

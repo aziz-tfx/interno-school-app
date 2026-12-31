@@ -81,29 +81,37 @@ export async function importFromAmo({ pool, tenantId, amo, eventsSince, since, l
   // ─── Pipelines & stages ───────────────────────────────────────────────
   const stageMap = new Map() // `${pipelineAmoId}:${statusId}` → { id, kind }
   const pipeMap = new Map()  // pipeline amo id → pipeline uuid
+  const { rows: [mapped] } = await pool.query('SELECT 1 FROM crm_pipelines WHERE tenant_id = $1 AND code IS NOT NULL LIMIT 1', [tenantId])
   const data = await amo.get('/api/v4/leads/pipelines')
   for (const p of data?._embedded?.pipelines || []) {
     const { rows: [pipe] } = await pool.query(
       `INSERT INTO crm_pipelines (tenant_id, name, sort, is_default, amo_id) VALUES ($1, $2, $3, false, $4)
-       ON CONFLICT (tenant_id, amo_id) DO UPDATE SET name = EXCLUDED.name, sort = EXCLUDED.sort
-       RETURNING id`, [tenantId, p.name, p.sort || 0, p.id]
+       ON CONFLICT (tenant_id, amo_id) DO UPDATE SET
+         -- funnels already mapped to ours (code) are the school's now
+         name = CASE WHEN crm_pipelines.code IS NULL THEN EXCLUDED.name ELSE crm_pipelines.name END,
+         sort = CASE WHEN crm_pipelines.code IS NULL THEN EXCLUDED.sort ELSE crm_pipelines.sort END
+       RETURNING id, code`, [tenantId, p.name, p.sort || 0, p.id]
     )
     pipeMap.set(p.id, pipe.id)
     stats.pipelines++
-    if (p.is_main) {
+    if (p.is_main && !mapped) {
       // two statements: a single UPDATE could hit the one-default unique index mid-way
       await pool.query('UPDATE crm_pipelines SET is_default = false WHERE tenant_id = $1 AND id <> $2', [tenantId, pipe.id])
       await pool.query('UPDATE crm_pipelines SET is_default = true WHERE id = $1', [pipe.id])
     }
     for (const s of p._embedded?.statuses || []) {
       const kind = s.id === WON ? 'won' : s.id === LOST ? 'lost' : 'open'
-      const isInbox = kind === 'open' && (s.type === 1 || /неразобран/i.test(s.name || ''))
+      // in a mapped funnel only our own «Неразобранное» receives new requests
+      const isInbox = !pipe.code && kind === 'open' && (s.type === 1 || /неразобран/i.test(s.name || ''))
       const { rows: [st] } = await pool.query(
         `INSERT INTO crm_stages (tenant_id, pipeline_id, name, color, sort, kind, is_inbox, amo_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         ON CONFLICT (pipeline_id, amo_id) DO UPDATE SET name = EXCLUDED.name, color = EXCLUDED.color,
-           sort = EXCLUDED.sort, kind = EXCLUDED.kind, is_inbox = EXCLUDED.is_inbox
-         RETURNING id, kind`, [tenantId, pipe.id, s.name, s.color || null, s.sort || 0, kind, isInbox, s.id]
+         ON CONFLICT (pipeline_id, amo_id) DO UPDATE SET
+           name = CASE WHEN $9 THEN crm_stages.name ELSE EXCLUDED.name END, color = CASE WHEN $9 THEN crm_stages.color ELSE EXCLUDED.color END,
+           sort = CASE WHEN $9 THEN crm_stages.sort ELSE EXCLUDED.sort END, kind = CASE WHEN $9 THEN crm_stages.kind ELSE EXCLUDED.kind END,
+           is_inbox = CASE WHEN $9 THEN crm_stages.is_inbox ELSE EXCLUDED.is_inbox END
+         -- a stage folded into another by the mapping brings its deals there
+         RETURNING coalesce(merged_into, id) AS id, kind`, [tenantId, pipe.id, s.name, s.color || null, s.sort || 0, kind, isInbox, s.id, !!pipe.code]
       )
       stageMap.set(`${p.id}:${s.id}`, st)
       stats.stages++
@@ -172,9 +180,13 @@ export async function importFromAmo({ pool, tenantId, amo, eventsSince, since, l
                                 amount, tags, custom, loss_reason, created_at, stage_changed_at, closed_at, amo_id)
          VALUES ($1, $2, $3, $4, $5, $6, 'amo', $7, $8, $9, $10, $11, $12, $13, $14)
          ON CONFLICT (tenant_id, amo_id) DO UPDATE SET title = EXCLUDED.title, contact_id = EXCLUDED.contact_id,
-           pipeline_id = EXCLUDED.pipeline_id, stage_id = EXCLUDED.stage_id, responsible_id = EXCLUDED.responsible_id,
+           -- a deal placed by its payments (crm/sales.js) stays where they put it
+           pipeline_id = CASE WHEN crm_leads.stage_by_system THEN crm_leads.pipeline_id ELSE EXCLUDED.pipeline_id END,
+           stage_id = CASE WHEN crm_leads.stage_by_system THEN crm_leads.stage_id ELSE EXCLUDED.stage_id END,
+           responsible_id = EXCLUDED.responsible_id,
            amount = EXCLUDED.amount, tags = EXCLUDED.tags, custom = crm_leads.custom || EXCLUDED.custom,
-           loss_reason = EXCLUDED.loss_reason, stage_changed_at = EXCLUDED.stage_changed_at, closed_at = EXCLUDED.closed_at
+           loss_reason = EXCLUDED.loss_reason, stage_changed_at = CASE WHEN crm_leads.stage_by_system THEN crm_leads.stage_changed_at ELSE EXCLUDED.stage_changed_at END,
+           closed_at = CASE WHEN crm_leads.stage_by_system THEN crm_leads.closed_at ELSE EXCLUDED.closed_at END
          RETURNING id`,
         [tenantId, l.name || '', main ? contactMap.get(main.id) || null : null, pipeMap.get(l.pipeline_id), stage.id,
          responsible, Number(l.price) || 0, tags, custom, lossReason, created, toDate(l.updated_at) || created,

@@ -18,6 +18,7 @@ import collectionRoutes from './routes/collections.js'
 import crmRoutes from './routes/crm/index.js'
 import crmExtraRoutes from './routes/crm/extra.js'
 import crmContactRoutes from './routes/crm/contacts.js'
+import crmSettingsRoutes from './routes/crm/settings.js'
 import crmTelephonyRoutes from './routes/crm/telephony.js'
 import publicRoutes from './routes/public.js'
 import telegramRoutes from './routes/telegram.js'
@@ -51,6 +52,7 @@ export async function buildApp({ config, pool, telegram = { send: sendTelegram, 
   await app.register(rateLimit, { global: true, max: 3000, timeWindow: '1 minute' })
   await app.register(jwt, { secret: config.jwtSecret })
   app.decorate('authenticate', authenticate(pool))
+  app.decorateRequest('crm', null) // { rules, scope } — routes/crm/guard.js
 
   // 4xx: the message is meant for the user. 5xx: log it, show nothing internal.
   app.setErrorHandler((err, req, reply) => {
@@ -97,6 +99,7 @@ export async function buildApp({ config, pool, telegram = { send: sendTelegram, 
   await app.register(crmRoutes, deps)
   await app.register(crmExtraRoutes, deps)
   await app.register(crmContactRoutes, deps)
+  await app.register(crmSettingsRoutes, deps)
   await app.register(crmTelephonyRoutes, deps)
   await app.register(publicRoutes, deps)
   await app.register(telegramRoutes, deps)

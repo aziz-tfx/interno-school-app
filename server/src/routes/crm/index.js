@@ -3,21 +3,24 @@
 //   Pipelines   GET/POST /api/crm/pipelines, PATCH /api/crm/pipelines/:id,
 //               POST /api/crm/pipelines/:id/stages, PATCH/DELETE /api/crm/stages/:id
 //   Board       GET /api/crm/board?pipelineId=&responsibleId=&q=&perStage=
-//   Leads       GET/POST /api/crm/leads, GET/PATCH/DELETE /api/crm/leads/:id
+//   Leads       GET/POST /api/crm/leads, GET/PATCH/DELETE /api/crm/leads/:id,
+//               POST /api/crm/leads/request-transfer
 //   Timeline    GET /api/crm/leads/:id/activities, POST /api/crm/leads/:id/notes,
-//               POST /api/crm/leads/:id/activities (calls / messages)
-//   Contacts    see contacts.js
+//               POST /api/crm/leads/:id/activities (messages)
+//   Contacts    see contacts.js; switches, stage mapping, loss reasons: settings.js
 //   Tasks       GET/POST /api/crm/tasks, PATCH /api/crm/tasks/:id
 //   Reports     GET /api/crm/analytics/funnel|insights?pipelineId=&from=&to=
 //   Public      POST /api/public/leads?tenantId=   (landing form, no login)
 
 import { tx } from '../../db.js'
-import { forbidden, notFound, badRequest } from '../../lib/errors.js'
+import { notFound, badRequest } from '../../lib/errors.js'
 import {
-  CRM_ROLES, CRM_MANAGER_ROLES, listPipelines, createPipeline, addStage, mapStage,
+  listPipelines, createPipeline, addStage, mapStage,
   mapLead, mapContact, mapActivity, mapTask, getLeadRow, createLead, updateLead, softDeleteLead,
-  addActivity, createTask, updateTask,
+  addActivity, createTask, updateTask, requestTransfer,
 } from '../../crm/service.js'
+import { redactLead, redactActivity } from '../../crm/access.js'
+import { crmGuards } from './guard.js'
 import { funnelReport, insightsReport } from '../../crm/analytics.js'
 import { isUuid, DATE_RE, leadFilters, leadWhere, leadOrder } from '../../crm/leadQuery.js'
 
@@ -34,6 +37,7 @@ const LEAD_PROPS = {
   custom: { type: 'object' },
   fields: { type: 'object' },
   lossReason: { type: ['string', 'null'], maxLength: 500 },
+  lossReasonId: id, lossComment: { type: ['string', 'null'], maxLength: 500 },
   note: { type: ['string', 'null'], maxLength: 5000 },
 }
 const leadSchema = (required = []) => ({
@@ -67,18 +71,7 @@ const taskSchema = (required = []) => ({
   },
 })
 export default async function crmRoutes(app, { pool }) {
-  // Everyone in a sales-side role works in the CRM; teachers, accountants
-  // and students don't see it.
-  const crm = {
-    preHandler: [app.authenticate, async (req) => {
-      if (!CRM_ROLES.has(req.user.role)) throw forbidden('Нет доступа к CRM')
-    }],
-  }
-  const manager = {
-    preHandler: [app.authenticate, async (req) => {
-      if (!CRM_MANAGER_ROLES.has(req.user.role)) throw forbidden('Настраивать CRM может руководитель')
-    }],
-  }
+  const { crm, write, configure, remover } = crmGuards(app, pool)
   const T = (req) => req.user.tenantId
   const me = (req) => req.user.employeeId
   const uuidParam = (req) => {
@@ -90,23 +83,26 @@ export default async function crmRoutes(app, { pool }) {
 
   app.get('/api/crm/pipelines', crm, async (req) => {
     const pipes = await listPipelines(pool, T(req))
+    // Finance staff only work with «Контроль постоплат»
+    if (req.crm.scope.kind === 'postpay') return pipes.filter(p => p.code === 'postpay')
     if (pipes.length) return pipes
     // First visit of a new school: create the standard funnel.
     await tx(pool, c => createPipeline(c, T(req), { name: 'Продажи' }))
     return listPipelines(pool, T(req))
   })
 
-  app.post('/api/crm/pipelines', manager, async (req, reply) => {
+  app.post('/api/crm/pipelines', configure, async (req, reply) => {
     const p = await tx(pool, c => createPipeline(c, T(req), req.body || {}))
     return reply.code(201).send((await listPipelines(pool, T(req))).find(x => x.id === p.id))
   })
 
-  app.patch('/api/crm/pipelines/:id', manager, async (req) => {
+  app.patch('/api/crm/pipelines/:id', configure, async (req) => {
     const id = uuidParam(req)
     const { name, sort, isDefault, archived } = req.body || {}
     await tx(pool, async (c) => {
-      const { rows } = await c.query('SELECT 1 FROM crm_pipelines WHERE id = $1 AND tenant_id = $2', [id, T(req)])
+      const { rows } = await c.query('SELECT code FROM crm_pipelines WHERE id = $1 AND tenant_id = $2', [id, T(req)])
       if (!rows[0]) throw notFound('Воронка не найдена')
+      if (archived && rows[0].code) throw badRequest('Основную воронку убрать нельзя')
       if (isDefault) await c.query('UPDATE crm_pipelines SET is_default = false WHERE tenant_id = $1', [T(req)])
       await c.query(
         `UPDATE crm_pipelines SET name = coalesce($2, name), sort = coalesce($3, sort),
@@ -117,14 +113,22 @@ export default async function crmRoutes(app, { pool }) {
     return (await listPipelines(pool, T(req))).find(x => x.id === id) || { id, archived: true }
   })
 
-  app.post('/api/crm/pipelines/:id/stages', manager, async (req, reply) => {
+  app.post('/api/crm/pipelines/:id/stages', configure, async (req, reply) => {
     const stage = await addStage(pool, T(req), uuidParam(req), req.body || {})
     return reply.code(201).send(stage)
   })
 
-  app.patch('/api/crm/stages/:id', manager, async (req) => {
+  // The CRM's own logic relies on stages with a code: they may be renamed,
+  // moved and recoloured, not deleted or turned into another kind.
+  async function assertPlainStage(id, tenantId, nextKind = null) {
+    const { rows: [s] } = await pool.query('SELECT code, kind FROM crm_stages WHERE id = $1 AND tenant_id = $2', [id, tenantId])
+    if (s?.code && s.kind !== nextKind) throw badRequest('Это обязательный этап: его можно переименовать, но не удалить и не сделать другим')
+  }
+
+  app.patch('/api/crm/stages/:id', configure, async (req) => {
     const { name, color, sort, kind, isInbox } = req.body || {}
     if (kind && !['open', 'won', 'lost'].includes(kind)) throw badRequest('kind: open | won | lost')
+    if (kind) await assertPlainStage(uuidParam(req), T(req), kind)
     const { rows: [s] } = await pool.query(
       `UPDATE crm_stages SET name = coalesce($3, name), color = coalesce($4, color), sort = coalesce($5, sort),
          kind = coalesce($6, kind), is_inbox = coalesce($7, is_inbox)
@@ -135,8 +139,9 @@ export default async function crmRoutes(app, { pool }) {
     return mapStage(s)
   })
 
-  app.delete('/api/crm/stages/:id', manager, async (req, reply) => {
+  app.delete('/api/crm/stages/:id', configure, async (req, reply) => {
     const id = uuidParam(req)
+    await assertPlainStage(id, T(req))
     const { rows: [{ n }] } = await pool.query(
       'SELECT count(*)::int AS n FROM crm_leads WHERE stage_id = $1 AND tenant_id = $2', [id, T(req)]
     )
@@ -152,7 +157,8 @@ export default async function crmRoutes(app, { pool }) {
     if (!isUuid(pipelineId)) throw badRequest('Укажите pipelineId')
     const perStage = Math.min(Number(req.query.perStage) || 50, 200)
     const params = [T(req), pipelineId]
-    const filters = leadFilters(req.query, params)
+    const { scope } = req.crm
+    const filters = leadFilters(req.query, params, scope)
     const extra = filters.length ? `AND ${filters.join(' AND ')}` : ''
     const { rows } = await pool.query(`
       SELECT s.*, agg.count, agg.amount, coalesce(top.leads, '[]') AS leads
@@ -170,11 +176,12 @@ export default async function crmRoutes(app, { pool }) {
              ORDER BY l.updated_at DESC LIMIT ${perStage}
           ) x
         ) top ON true
-       WHERE s.tenant_id = $1 AND s.pipeline_id = $2
+       WHERE s.tenant_id = $1 AND s.pipeline_id = $2 AND s.merged_into IS NULL
        ORDER BY s.sort`, params)
     return {
       pipelineId,
-      stages: rows.map(r => ({ ...mapStage(r), count: r.count, amount: r.amount, leads: r.leads.map(mapLead) })),
+      stages: rows.map(r => ({ ...mapStage(r), count: r.count, amount: scope.hideMoney ? null : r.amount,
+        leads: r.leads.map(l => redactLead(scope, mapLead(l))) })),
     }
   })
 
@@ -182,7 +189,7 @@ export default async function crmRoutes(app, { pool }) {
 
   app.get('/api/crm/leads', crm, async (req) => {
     const params = []
-    const where = leadWhere(T(req), req.query, params)
+    const where = leadWhere(T(req), req.query, params, req.crm.scope)
     const limit = Math.min(Number(req.query.limit) || 50, 500)
     const offset = Math.max(Number(req.query.offset) || 0, 0)
     const { rows } = await pool.query(`
@@ -190,39 +197,53 @@ export default async function crmRoutes(app, { pool }) {
              (SELECT min(t.due_at) FROM crm_tasks t WHERE t.lead_id = l.id AND t.done_at IS NULL) AS next_task_at
         FROM crm_leads l LEFT JOIN crm_contacts c ON c.id = l.contact_id
        WHERE ${where}
-       ORDER BY ${leadOrder(req.query)} LIMIT ${limit} OFFSET ${offset}`, params)
-    return { total: Number(rows[0]?.total || 0), items: rows.map(mapLead) }
+       ORDER BY ${leadOrder(req.query, req.crm.scope)} LIMIT ${limit} OFFSET ${offset}`, params)
+    return { total: Number(rows[0]?.total || 0), items: rows.map(l => redactLead(req.crm.scope, mapLead(l))) }
   })
 
   app.get('/api/crm/leads/:id', crm, async (req) => {
-    const lead = await getLeadRow(pool, T(req), uuidParam(req))
+    const lead = await getLeadRow(pool, T(req), uuidParam(req), { scope: req.crm.scope })
     const [contact, tasks] = await Promise.all([
       lead.contact_id
         ? pool.query('SELECT * FROM crm_contacts WHERE id = $1', [lead.contact_id]).then(r => r.rows[0])
         : null,
       pool.query('SELECT * FROM crm_tasks WHERE lead_id = $1 ORDER BY done_at NULLS FIRST, due_at', [lead.id]).then(r => r.rows),
     ])
-    return { ...mapLead(lead), contact: contact ? mapContact(contact) : null, tasks: tasks.map(mapTask) }
+    return { ...redactLead(req.crm.scope, { ...mapLead(lead), contact: contact ? mapContact(contact) : null }), tasks: tasks.map(mapTask) }
   })
 
-  app.post('/api/crm/leads', { ...crm, schema: leadSchema() }, async (req, reply) => {
-    const lead = await tx(pool, c => createLead(c, T(req), { source: 'manual', ...req.body }, me(req)))
-    return reply.code(201).send(mapLead(lead))
+  // 201 — a new deal; 200 with existing: true — the client already has an
+  // open one and the request was added to it.
+  app.post('/api/crm/leads', { ...write, schema: leadSchema() }, async (req, reply) => {
+    const lead = await tx(pool, c => createLead(c, T(req), { source: 'manual', ...req.body }, me(req), req.crm))
+    return reply.code(lead.existing ? 200 : 201)
+      .send({ ...redactLead(req.crm.scope, mapLead(lead)), ...(lead.existing && { existing: true }) })
   })
 
-  app.patch('/api/crm/leads/:id', { ...crm, schema: leadSchema() }, async (req) => {
-    return mapLead(await tx(pool, c => updateLead(c, T(req), uuidParam(req), req.body || {}, me(req))))
+  // «Клиент уже в работе у другого менеджера» → ask that manager (or the
+  // head) to hand the client over. Says nothing about whose client it is.
+  app.post('/api/crm/leads/request-transfer', {
+    ...write,
+    schema: { body: { type: 'object', required: ['phone'], properties: { phone: { type: 'string', maxLength: 40 }, comment: { type: 'string', maxLength: 1000 } } } },
+  }, async (req, reply) => {
+    await tx(pool, c => requestTransfer(c, T(req), req.user, req.body, req.crm.scope))
+    return reply.code(201).send({ ok: true })
   })
 
-  app.delete('/api/crm/leads/:id', manager, async (req) => {
-    await softDeleteLead(pool, T(req), uuidParam(req))
+  app.patch('/api/crm/leads/:id', { ...write, schema: leadSchema() }, async (req) => {
+    return redactLead(req.crm.scope, mapLead(await tx(pool, c =>
+      updateLead(c, T(req), uuidParam(req), req.body || {}, me(req), { ...req.crm, user: req.user }))))
+  })
+
+  app.delete('/api/crm/leads/:id', remover, async (req) => {
+    await tx(pool, c => softDeleteLead(c, T(req), uuidParam(req), { scope: req.crm.scope, user: req.user }))
     return { ok: true }
   })
 
   // ─── Timeline ──────────────────────────────────────────────────────────
 
   app.get('/api/crm/leads/:id/activities', crm, async (req) => {
-    const lead = await getLeadRow(pool, T(req), uuidParam(req))
+    const lead = await getLeadRow(pool, T(req), uuidParam(req), { scope: req.crm.scope })
     const limit = Math.min(Number(req.query.limit) || 100, 500)
     const params = [lead.id]
     let before = ''
@@ -233,26 +254,28 @@ export default async function crmRoutes(app, { pool }) {
     const { rows } = await pool.query(
       `SELECT * FROM crm_activities WHERE lead_id = $1 ${before} ORDER BY created_at DESC LIMIT ${limit}`, params
     )
-    return rows.map(mapActivity)
+    return rows.map(a => redactActivity(req.crm.scope, mapActivity(a)))
   })
 
-  app.post('/api/crm/leads/:id/notes', crm, async (req, reply) => {
+  app.post('/api/crm/leads/:id/notes', write, async (req, reply) => {
     const body = String(req.body?.body || '').trim()
     if (!body) throw badRequest('Пустое примечание')
-    const lead = await getLeadRow(pool, T(req), uuidParam(req))
+    const lead = await getLeadRow(pool, T(req), uuidParam(req), { scope: req.crm.scope })
     const a = await tx(pool, c => addActivity(c, T(req), {
       leadId: lead.id, contactId: lead.contact_id, type: 'note', direction: 'out', authorId: me(req), body,
     }))
     return reply.code(201).send(mapActivity(a))
   })
 
-  // Manual log of a call / message made outside the system ("позвонил с
-  // личного"). Integrated channels will write these automatically.
-  app.post('/api/crm/leads/:id/activities', crm, async (req, reply) => {
+  // Manual log of a message sent outside the system. Calls can't be typed in:
+  // they come from telephony only, otherwise response times and call counts
+  // would measure button presses.
+  app.post('/api/crm/leads/:id/activities', write, async (req, reply) => {
     const { type, direction = 'out', channel = null, body = null, meta = {} } = req.body || {}
-    if (!['call', 'message'].includes(type)) throw badRequest('type: call | message')
+    if (type === 'call') throw badRequest('Звонки записываются автоматически из телефонии')
+    if (type !== 'message') throw badRequest('type: message')
     if (!['in', 'out'].includes(direction)) throw badRequest('direction: in | out')
-    const lead = await getLeadRow(pool, T(req), uuidParam(req))
+    const lead = await getLeadRow(pool, T(req), uuidParam(req), { scope: req.crm.scope })
     const a = await tx(pool, c => addActivity(c, T(req), {
       leadId: lead.id, contactId: lead.contact_id, type, direction, channel, authorId: me(req), body, meta,
     }))
@@ -266,7 +289,8 @@ export default async function crmRoutes(app, { pool }) {
   // ?assigneeId=me (default) | <id> | all, &status=open (default) | overdue | done | any
   app.get('/api/crm/tasks', crm, async (req) => {
     const params = [T(req)]
-    const where = ['t.tenant_id = $1']
+    const { scope } = req.crm
+    const where = ['t.tenant_id = $1', scope.task(params)]
     const assignee = req.query.assigneeId || 'me'
     if (assignee !== 'all') {
       params.push(assignee === 'me' ? me(req) : assignee)
@@ -282,19 +306,20 @@ export default async function crmRoutes(app, { pool }) {
       where.push(`t.lead_id = $${params.length}`)
     }
     const { rows } = await pool.query(
-      `SELECT t.*, l.title AS lead_title FROM crm_tasks t LEFT JOIN crm_leads l ON l.id = t.lead_id
+      `SELECT t.*, l.id AS seen_lead, l.title AS lead_title FROM crm_tasks t LEFT JOIN crm_leads l ON l.id = t.lead_id AND ${scope.lead(params)}
         WHERE ${where.join(' AND ')} ORDER BY t.due_at LIMIT 500`, params
     )
-    return rows.map(r => ({ ...mapTask(r), leadTitle: r.lead_title }))
+    // A task may be mine while its deal is a colleague's: then without the deal
+    return rows.map(r => ({ ...mapTask(r), leadId: r.seen_lead, leadTitle: redactLead(scope, { title: r.lead_title }).title }))
   })
 
   app.post('/api/crm/tasks', { ...crm, schema: taskSchema(['text', 'dueAt']) }, async (req, reply) => {
-    const t = await tx(pool, c => createTask(c, T(req), req.body || {}, me(req)))
+    const t = await tx(pool, c => createTask(c, T(req), req.body || {}, me(req), req.crm))
     return reply.code(201).send(mapTask(t))
   })
 
   app.patch('/api/crm/tasks/:id', { ...crm, schema: taskSchema() }, async (req) => {
-    return mapTask(await tx(pool, c => updateTask(c, T(req), uuidParam(req), req.body || {}, me(req))))
+    return mapTask(await tx(pool, c => updateTask(c, T(req), uuidParam(req), req.body || {}, me(req), req.crm)))
   })
 
   // ─── Reports ───────────────────────────────────────────────────────────
@@ -303,7 +328,7 @@ export default async function crmRoutes(app, { pool }) {
     const { pipelineId, from, to } = req.query
     if (!isUuid(pipelineId)) throw badRequest('Укажите pipelineId')
     if (!DATE_RE.test(from || '') || !DATE_RE.test(to || '')) throw badRequest('from/to: YYYY-MM-DD')
-    return funnelReport(pool, T(req), { pipelineId, from, to })
+    return funnelReport(pool, T(req), { pipelineId, from, to }, req.crm.scope)
   })
 
   app.get('/api/crm/analytics/insights', crm, async (req) => {
@@ -311,7 +336,7 @@ export default async function crmRoutes(app, { pool }) {
     if (!isUuid(pipelineId)) throw badRequest('Укажите pipelineId')
     if (!DATE_RE.test(from || '') || !DATE_RE.test(to || '')) throw badRequest('from/to: YYYY-MM-DD')
     if ((Date.parse(to) - Date.parse(from)) / 86400_000 > 400) throw badRequest('Период больше 400 дней')
-    return insightsReport(pool, T(req), { pipelineId, from, to })
+    return insightsReport(pool, T(req), { pipelineId, from, to }, req.crm.scope)
   })
 
   // ─── Public: landing form ──────────────────────────────────────────────

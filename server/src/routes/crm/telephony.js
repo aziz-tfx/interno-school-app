@@ -5,8 +5,9 @@
 //   GET  /api/crm/activities/:id/record      { url } of a call's recording, asked from
 //                                            OnlinePBX when the call is played
 
-import { forbidden, notFound, badRequest } from '../../lib/errors.js'
-import { CRM_ROLES, CRM_MANAGER_ROLES } from '../../crm/service.js'
+import { notFound, badRequest } from '../../lib/errors.js'
+import { audit } from '../../lib/audit.js'
+import { crmGuards } from './guard.js'
 import { isUuid } from '../../crm/leadQuery.js'
 import { syncCalls } from '../../crm/telephony.js'
 import { resolveOnpbx, loadTenantIntegration } from '../../vercel/_lib/tenantConfig.js'
@@ -47,23 +48,40 @@ export async function syncAllCalls(pool, log) {
 }
 
 export default async function crmTelephonyRoutes(app, { pool }) {
-  const guard = (roles, message) => ({
-    preHandler: [app.authenticate, async (req) => { if (!roles.has(req.user.role)) throw forbidden(message) }],
-  })
+  const { crm, sync } = crmGuards(app, pool)
 
-  app.post('/api/crm/calls/sync', guard(CRM_MANAGER_ROLES, 'Это может руководитель'), async (req) => {
+  app.post('/api/crm/calls/sync', sync, async (req) => {
     const stats = await syncTenantCalls(pool, req.user.tenantId)
     if (!stats) throw badRequest('OnlinePBX не настроен: заполните домен и ключ в «Интеграциях»')
     return stats
   })
 
   // The recording lives in OnlinePBX; it is looked up by the call's uuid.
-  app.get('/api/crm/activities/:id/record', guard(CRM_ROLES, 'Нет доступа к CRM'), async (req) => {
+  app.get('/api/crm/activities/:id/record', crm, async (req) => {
     if (!isUuid(req.params.id)) throw notFound()
+    const { scope, rules } = req.crm
+    // Owners — all; heads — their branches; managers — their own calls and
+    // the calls of their own deals; the rest — none (crm/access.js)
+    const params = [req.params.id, req.user.tenantId]
+    let allowed = 'true'
+    if (scope.records === 'none') allowed = 'false'
+    else if (!scope.all) {
+      const deal = `EXISTS (SELECT 1 FROM crm_leads l WHERE l.id = a.lead_id AND l.deleted_at IS NULL AND ${scope.lead(params)}`
+      params.push(scope.me)
+      const mine = `$${params.length}`
+      allowed = `(a.author_id = ${mine} OR ${deal}${scope.records === 'own' ? ` AND l.responsible_id = ${mine}` : ''}))`
+      if (scope.records === 'all') {
+        allowed = `(${allowed} OR (a.lead_id IS NULL AND EXISTS (SELECT 1 FROM crm_contacts c WHERE c.id = a.contact_id AND ${scope.contact(params)})))`
+      }
+    }
     const { rows: [a] } = await pool.query(
-      `SELECT meta FROM crm_activities WHERE id = $1 AND tenant_id = $2 AND type = 'call'`, [req.params.id, req.user.tenantId]
-    )
+      `SELECT a.meta, a.lead_id FROM crm_activities a WHERE a.id = $1 AND a.tenant_id = $2 AND a.type = 'call' AND ${allowed}`, params)
     if (!a) throw notFound('Звонок не найден')
+    if (rules.access.enabled) {
+      await audit(pool, req.user.tenantId, req.user, {
+        action: 'update', collection: 'crm_activities', documentId: req.params.id, description: 'Прослушана запись звонка', after: { leadId: a.lead_id },
+      })
+    }
     if (a.meta?.link) return { url: a.meta.link } // amo-imported calls carry the link
     if (!a.meta?.uuid) throw notFound('У звонка нет записи')
     const cfg = await resolveOnpbx({ query: { tenantId: req.user.tenantId } })

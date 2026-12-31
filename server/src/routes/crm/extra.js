@@ -17,9 +17,11 @@ import { join } from 'node:path'
 import { tx } from '../../db.js'
 import { forbidden, notFound, badRequest } from '../../lib/errors.js'
 import {
-  CRM_ROLES, CRM_MANAGER_ROLES, FIELD_TYPES, mapField, getLeadRow, updateLead, softDeleteLead,
+  FIELD_TYPES, mapField, getLeadRow, updateLead, softDeleteLead,
   createTask, addActivity,
 } from '../../crm/service.js'
+import { audit } from '../../lib/audit.js'
+import { crmGuards } from './guard.js'
 import { isUuid, leadWhere, leadOrder } from '../../crm/leadQuery.js'
 
 const MAX_BULK = 5000
@@ -33,19 +35,10 @@ const csvCell = (v) => {
 const tashkent = (d) => d ? new Date(new Date(d).getTime() + 5 * 3600_000).toISOString().slice(0, 16).replace('T', ' ') : ''
 
 export default async function crmExtraRoutes(app, { pool, config }) {
-  const crm = {
-    preHandler: [app.authenticate, async (req) => {
-      if (!CRM_ROLES.has(req.user.role)) throw forbidden('Нет доступа к CRM')
-    }],
-  }
-  const manager = {
-    preHandler: [app.authenticate, async (req) => {
-      if (!CRM_MANAGER_ROLES.has(req.user.role)) throw forbidden('Это может руководитель')
-    }],
-  }
+  const { crm, write, configure, exporter } = crmGuards(app, pool)
   const T = (req) => req.user.tenantId
   const me = (req) => req.user.employeeId
-  const isManager = (req) => CRM_MANAGER_ROLES.has(req.user.role)
+  const isManager = (req) => req.crm.scope.canDelete
   const uuidParam = (req) => {
     if (!isUuid(req.params.id)) throw notFound()
     return req.params.id
@@ -57,13 +50,13 @@ export default async function crmExtraRoutes(app, { pool, config }) {
     const params = []
     const { rows } = await pool.query(
       `SELECT l.id FROM crm_leads l LEFT JOIN crm_contacts c ON c.id = l.contact_id
-        WHERE ${leadWhere(T(req), req.query, params)} ORDER BY ${leadOrder(req.query)} LIMIT ${MAX_BULK + 1}`, params)
+        WHERE ${leadWhere(T(req), req.query, params, req.crm.scope)} ORDER BY ${leadOrder(req.query, req.crm.scope)} LIMIT ${MAX_BULK + 1}`, params)
     if (rows.length > MAX_BULK) throw badRequest(`Больше ${MAX_BULK} сделок — сузьте фильтр`)
     return rows.map(r => r.id)
   })
 
   app.post('/api/crm/leads/bulk', {
-    ...crm,
+    ...write,
     schema: {
       body: {
         type: 'object',
@@ -73,11 +66,14 @@ export default async function crmExtraRoutes(app, { pool, config }) {
           action: { type: 'string', enum: BULK_ACTIONS },
           value: {},
           lossReason: { type: ['string', 'null'], maxLength: 500 },
+          lossReasonId: { type: ['string', 'null'], maxLength: 50 },
+          lossComment: { type: ['string', 'null'], maxLength: 500 },
         },
       },
     },
   }, async (req) => {
-    const { ids, action, value, lossReason } = req.body
+    const { ids, action, value, lossReason, lossReasonId, lossComment } = req.body
+    const { scope, rules } = req.crm
     if (!ids.every(isUuid)) throw badRequest('ids: неверный id')
     if (action === 'delete' && !isManager(req)) throw forbidden('Удалять сделки может руководитель')
     const tags = (Array.isArray(value) ? value : [value]).map(t => String(t || '').trim()).filter(Boolean)
@@ -86,24 +82,34 @@ export default async function crmExtraRoutes(app, { pool, config }) {
     if (action === 'task' && (!value?.text || !value?.dueAt)) throw badRequest('Укажите текст и срок задачи')
 
     const done = await tx(pool, async (c) => {
+      const params = [T(req), ids]
       const { rows } = await c.query(
-        'SELECT id, tags, stage_id FROM crm_leads WHERE tenant_id = $1 AND deleted_at IS NULL AND id = ANY($2::uuid[])',
-        [T(req), ids]
-      )
+        `SELECT l.id, l.tags, l.stage_id FROM crm_leads l
+          WHERE l.tenant_id = $1 AND l.deleted_at IS NULL AND l.id = ANY($2::uuid[]) AND ${scope.lead(params)}`, params)
+      const as = { scope, rules }
       for (const lead of rows) {
         if (action === 'stage') {
-          await updateLead(c, T(req), lead.id, { stageId: value, ...(lossReason ? { lossReason } : {}) }, me(req))
+          await updateLead(c, T(req), lead.id, {
+            stageId: value, ...(lossReason ? { lossReason } : {}), ...(lossReasonId ? { lossReasonId, lossComment } : {}),
+          }, me(req), as)
         } else if (action === 'responsible') {
-          await updateLead(c, T(req), lead.id, { responsibleId: value || null }, me(req))
+          await updateLead(c, T(req), lead.id, { responsibleId: value || null }, me(req), as)
         } else if (action === 'addTags') {
-          await updateLead(c, T(req), lead.id, { tags: [...new Set([...lead.tags, ...tags])] }, me(req))
+          await updateLead(c, T(req), lead.id, { tags: [...new Set([...lead.tags, ...tags])] }, me(req), as)
         } else if (action === 'removeTags') {
-          await updateLead(c, T(req), lead.id, { tags: lead.tags.filter(t => !tags.includes(t)) }, me(req))
+          await updateLead(c, T(req), lead.id, { tags: lead.tags.filter(t => !tags.includes(t)) }, me(req), as)
         } else if (action === 'task') {
-          await createTask(c, T(req), { leadId: lead.id, text: value.text, dueAt: value.dueAt, assigneeId: value.assigneeId }, me(req))
+          await createTask(c, T(req), { leadId: lead.id, text: value.text, dueAt: value.dueAt, assigneeId: value.assigneeId }, me(req), as)
         } else if (action === 'delete') {
-          await softDeleteLead(c, T(req), lead.id)
+          await softDeleteLead(c, T(req), lead.id, as)
         }
+      }
+      if (rows.length && (action === 'delete' || action === 'responsible')) {
+        await audit(c, T(req), req.user, {
+          action: action === 'delete' ? 'delete' : 'update', collection: 'crm_leads', documentId: rows.length === 1 ? rows[0].id : '',
+          description: action === 'delete' ? `Удалено сделок: ${rows.length}` : `Сменён ответственный, сделок: ${rows.length}`,
+          after: { ids: rows.map(r => r.id), ...(action === 'responsible' && { responsibleId: value || null }) },
+        })
       }
       return rows.length
     })
@@ -112,9 +118,9 @@ export default async function crmExtraRoutes(app, { pool, config }) {
 
   // ─── Export ────────────────────────────────────────────────────────────
 
-  app.get('/api/crm/leads/export', manager, async (req, reply) => {
+  app.get('/api/crm/leads/export', exporter, async (req, reply) => {
     const params = []
-    const where = leadWhere(T(req), req.query, params)
+    const where = leadWhere(T(req), req.query, params, req.crm.scope)
     const [{ rows }, { rows: fields }] = await Promise.all([
       pool.query(`
         SELECT l.*, c.name AS contact_name, c.phones AS contact_phones, c.email AS contact_email,
@@ -124,7 +130,7 @@ export default async function crmExtraRoutes(app, { pool, config }) {
           JOIN crm_stages s ON s.id = l.stage_id
           JOIN crm_pipelines p ON p.id = l.pipeline_id
           LEFT JOIN employees e ON e.id = l.responsible_id
-         WHERE ${where} ORDER BY ${leadOrder(req.query)} LIMIT 20000`, params),
+         WHERE ${where} ORDER BY ${leadOrder(req.query, req.crm.scope)} LIMIT 20000`, params),
       pool.query(`SELECT * FROM crm_fields WHERE tenant_id = $1 AND entity = 'lead' ORDER BY sort, created_at`, [T(req)]),
     ])
     const header = ['Название', 'Контакт', 'Телефон', 'Email', 'Воронка', 'Этап', 'Ответственный', 'Источник',
@@ -135,6 +141,9 @@ export default async function crmExtraRoutes(app, { pool, config }) {
       tashkent(r.created_at), tashkent(r.closed_at), r.loss_reason,
       ...fields.map(f => r.custom?.fields?.[f.key] ?? ''),
     ].map(csvCell).join(';'))
+    await audit(pool, T(req), req.user, {
+      action: 'update', collection: 'crm_leads', description: `Выгрузка сделок из CRM: ${rows.length}`, after: { filters: { ...req.query }, rows: rows.length },
+    })
     // BOM + ";" — what Excel with Russian regional settings expects
     const csv = '﻿' + [header.map(csvCell).join(';'), ...lines].join('\r\n')
     return reply
@@ -146,9 +155,11 @@ export default async function crmExtraRoutes(app, { pool, config }) {
   // ─── Tags ──────────────────────────────────────────────────────────────
 
   app.get('/api/crm/tags', crm, async (req) => {
+    const params = [T(req)]
     const { rows } = await pool.query(
-      `SELECT t AS name, count(*)::int AS count FROM crm_leads, unnest(tags) t
-        WHERE tenant_id = $1 AND deleted_at IS NULL GROUP BY t ORDER BY count(*) DESC, t LIMIT 500`, [T(req)]
+      `SELECT t AS name, count(*)::int AS count FROM crm_leads l, unnest(l.tags) t
+        WHERE l.tenant_id = $1 AND l.deleted_at IS NULL AND ${req.crm.scope.lead(params)}
+        GROUP BY t ORDER BY count(*) DESC, t LIMIT 500`, params
     )
     return rows
   })
@@ -174,7 +185,7 @@ export default async function crmExtraRoutes(app, { pool, config }) {
     return rows.map(mapField)
   })
 
-  app.post('/api/crm/fields', { ...manager, schema: fieldSchema(['entity', 'label', 'type']) }, async (req, reply) => {
+  app.post('/api/crm/fields', { ...configure, schema: fieldSchema(['entity', 'label', 'type']) }, async (req, reply) => {
     const { entity, label, type, options = [] } = req.body
     // Stable key, independent of the label (labels get renamed)
     const key = `f${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
@@ -187,7 +198,7 @@ export default async function crmExtraRoutes(app, { pool, config }) {
     return reply.code(201).send(mapField(f))
   })
 
-  app.patch('/api/crm/fields/:id', { ...manager, schema: fieldSchema() }, async (req) => {
+  app.patch('/api/crm/fields/:id', { ...configure, schema: fieldSchema() }, async (req) => {
     const { label, options, sort } = req.body || {}
     const { rows: [f] } = await pool.query(
       `UPDATE crm_fields SET label = coalesce($3, label), options = coalesce($4, options), sort = coalesce($5, sort)
@@ -200,7 +211,7 @@ export default async function crmExtraRoutes(app, { pool, config }) {
   })
 
   // Values stay in the deals (custom.fields) — re-creating a field doesn't bring them back, but nothing is lost.
-  app.delete('/api/crm/fields/:id', manager, async (req) => {
+  app.delete('/api/crm/fields/:id', configure, async (req) => {
     const { rowCount } = await pool.query('DELETE FROM crm_fields WHERE id = $1 AND tenant_id = $2', [uuidParam(req), T(req)])
     if (!rowCount) throw notFound('Поле не найдено')
     return { ok: true }
@@ -218,16 +229,16 @@ export default async function crmExtraRoutes(app, { pool, config }) {
   })
 
   app.get('/api/crm/leads/:id/files', crm, async (req) => {
-    const lead = await getLeadRow(pool, T(req), uuidParam(req))
+    const lead = await getLeadRow(pool, T(req), uuidParam(req), { scope: req.crm.scope })
     const { rows } = await pool.query('SELECT * FROM crm_files WHERE lead_id = $1 ORDER BY created_at DESC', [lead.id])
     return rows.map(mapFile)
   })
 
-  app.post('/api/crm/leads/:id/files', { ...crm, bodyLimit: MAX_FILE }, async (req, reply) => {
+  app.post('/api/crm/leads/:id/files', { ...write, bodyLimit: MAX_FILE }, async (req, reply) => {
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw badRequest('Пустой файл')
     const name = String(req.query.name || 'файл').replace(/[\\/\0]/g, '_').slice(0, 200)
     const mime = String(req.query.type || '').slice(0, 100) || null
-    const lead = await getLeadRow(pool, T(req), uuidParam(req))
+    const lead = await getLeadRow(pool, T(req), uuidParam(req), { scope: req.crm.scope })
     const row = await tx(pool, async (c) => {
       const { rows: [f] } = await c.query(
         `INSERT INTO crm_files (tenant_id, lead_id, contact_id, name, mime, size, uploaded_by)
@@ -248,6 +259,8 @@ export default async function crmExtraRoutes(app, { pool, config }) {
   async function fileRow(req) {
     const { rows: [f] } = await pool.query('SELECT * FROM crm_files WHERE id = $1 AND tenant_id = $2', [uuidParam(req), T(req)])
     if (!f) throw notFound('Файл не найден')
+    // a file is as private as its deal
+    await getLeadRow(pool, T(req), f.lead_id, { scope: req.crm.scope }).catch(() => { throw notFound('Файл не найден') })
     return f
   }
 
@@ -262,7 +275,7 @@ export default async function crmExtraRoutes(app, { pool, config }) {
       .send(data)
   })
 
-  app.delete('/api/crm/files/:id', crm, async (req) => {
+  app.delete('/api/crm/files/:id', write, async (req) => {
     const f = await fileRow(req)
     if (f.uploaded_by !== me(req) && !isManager(req)) throw forbidden('Удалить файл может тот, кто его загрузил, или руководитель')
     await pool.query('DELETE FROM crm_files WHERE id = $1', [f.id])

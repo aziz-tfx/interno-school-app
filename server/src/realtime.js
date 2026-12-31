@@ -18,6 +18,7 @@
 import { randomBytes } from 'node:crypto'
 import pg from 'pg'
 import { getCollection, canRead, TABLE_TO_COLLECTION, isStudent, ownsDoc } from './collections.js'
+import { CRM_LIVE_ROLES } from './crm/access.js'
 import { V_SQL, listDataSql } from './documents.js'
 
 const TICKET_TTL_MS = 60_000
@@ -25,8 +26,8 @@ const HEARTBEAT_MS = 25_000 // keep proxies from closing idle streams
 const MAX_INLINE = 256 * 1024
 const BATCH_MS = 15         // changes of one write (a batch, a sale) are read back together
 const CRM_TABLES = new Set(['crm_leads', 'crm_tasks', 'crm_activities', 'crm_stages', 'crm_files', 'crm_contacts'])
-// Staff-only channels that aren't tables: 'amo' = "the school's amoCRM changed" (amoLive.js)
-const STAFF_CHANNELS = new Set([...CRM_TABLES, 'amo'])
+// Staff-only channel that isn't a table: "the school's amoCRM changed" (amoLive.js)
+const STAFF_CHANNELS = new Set(['amo'])
 
 export function createRealtime({ databaseUrl, pool, log }) {
   const tickets = new Map()     // ticket → { user, expiresAt }
@@ -153,6 +154,11 @@ export function createRealtime({ databaseUrl, pool, log }) {
   function allowedTables(user, names) {
     const tables = new Set()
     for (const name of names) {
+      // Only ids travel here; what is behind them is asked for with the rights checked
+      if (CRM_TABLES.has(name)) {
+        if (CRM_LIVE_ROLES.has(user.role)) tables.add(name)
+        continue
+      }
       if (STAFF_CHANNELS.has(name)) {
         if (!isStudent(user)) tables.add(name)
         continue

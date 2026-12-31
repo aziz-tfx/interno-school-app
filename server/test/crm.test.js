@@ -66,7 +66,10 @@ test('board shows counts, sums and leads per stage; search by phone works', asyn
 })
 
 test('moving through stages is logged; won closes the lead; response time is tracked', async () => {
-  await sales().post(`/api/crm/leads/${leadId}/activities`, { type: 'call', direction: 'out', body: 'Дозвонилась' })
+  // a button press is not a call: calls come from telephony only
+  assert.equal((await sales().post(`/api/crm/leads/${leadId}/activities`, { type: 'call', direction: 'out', body: 'Дозвонилась' })).statusCode, 400)
+  assert.equal((await sales().get(`/api/crm/leads/${leadId}`)).json().firstResponseAt, null)
+  await ctx.phoneCall(leadId, { body: 'Дозвонилась' })
   await sales().patch(`/api/crm/leads/${leadId}`, { stageId: stage('Связались').id })
   const won = (await sales().patch(`/api/crm/leads/${leadId}`, { stageId: stage('Успешно реализовано').id })).json()
   assert.ok(won.closedAt)
