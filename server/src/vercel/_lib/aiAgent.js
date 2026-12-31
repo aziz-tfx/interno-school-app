@@ -34,6 +34,8 @@ import { waitUntil } from './runtime.js'
 import { getDb, getPool, getTenantId, resolveAmo, resolveAiAgent, resolveTelegram, saveTenantIntegration } from './tenantConfig.js'
 import { amoFetch } from './amoFetch.js'
 import { createAmoClient } from './amoClient.js'
+import { agentLessons, agentBook } from '../../crm/lessons.js'
+import { isUuid } from '../../crm/leadQuery.js'
 
 const HISTORY_LIMIT = 40          // messages kept in Firestore
 const HISTORY_TO_MODEL = 20       // messages sent to the model
@@ -193,9 +195,21 @@ function nowInTashkent(date = new Date()) {
   })
 }
 
+/** The school's list of open lessons (CRM); null — it doesn't keep one, any time within the hours will do. */
+async function openLessons(cfg) {
+  if (!getPool()) return null
+  return agentLessons(getPool(), cfg.tenantId || 'default').catch((e) => { console.warn('open lessons unavailable:', e.message); return null })
+}
+
+const lessonRules = (lessons) => (lessons.length ? [
+  '- Открытый (пробный) урок проходит только по расписанию ниже. Предложи 1–2 подходящих варианта (курс, филиал, язык, время), узнай имя и телефон и вызови book_open_lesson с lesson_id выбранного урока. Другое время не предлагай. Не называй запись подтверждённой, пока book_open_lesson не вернул ok. lesson_id клиенту не показывай.',
+  '  Ближайшие уроки со свободными местами:', ...lessons.map(l => `  • ${l}`),
+].join('\n') : '- Сейчас нет открытых уроков со свободными местами. Не предлагай время сам: узнай имя, телефон и удобное время и вызови handoff_to_manager.')
+
 async function buildSystemPrompt(cfg, channel) {
   const erp = cfg.includeCourses ? await loadErpContext(cfg.tenantId || 'default') : { schoolName: '' }
   const school = erp.schoolName || 'нашей школы'
+  const lessons = await openLessons(cfg)
   return [
     ...channelIntro(channel, school),
     '',
@@ -205,7 +219,7 @@ async function buildSystemPrompt(cfg, channel) {
     '- Используй ТОЛЬКО факты из базы знаний и данных ниже. Если ответа нет — не выдумывай: скажи, что уточнишь у менеджера, и вызови handoff_to_manager.',
     '- Твоя цель — понять, какой курс интересен, в каком городе/формате удобно учиться, и получить имя и номер телефона для записи на консультацию или пробный урок.',
     '- Как только клиент сообщил имя или телефон — вызови save_contact. Когда понятно, что именно его интересует — вызови save_lead_info с кратким резюме.',
-    `- Открытый (пробный) урок можно назначить на любой день с ${cfg.openLessonFrom} до ${cfg.openLessonTo} по ташкентскому времени. Предложи клиенту 1–2 ближайших удобных варианта с конкретной датой и временем (не в прошлом и не раньше чем через 2 часа от текущего времени), узнай имя и телефон и вызови book_open_lesson. Время вне этого интервала не предлагай и не принимай. Не называй запись подтверждённой, пока не вызвал book_open_lesson.`,
+    lessons ? lessonRules(lessons) : `- Открытый (пробный) урок можно назначить на любой день с ${cfg.openLessonFrom} до ${cfg.openLessonTo} по ташкентскому времени. Предложи клиенту 1–2 ближайших удобных варианта с конкретной датой и временем (не в прошлом и не раньше чем через 2 часа от текущего времени), узнай имя и телефон и вызови book_open_lesson. Время вне этого интервала не предлагай и не принимай. Не называй запись подтверждённой, пока не вызвал book_open_lesson.`,
     `- Сейчас ${nowInTashkent()} (Ташкент).`,
     '- Вызывай handoff_to_manager, если клиент просит живого человека, жалуется, готов оплатить, спрашивает про индивидуальные условия/скидки сверх указанных или ты не уверен в ответе.',
     '- Не обещай скидки, сроки и условия, которых нет в базе знаний.',
@@ -257,6 +271,7 @@ const TOOLS = [
       parameters: {
         type: 'object',
         properties: {
+          lesson_id: { type: 'string', description: 'lesson_id урока из расписания открытых уроков, если оно есть в инструкции' },
           course: { type: 'string', description: 'Курс / направление' },
           date_time: { type: 'string', description: 'Дата и время урока, как договорились с клиентом' },
           branch_or_format: { type: 'string', description: 'Филиал или онлайн' },
@@ -355,6 +370,19 @@ async function executeTool(name, args, ctx) {
 
   if (name === 'book_open_lesson') {
     const phone = normalizePhone(args.phone)
+    if (await openLessons(cfg)) {
+      // the school's own list decides about the place
+      if (!isUuid(args.lesson_id)) return { ok: false, error: 'Выбери урок из расписания и передай его lesson_id' }
+      if (!phone) return { ok: false, error: 'Нужен телефон клиента' }
+      if (!dryRun) {
+        try {
+          await agentBook(getPool(), cfg.tenantId || 'default', { lessonId: args.lesson_id, phone, name: args.name, channel: ctx.channel === 'comment' ? 'instagram_comment' : ctx.channel })
+        } catch (e) {
+          if (!e.statusCode) throw e
+          return { ok: false, error: `${e.message}. Предложи другой урок` }
+        }
+      }
+    }
     const details = [
       args.course && `Курс: ${args.course}`,
       `Когда: ${args.date_time || 'не указано'}`,
@@ -475,7 +503,7 @@ export async function runAgentTurn({ cfg, history, message, images = [], followU
       let result
       try {
         const args = JSON.parse(call.function.arguments || '{}')
-        result = await executeTool(call.function.name, args, { ...ctx, cfg, state })
+        result = await executeTool(call.function.name, args, { ...ctx, cfg, state, channel })
       } catch (e) {
         console.warn('AI agent tool failed:', call.function.name, e.message)
         result = { ok: false, error: e.message }

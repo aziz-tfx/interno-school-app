@@ -6,14 +6,16 @@
 //   leads    requests nobody has answered yet and nobody has planned to
 //   overdue, today   open tasks
 //   idle     open deals without a task
+//   lessons  open lessons today and tomorrow: whom to confirm (rule `lessons`)
+//   returns  «Возврат лидов»: clients to come back to (rule `return_leads`)
 //   team     per manager: open deals, no answer, no task, overdue (heads only)
 //
 // Each list is { total, items }. Nothing is stored: an item leaves the queue
-// once it is dealt with. Unread messages, lessons and postpayments join with
-// their own stages of docs/ТЗ_CRM.md.
+// once it is dealt with. Unread messages join with their own stage of docs/ТЗ_CRM.md.
 
-import { mapTask, needsNext, NOT_POSTPAY } from '../../crm/service.js'
+import { mapTask, needsNext, NOT_POSTPAY, NOT_RETURN } from '../../crm/service.js'
 import { redactLead, redactContact, redactTask, CRM_MANAGER_ROLES } from '../../crm/access.js'
+import { lineState } from '../../crm/distribution.js'
 import { crmGuards } from './guard.js'
 
 const LIMIT = 50
@@ -21,7 +23,7 @@ const IDLE_LIMIT = 20
 const NEW_LEAD_DAYS = 7 // older ones are not "new": they show up as deals without a task
 const MISSED_DAYS = 3
 
-const UNANSWERED = `l.first_response_at IS NULL AND ${NOT_POSTPAY('l')} AND l.created_by IS NULL AND l.created_at > now() - interval '${NEW_LEAD_DAYS} days'`
+const UNANSWERED = `l.first_response_at IS NULL AND ${NOT_POSTPAY('l')} AND ${NOT_RETURN('l')} AND l.created_by IS NULL AND l.created_at > now() - interval '${NEW_LEAD_DAYS} days'`
 const NO_TASK = 'NOT EXISTS (SELECT 1 FROM crm_tasks xt WHERE xt.lead_id = l.id AND xt.done_at IS NULL)'
 const DEAL = `l.id AS lead_id, l.title AS lead_title, l.source, l.course_id, l.branch_id, l.stage_id, l.responsible_id, l.student_id, l.sale_state,
   c.name AS contact_name, c.phones, c.instagram, c.telegram_username`
@@ -75,9 +77,29 @@ export default async function crmTodayRoutes(app, { pool }) {
     const idleSql = ({ owner, seen, limit }) => `
       SELECT ${DEAL}, coalesce(l.last_activity_at, l.created_at) AS at, count(*) OVER () AS total
         FROM crm_leads l JOIN crm_stages s ON s.id = l.stage_id LEFT JOIN crm_contacts c ON c.id = l.contact_id
-       WHERE l.tenant_id = $1 AND l.deleted_at IS NULL AND s.kind = 'open' AND ${NO_TASK} AND NOT (${UNANSWERED}) AND ${NOT_POSTPAY('l')}
+       WHERE l.tenant_id = $1 AND l.deleted_at IS NULL AND s.kind = 'open' AND ${NO_TASK} AND NOT (${UNANSWERED}) AND ${NOT_POSTPAY('l')} AND ${NOT_RETURN('l')}
          AND ${owner} AND ${seen}
        ORDER BY coalesce(l.last_activity_at, l.created_at) DESC LIMIT ${limit}`
+
+    // Postponed ones wait for their day; a planned call is among the tasks
+    const returnsSql = ({ owner, seen, limit }) => `
+      SELECT ${DEAL}, l.created_at AS at, o.loss_reason, o.closed_at AS refused_at, r.code AS reason_code, count(*) OVER () AS total
+        FROM crm_leads l JOIN crm_stages s ON s.id = l.stage_id JOIN crm_pipelines p ON p.id = l.pipeline_id JOIN crm_leads o ON o.id = l.parent_lead_id
+        LEFT JOIN crm_loss_reasons r ON r.id = o.loss_reason_id LEFT JOIN crm_contacts c ON c.id = l.contact_id
+       WHERE l.tenant_id = $1 AND l.deleted_at IS NULL AND p.code = 'return' AND s.code IN ('to_return', 'in_work', 'contacted') AND ${NO_TASK}
+         -- one attempt a day is enough
+         AND NOT EXISTS (SELECT 1 FROM crm_activities a WHERE a.lead_id = l.id AND a.direction = 'out' AND a.type IN ('call', 'message')
+                          AND a.created_at >= ${END_OF_DAY} - interval '1 day')
+         AND ${owner} AND ${seen}
+       ORDER BY (s.code = 'contacted') DESC, l.created_at DESC LIMIT ${limit}`
+
+    const lessonsSql = ({ owner, seen, limit }) => `
+      SELECT ${DEAL}, b.id AS booking_id, b.status, x.starts_at AS at, x.branch_id AS lesson_branch, x.course_id AS lesson_course, count(*) OVER () AS total
+        FROM crm_lesson_bookings b JOIN crm_open_lessons x ON x.id = b.lesson_id JOIN crm_leads l ON l.id = b.lead_id LEFT JOIN crm_contacts c ON c.id = l.contact_id
+       WHERE b.tenant_id = $1 AND l.deleted_at IS NULL AND x.cancelled_at IS NULL AND ${owner} AND ${seen}
+         AND ((b.status = 'booked' AND x.starts_at > now() AND x.starts_at < ${END_OF_DAY} + interval '1 day')
+           OR (b.status IN ('booked', 'confirmed') AND x.starts_at <= now() AND x.starts_at > now() - interval '3 days'))
+       ORDER BY x.starts_at LIMIT ${limit}`
 
     const tasks = async (due) => {
       const params = [tenantId]
@@ -99,18 +121,24 @@ export default async function crmTodayRoutes(app, { pool }) {
     }
 
     const canSeeTeam = CRM_MANAGER_ROLES.has(req.user.role)
-    const [missed, leads, overdue, today, idle, team] = await Promise.all([
+    const [missed, leads, overdue, today, idle, team, lessons, returns, line] = await Promise.all([
       query(missedSql, { free: true }),
       query(leadsSql, { free: true }),
       tasks('t.due_at < now()'),
       tasks(`t.due_at >= now() AND t.due_at < ${END_OF_DAY}`),
       query(idleSql, { limit: IDLE_LIMIT }),
       canSeeTeam ? teamSummary(pool, tenantId, scope) : null,
+      rules.lessons.enabled ? query(lessonsSql) : null,
+      rules.return_leads.enabled ? query(returnsSql, { free: true }) : null,
+      canSeeTeam && rules.distribution.enabled ? lineState(pool, tenantId, rules) : null,
     ])
     const list = ({ total, rows }) => ({ total, items: rows.map(r => ({ at: r.at, lead: deal(r), ...(r.take_stage && { takeStageId: r.take_stage }) })) })
     return {
       canWrite: !scope.readOnly, nextTaskRequired: rules.next_task.enabled,
       missed: list(missed), leads: list(leads), overdue, today, idle: list(idle), team,
+      ...(lessons && { lessons: { total: lessons.total, items: lessons.rows.map(r => ({ bookingId: r.booking_id, status: r.status, at: r.at, branchId: r.lesson_branch, courseId: r.lesson_course, lead: deal(r) })) } }),
+      ...(returns && { returns: { total: returns.total, items: returns.rows.map(r => ({ at: r.at, reason: r.loss_reason, reasonCode: r.reason_code, refusedAt: r.refused_at, lead: deal(r) })) } }),
+      ...(line && { line: line.filter(p => p.takesPart).map(p => ({ id: p.id, online: p.online, since: p.since })) }),
     }
   })
 }
@@ -122,7 +150,7 @@ async function teamSummary(pool, tenantId, scope) {
   const { rows } = await pool.query(`
     SELECT l.responsible_id AS id, count(*)::int AS open,
            (count(*) FILTER (WHERE ${UNANSWERED}))::int AS unanswered,
-           (count(*) FILTER (WHERE ${NO_TASK} AND ${NOT_POSTPAY('l')}))::int AS no_task,
+           (count(*) FILTER (WHERE ${NO_TASK} AND ${NOT_POSTPAY('l')} AND ${NOT_RETURN('l')}))::int AS no_task,
            (count(*) FILTER (WHERE EXISTS (SELECT 1 FROM crm_tasks o WHERE o.lead_id = l.id AND o.done_at IS NULL AND o.due_at < now())))::int AS overdue
       FROM crm_leads l JOIN crm_stages s ON s.id = l.stage_id
      WHERE l.tenant_id = $1 AND l.deleted_at IS NULL AND s.kind = 'open' AND ${seen}

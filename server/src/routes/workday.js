@@ -5,8 +5,10 @@
 //       The CRM side of the notification centre (the bell): new leads nobody
 //       answered yet, my overdue tasks, tasks other people gave me and — for
 //       the school's admins — dialogs the AI agent handed to a human.
-//       Everything is derived from current data, nothing is stored: an item
+//       These are derived from current data, nothing is stored: an item
 //       disappears by itself once it is dealt with (lead answered, task done).
+//       What the automation rules did and tell this person about (a request
+//       passed on, nobody on the line…) is stored in crm_notices.
 //       Payments, signed contracts and attendance are added by the frontend
 //       from the data it already has.
 //
@@ -21,13 +23,14 @@ import { isAdmin, isStudent } from '../collections.js'
 import { normalizePhone } from '../lib/phone.js'
 import { mapContact, mapLead, mapActivity } from '../crm/service.js'
 import { CRM_LIVE_ROLES, crmContext, redactLead, redactContact, redactActivity } from '../crm/access.js'
-import { NOT_POSTPAY } from '../crm/service.js'
+import { NOT_POSTPAY, NOT_RETURN } from '../crm/service.js'
 
 // How far back "new" goes. Older things belong to reports, not to a bell.
 const NEW_LEAD_DAYS = 7
 const NEW_TASK_DAYS = 3
 const HANDOFF_DAYS = 3
 const PER_KIND = 30
+const NOTICE_DAYS = 3
 
 export default async function workdayRoutes(app, { pool }) {
   const auth = { preHandler: [app.authenticate] }
@@ -49,7 +52,8 @@ export default async function workdayRoutes(app, { pool }) {
       const newLead = [tenantId, me(req), NEW_LEAD_DAYS]
       const late = [tenantId, me(req)]
       const given = [tenantId, me(req), NEW_TASK_DAYS]
-      const [leads, overdue, assigned] = await Promise.all([
+      const told = [tenantId, me(req), NOTICE_DAYS]
+      const [leads, overdue, assigned, notices] = await Promise.all([
         // Came in and nobody has reacted: mine, or not assigned to anyone yet.
         // A deal I created myself is not news to me.
         pool.query(`
@@ -58,7 +62,7 @@ export default async function workdayRoutes(app, { pool }) {
             JOIN crm_stages s ON s.id = l.stage_id
             LEFT JOIN crm_contacts c ON c.id = l.contact_id
            WHERE l.tenant_id = $1 AND l.deleted_at IS NULL AND s.kind = 'open'
-             AND l.first_response_at IS NULL AND ${NOT_POSTPAY('l')}
+             AND l.first_response_at IS NULL AND ${NOT_POSTPAY('l')} AND ${NOT_RETURN('l')}
              AND l.created_at > now() - make_interval(days => $3)
              AND l.created_by IS DISTINCT FROM $2
              AND (l.responsible_id = $2 OR l.responsible_id IS NULL)
@@ -78,6 +82,10 @@ export default async function workdayRoutes(app, { pool }) {
              AND t.created_at > now() - make_interval(days => $3)
              AND (l.id IS NULL OR l.deleted_at IS NULL)
            ORDER BY t.created_at DESC LIMIT ${PER_KIND}`, given),
+        pool.query(`
+          SELECT n.*, ${scope.lead(told)} AS seen FROM crm_notices n LEFT JOIN crm_leads l ON l.id = n.lead_id
+           WHERE n.tenant_id = $1 AND n.employee_id = $2 AND n.created_at > now() - make_interval(days => $3) AND l.deleted_at IS NULL
+           ORDER BY n.created_at DESC LIMIT ${PER_KIND}`, told),
       ])
       // A task may be mine while its deal is a colleague's
       const dealOf = (r) => (r.seen ? { leadId: r.lead_id, leadTitle: redactLead(scope, { title: r.lead_title }).title } : { leadId: null, leadTitle: null })
@@ -87,6 +95,9 @@ export default async function workdayRoutes(app, { pool }) {
           leadId: r.id, title: redactLead(scope, { title: r.contact_name || r.title || '' }).title, source: r.source,
           unassigned: !r.responsible_id,
         })
+      }
+      for (const r of notices.rows) {
+        items.push({ id: `notice:${r.id}`, type: r.type, at: r.created_at, leadId: r.seen ? r.lead_id : null, ...r.data, ...(r.data.title && { title: redactLead(scope, { title: r.data.title }).title }) })
       }
       for (const r of overdue.rows) {
         items.push({

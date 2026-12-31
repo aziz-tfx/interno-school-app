@@ -12,6 +12,9 @@ import { loadRules } from './rules.js'
 import { enqueue } from './events.js'
 import { resolveReason } from './lossReasons.js'
 import { missingStageFields } from '../../shared/stageFields.js'
+import { afterActivity } from './touch.js'
+import { distribute } from './distribution.js'
+import { bringBack, cameBackAlone } from './returns.js'
 
 export const DEFAULT_STAGES = [
   { name: 'Неразобранное', color: '#94a3b8', kind: 'open', isInbox: true },
@@ -22,9 +25,6 @@ export const DEFAULT_STAGES = [
   { name: 'Успешно реализовано', color: '#10b981', kind: 'won' },
   { name: 'Закрыто и не реализовано', color: '#ef4444', kind: 'lost' },
 ]
-
-// Outgoing touches that count as "the manager reacted" for response-time.
-const RESPONSE_TYPES = new Set(['call', 'message', 'note'])
 
 // Foreign keys alone would happily link a lead to another school's contact
 // or employee — every id coming from a request is checked against the tenant.
@@ -63,6 +63,7 @@ export const mapLead = (r) => ({
   parentLeadId: r.parent_lead_id, originSource: r.origin_source, stageBySystem: r.stage_by_system, saleState: r.sale_state,
   studentId: r.student_id, paymentId: r.payment_id,
   stageChangedAt: r.stage_changed_at, closedAt: r.closed_at, firstResponseAt: r.first_response_at,
+  firstResponseMin: r.first_response_min, assignedAt: r.assigned_at, returnOn: r.return_on,
   lastActivityAt: r.last_activity_at, createdBy: r.created_by, createdAt: r.created_at, updatedAt: r.updated_at,
   ...(r.contact_name !== undefined && { contact: { name: r.contact_name, phones: r.contact_phones } }),
   ...(r.next_task_at !== undefined && { nextTaskAt: r.next_task_at }),
@@ -84,6 +85,8 @@ export const mapTask = (r) => ({
 
 /** SQL: task `t` is the only open one of an open deal (`visible`: a condition on that deal, alias nl). */
 export const NOT_POSTPAY = (l) => `(${l}.sale_state->>'kind') IS DISTINCT FROM 'postpay'` // those get their tasks from the schedule
+/** Deals the system put into «Возврат лидов» are not requests waiting for an answer. */
+export const NOT_RETURN = (l) => `(${l}.parent_lead_id IS NULL OR NOT EXISTS (SELECT 1 FROM crm_pipelines rp WHERE rp.id = ${l}.pipeline_id AND rp.code = 'return'))`
 export const needsNext = (visible = 'true') => `(t.done_at IS NULL AND EXISTS (
   SELECT 1 FROM crm_leads nl JOIN crm_stages ns ON ns.id = nl.stage_id
    WHERE nl.id = t.lead_id AND nl.deleted_at IS NULL AND ns.kind = 'open' AND ${NOT_POSTPAY('nl')} AND ${visible})
@@ -243,16 +246,9 @@ export async function addActivity(db, tenantId, { leadId = null, contactId = nul
     [tenantId, leadId, contactId, type, direction, channel, authorId, body, meta, amoKey, createdAt]
   )
   if (leadId) {
-    // Response time = first outgoing touch by a person (system rows don't count).
-    const isResponse = direction === 'out' && RESPONSE_TYPES.has(type) && authorId
-    await db.query(
-      `UPDATE crm_leads SET
-         last_activity_at = greatest(coalesce(last_activity_at, $2), $2),
-         first_response_at = CASE WHEN $3 AND (first_response_at IS NULL OR first_response_at > $2) THEN $2 ELSE first_response_at END
-       WHERE id = $1`,
-      [leadId, a.created_at, !!isResponse]
-    )
+    await db.query('UPDATE crm_leads SET last_activity_at = greatest(coalesce(last_activity_at, $2), $2) WHERE id = $1', [leadId, a.created_at])
   }
+  await afterActivity(db, tenantId, a) // the first answer and the rules that follow a call or a message
   return a
 }
 
@@ -359,9 +355,10 @@ export async function createLead(db, tenantId, input, authorId = null, { scope =
   const { rows: [lead] } = await db.query(
     `INSERT INTO crm_leads (tenant_id, title, contact_id, pipeline_id, stage_id, responsible_id, source,
                             branch_id, course_id, amount, tags, custom, created_by, closed_at, amo_id,
-                            created_at, stage_changed_at, format, language)
+                            created_at, stage_changed_at, format, language, assigned_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-             CASE WHEN $14 THEN coalesce($16, now()) END, $15, coalesce($16, now()), coalesce($16, now()), $17, $18)
+             CASE WHEN $14 THEN coalesce($16, now()) END, $15, coalesce($16, now()), coalesce($16, now()), $17, $18,
+             CASE WHEN $6::text IS NOT NULL THEN now() END)
      RETURNING *`,
     [tenantId, title, contactId, stage.pipeline_id, stage.id, input.responsibleId || null, input.source || null,
      input.branchId || null, input.courseId || null, Number(input.amount) || 0, input.tags || [],
@@ -375,7 +372,16 @@ export async function createLead(db, tenantId, input, authorId = null, { scope =
   if (input.note) {
     await addActivity(db, tenantId, { leadId: lead.id, contactId, type: 'note', authorId, body: input.note })
   }
-  return lead
+  return stage.kind === 'open' && !input.amoId ? newRequest(db, tenantId, lead, rules) : lead
+}
+
+/** The rules a new deal meets: the client's return, then who gets it. */
+async function newRequest(db, tenantId, lead, rules) {
+  const { rows: [p] } = await db.query('SELECT code FROM crm_pipelines WHERE id = $1', [lead.pipeline_id])
+  if (p.code !== 'sales') return lead
+  if (rules.return_leads.enabled) await cameBackAlone(db, tenantId, lead)
+  if (rules.distribution.enabled && !lead.responsible_id) await distribute(db, tenantId, lead.id, rules)
+  return rules.return_leads.enabled || rules.distribution.enabled ? getLeadRow(db, tenantId, lead.id) : lead
 }
 
 export const takenError = () => new HttpError(409, 'Клиент уже в работе у другого менеджера')
@@ -450,7 +456,7 @@ export async function cleanFieldValues(db, tenantId, entity, values) {
 const LEAD_FIELDS = {
   title: 'title', responsibleId: 'responsible_id', source: 'source', branchId: 'branch_id',
   courseId: 'course_id', format: 'format', language: 'language', amount: 'amount', tags: 'tags', custom: 'custom', lossReason: 'loss_reason',
-  contactId: 'contact_id', studentId: 'student_id', paymentId: 'payment_id',
+  contactId: 'contact_id', studentId: 'student_id', paymentId: 'payment_id', returnOn: 'return_on',
 }
 
 const FIELD_NAMES = { courseId: 'курс', branchId: 'филиал', format: 'формат', amount: 'сумму' }
@@ -500,8 +506,9 @@ export async function updateLead(db, tenantId, id, patch, authorId = null, { sco
     sets.push(`custom = jsonb_set(${base}, '{fields}', jsonb_strip_nulls(coalesce(${base}->'fields', '{}'::jsonb) || $${params.length}::jsonb))`)
   }
 
+  let entered = null // the stage it moves to now
   if (patch.stageId && patch.stageId !== lead.stage_id) {
-    const stage = await getStage(db, tenantId, patch.stageId)
+    const stage = entered = await getStage(db, tenantId, patch.stageId)
     assertManualStage(rules, stage)
     if (auto && lead.stage_by_system) {
       const { rows: [from] } = await db.query('SELECT kind FROM crm_stages WHERE id = $1', [lead.stage_id])
@@ -514,6 +521,9 @@ export async function updateLead(db, tenantId, id, patch, authorId = null, { sco
     }
     if (stage.kind === 'lost' && stage.pipeline_code === 'sales' && !patch.lossReasonId && !String(patch.lossReason || '').trim()) {
       throw badRequest('Укажите причину отказа')
+    }
+    if (rules.return_leads.enabled && stage.pipeline_code === 'return' && stage.code === 'postponed' && !patch.returnOn) {
+      throw badRequest('Укажите дату, когда вернуться к клиенту')
     }
     if (rules.stage_fields.enabled) {
       const missing = missingStageFields(stage, stage.pipeline_code, { ...mapLead(lead), ...patch }, { seeMoney: !scope.hideMoney })
@@ -536,6 +546,8 @@ export async function updateLead(db, tenantId, id, patch, authorId = null, { sco
       meta: { from: lead.stage_id, to: stage.id },
     })
   }
+  const reassigned = patch.responsibleId !== undefined && (patch.responsibleId || null) !== lead.responsible_id
+  if (reassigned) sets.push(`assigned_at = ${patch.responsibleId ? 'now()' : 'NULL'}`)
   if (!sets.length) return getLeadRow(db, tenantId, id)
   const { rows: [row] } = await db.query(`UPDATE crm_leads SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, params)
   if (user && patch.responsibleId !== undefined && row.responsible_id !== lead.responsible_id) {
@@ -544,6 +556,11 @@ export async function updateLead(db, tenantId, id, patch, authorId = null, { sco
       before: { responsibleId: lead.responsible_id }, after: { responsibleId: row.responsible_id },
     })
   }
+  if (reassigned) {
+    await db.query(`INSERT INTO crm_lead_transfers (tenant_id, lead_id, from_id, to_id, kind) VALUES ($1, $2, $3, $4, 'manual')`,
+      [tenantId, id, lead.responsible_id, row.responsible_id])
+  }
+  if (rules.return_leads.enabled && entered?.pipeline_code === 'return' && entered.code === 'won') await bringBack(db, tenantId, row, authorId)
   // Linked to a student, or paid from the deal: let the payments place it
   if (auto && row.student_id && (patch.studentId !== undefined || patch.paymentId !== undefined)) {
     await enqueue(db, tenantId, 'student.money', row.student_id)

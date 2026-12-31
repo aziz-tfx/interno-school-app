@@ -18,6 +18,8 @@
 // Firestore import (aiAgentConversations).
 
 import { normalizePhones } from '../lib/phone.js'
+import { loadRules } from './rules.js'
+import { strictAnswer } from './touch.js'
 
 const WON = 142
 const LOST = 143
@@ -297,11 +299,11 @@ export async function importFromAmo({ pool, tenantId, amo, eventsSince, since, l
        last_activity_at = a.last_any
        FROM (SELECT lead_id,
                     min(created_at) FILTER (WHERE direction = 'out' AND author_id IS NOT NULL
-                                              AND type IN ('call', 'message', 'note')) AS first_out,
+                                              AND type = ANY($2::text[])) AS first_out,
                     max(created_at) AS last_any
                FROM crm_activities WHERE tenant_id = $1 AND lead_id IS NOT NULL GROUP BY lead_id) a
       WHERE l.id = a.lead_id AND l.tenant_id = $1 AND l.amo_id IS NOT NULL`,
-    [tenantId]
+    [tenantId, strictAnswer(await loadRules(pool, tenantId)) ? ['call', 'message'] : ['call', 'message', 'note']]
   )
 
   return stats

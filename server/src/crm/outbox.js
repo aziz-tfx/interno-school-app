@@ -6,6 +6,8 @@
 import { tx } from '../db.js'
 import { syncStudentDeal } from './sales.js'
 import { syncStudentPlan } from './plans.js'
+import { distributeWaiting } from './distribution.js'
+import { loadRules } from './rules.js'
 
 const HANDLERS = {
   // each of the two checks its own switch
@@ -13,6 +15,8 @@ const HANDLERS = {
     await syncStudentDeal(db, tenantId, entityId)
     await syncStudentPlan(db, tenantId, entityId)
   },
+  // somebody came on the line: the requests that waited are given out
+  'crm.line': async (db, tenantId) => distributeWaiting(db, tenantId, await loadRules(db, tenantId)),
 }
 const BATCH = 200
 const KEEP_DAYS = 7

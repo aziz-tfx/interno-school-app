@@ -13,15 +13,40 @@
 //                (shared/stageFields.js)
 //   payment_plans  schedules of payments: only a missed date makes a debtor,
 //                «Контроль постоплат» is moved by the system (crm/plans.js)
+//
+// Automation (docs/ТЗ_CRM.md, section 9); the parameters and their limits are
+// in shared/crmRules.js, params.since — when the rule was turned on:
+//   distribution   new requests go in turn to the managers on the line; a
+//                  repeat client — to the manager they had (crm/distribution.js)
+//   no_answer      an unanswered request goes to the next manager
+//   auto_in_work   «Взято в работу» after a real call or message (crm/touch.js)
+//   response_time  the first answer is a call or a message, not a note, and is
+//                  measured in working time
+//   lessons        open lessons: bookings, reminders, no-shows (crm/lessons.js)
+//   return_leads   «Возврат лидов» (crm/returns.js)
+//   missed_calls   a missed call sets a task (crm/watch.js)
+//   stuck          deals standing longer than the norm of the stage (crm/watch.js)
+//   work_hours     not a switch: params.hours, the school's working week
 
-export const RULE_KEYS = ['auto_stages', 'access', 'dedupe', 'next_task', 'stage_fields', 'payment_plans']
+import { DEFAULT_HOURS } from '../../shared/workTime.js'
+import { defaultParams } from '../../shared/crmRules.js'
+
+export const AUTOMATION_KEYS = ['distribution', 'no_answer', 'auto_in_work', 'response_time', 'lessons', 'return_leads', 'missed_calls', 'stuck']
+export const RULE_KEYS = ['auto_stages', 'access', 'dedupe', 'next_task', 'stage_fields', 'payment_plans', ...AUTOMATION_KEYS, 'work_hours']
 
 /** { auto_stages: { enabled, params }, access: …, dedupe: … } */
 export async function loadRules(db, tenantId) {
   const { rows } = await db.query('SELECT key, enabled, params, updated_at FROM crm_rules WHERE tenant_id = $1', [tenantId])
   const byKey = Object.fromEntries(rows.map(r => [r.key, { enabled: r.enabled, params: r.params, updatedAt: r.updated_at }]))
-  return Object.fromEntries(RULE_KEYS.map(k => [k, byKey[k] || { enabled: false, params: {} }]))
+  return Object.fromEntries(RULE_KEYS.map(k => {
+    const r = byKey[k] || { enabled: false, params: {} }
+    return [k, { ...r, params: { ...defaultParams(k), ...r.params } }]
+  }))
 }
+
+export const workHours = (rules) => rules.work_hours.params.hours || DEFAULT_HOURS
+/** Did it happen after the rule was turned on? Rules leave the past alone. */
+export const sinceRule = (rule, at) => new Date(at).getTime() >= (Date.parse(rule.params.since || '') || 0)
 
 export async function setRule(db, tenantId, key, enabled, params, userId) {
   await db.query(

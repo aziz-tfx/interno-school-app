@@ -2,6 +2,7 @@
 //
 //   GET   /api/crm/settings                 switches + what this person may do
 //   PATCH /api/crm/settings                 { autoStages, access, dedupe, nextTask, stageFields, paymentPlans }   (owner, admin)
+//   The automation rules: automation.js
 //   GET   /api/crm/mapping                  current stages and the suggested mapping
 //   POST  /api/crm/mapping                  apply it
 //   GET   /api/crm/loss-reasons, POST, PATCH/DELETE /api/crm/loss-reasons/:id
@@ -16,6 +17,8 @@ import { mappingState, applyMapping } from '../../crm/stages.js'
 import { POSTPAY_STAGES, releasePostpay } from '../../crm/plans.js'
 import { codedPipeline, salesCheck } from '../../crm/sales.js'
 import { listReasons, mapReason } from '../../crm/lossReasons.js'
+import { workHours } from '../../crm/rules.js'
+import { automationView } from './automation.js'
 import { crmGuards } from './guard.js'
 
 const SWITCHES = { autoStages: 'auto_stages', access: 'access', dedupe: 'dedupe', nextTask: 'next_task', stageFields: 'stage_fields', paymentPlans: 'payment_plans' }
@@ -33,6 +36,7 @@ export default async function crmSettingsRoutes(app, { pool }) {
     access: rules.access.enabled, dedupe: rules.dedupe.enabled,
     nextTask: rules.next_task.enabled, stageFields: rules.stage_fields.enabled,
     paymentPlans: rules.payment_plans.enabled, paymentPlansSince: rules.payment_plans.params.since || null,
+    automation: automationView(rules), workHours: workHours(rules),
     can: {
       write: !scope.readOnly, assign: scope.canAssign, configure: scope.canConfigure, editReasons: scope.canEditReasons,
       export: scope.canExport, delete: scope.canDelete, seeMoney: !scope.hideMoney,
@@ -157,6 +161,10 @@ export default async function crmSettingsRoutes(app, { pool }) {
 
   app.patch('/api/crm/loss-reasons/:id', { ...reasons, schema: reasonSchema() }, async (req) => {
     const b = req.body || {}
+    if (b.returnable) {
+      const { rows: [never] } = await pool.query(`SELECT 1 FROM crm_loss_reasons WHERE id = $1 AND tenant_id = $2 AND code = 'never'`, [oneReason(req), T(req)])
+      if (never) throw badRequest('Клиентов, которые просили не беспокоить, возвращать нельзя')
+    }
     const { rows: [r] } = await pool.query(
       `UPDATE crm_loss_reasons SET name_ru = coalesce($3, name_ru), name_uz = coalesce($4, name_uz), returnable = coalesce($5, returnable),
          return_after_days = CASE WHEN $6 THEN $7 ELSE return_after_days END, needs_comment = coalesce($8, needs_comment), sort = coalesce($9, sort)

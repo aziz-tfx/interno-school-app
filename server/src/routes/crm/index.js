@@ -24,6 +24,8 @@ import { redactLead, redactActivity, redactTask } from '../../crm/access.js'
 import { crmGuards } from './guard.js'
 import { funnelReport, insightsReport } from '../../crm/analytics.js'
 import { FORMATS, LANGUAGES } from '../../../shared/stageFields.js'
+import { bookingsOf, mapBooking } from '../../crm/lessons.js'
+import { attemptsOf, returnHistory } from '../../crm/returns.js'
 import { isUuid, DATE_RE, leadFilters, leadWhere, leadOrder } from '../../crm/leadQuery.js'
 
 // Body schemas: wrong types become a 400 with a message instead of a 500
@@ -41,6 +43,7 @@ const LEAD_PROPS = {
   custom: { type: 'object' },
   fields: { type: 'object' },
   lossReason: { type: ['string', 'null'], maxLength: 500 },
+  returnOn: { type: ['string', 'null'], pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
   lossReasonId: id, lossComment: { type: ['string', 'null'], maxLength: 500 },
   note: { type: ['string', 'null'], maxLength: 5000 },
 }
@@ -224,13 +227,24 @@ export default async function crmRoutes(app, { pool }) {
 
   app.get('/api/crm/leads/:id', crm, async (req) => {
     const lead = await getLeadRow(pool, T(req), uuidParam(req), { scope: req.crm.scope })
-    const [contact, tasks] = await Promise.all([
+    const [contact, tasks, bookings, returned, attempts] = await Promise.all([
       lead.contact_id
         ? pool.query('SELECT * FROM crm_contacts WHERE id = $1', [lead.contact_id]).then(r => r.rows[0])
         : null,
       pool.query('SELECT * FROM crm_tasks WHERE lead_id = $1 ORDER BY done_at NULLS FIRST, due_at', [lead.id]).then(r => r.rows),
+      bookingsOf(pool, lead.id),
+      lead.parent_lead_id ? returnHistory(pool, lead) : null,
+      lead.parent_lead_id ? attemptsOf(pool, lead.id) : null,
     ])
-    return { ...redactLead(req.crm.scope, { ...mapLead(lead), contact: contact ? mapContact(contact) : null }), tasks: tasks.map(t => redactTask(req.crm.scope, mapTask(t))) }
+    const { scope } = req.crm
+    // the refusal this client comes from: what they wanted, why they left, what was offered
+    const history = returned && {
+      ...returned, attempts, ...(scope.hideMoney && { amount: null }),
+      notes: returned.notes.map(n => ({ at: n.at, body: redactActivity(scope, { body: n.body, meta: {} }).body })),
+    }
+    return {
+      bookings: bookings.map(mapBooking), returned: history,
+      ...redactLead(req.crm.scope, { ...mapLead(lead), contact: contact ? mapContact(contact) : null }), tasks: tasks.map(t => redactTask(req.crm.scope, mapTask(t))) }
   })
 
   // 201 — a new deal; 200 with existing: true — the client already has an

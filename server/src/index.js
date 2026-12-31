@@ -10,6 +10,7 @@ import { resolvePayme } from './vercel/_lib/tenantConfig.js'
 import { syncAllCalls } from './routes/crm/telephony.js'
 import { startOutboxWorker } from './crm/outbox.js'
 import { startPlansScheduler } from './crm/plansDaily.js'
+import { startRulesScheduler } from './crm/watch.js'
 import { pullAllDevices } from './routes/timeclock.js'
 
 // A background job (amoCRM mirror, AI agent sweep, calls sync…) whose promise
@@ -79,6 +80,8 @@ setInterval(async () => {
 startOutboxWorker(pool, app.log)
 // Payment schedules: what a new day changes, reminders to students (crm/plansDaily.js)
 startPlansScheduler(pool, reminders, app.log)
+// Distribution, no answer, lessons, returns, stuck deals (crm/watch.js)
+startRulesScheduler(pool, reminders, app.log)
 
 // Face terminals the server can reach: fetch recognitions the push missed
 // (office internet down, server restarting). Terminals without an address

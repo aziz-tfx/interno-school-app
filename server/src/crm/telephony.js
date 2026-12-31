@@ -14,6 +14,7 @@
 import { tx } from '../db.js'
 import { normalizePhone } from '../lib/phone.js'
 import { addActivity, createLead } from './service.js'
+import { loadRules } from './rules.js'
 import { classifyCall } from '../vercel/onpbx/calls.js'
 
 const OVERLAP_SEC = 10 * 60
@@ -37,6 +38,7 @@ export async function storeCalls(pool, tenantId, calls, { autoLeads = false } = 
   const { rows: emps } = await pool.query(
     `SELECT id, data->>'pbxExt' AS ext FROM employees WHERE tenant_id = $1 AND coalesce(data->>'pbxExt', '') <> ''`, [tenantId]
   )
+  const rules = await loadRules(pool, tenantId)
   const byExt = Object.fromEntries(emps.map(e => [String(e.ext).trim(), e.id]))
 
   for (const call of calls) {
@@ -67,7 +69,8 @@ export async function storeCalls(pool, tenantId, calls, { autoLeads = false } = 
       if (!contactId && autoLeads && c.type === 'incoming') {
         const lead = await createLead(db, tenantId, {
           source: 'call', title: `Звонок +${phone}`, contact: { name: '', phone },
-          responsibleId: byExt[c.ext] || null, createdAt: startedAt,
+          // a missed call belongs to nobody yet: with the distribution on it goes to whoever is on the line
+          responsibleId: (c.answered || !rules.distribution.enabled) && byExt[c.ext] || null, createdAt: startedAt,
         })
         leadId = lead.id
         contactId = lead.contact_id

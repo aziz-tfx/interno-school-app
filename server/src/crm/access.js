@@ -132,7 +132,10 @@ function createScope(perms, me, branches) {
     return `(${any.join(' OR ')})`
   }
 
-  return { ...perms, me, lead, contact, task, payer }
+  /** Is it a branch this person works with (any spelling)? For lessons. */
+  const seesBranch = (id) => perms.all || !branches || branches.any || !id || branches.refs.includes(id)
+
+  return { ...perms, me, lead, contact, task, payer, seesBranch }
 }
 
 /** Throws unless this person may make this change to the deal. */

@@ -28,6 +28,8 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tx } from '../db.js'
+import { loadRules } from '../crm/rules.js'
+import { cameThroughDoor } from '../crm/distribution.js'
 import { isStudent } from '../collections.js'
 import { badRequest, forbidden, notFound, HttpError } from '../lib/errors.js'
 import {
@@ -67,7 +69,15 @@ export async function recordAccess(db, { tenantId, deviceId, employeeNo, name, a
     VALUES ($1, $2, $3, $4, $5, $6, 'device', $7)
     ON CONFLICT (device_id, employee_no, at) WHERE device_id IS NOT NULL DO NOTHING`,
   [tenantId, staff?.employee_id || null, no, name || null, deviceId, at, verifyMode || null])
+  if (rowCount && staff) await atWork(db, tenantId, staff.employee_id, at)
   return rowCount > 0
+}
+
+/** The CRM puts a manager who has come to work on the line; its trouble is not the door's. */
+async function atWork(db, tenantId, employeeId, at) {
+  try {
+    await cameThroughDoor(db, tenantId, employeeId, new Date(at), await loadRules(db, tenantId))
+  } catch (err) { console.error('crm line: door event not handled:', err.message) }
 }
 
 /** Fetch the terminal's log for a period into timeclock_events */
