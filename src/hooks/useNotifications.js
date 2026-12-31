@@ -154,7 +154,7 @@ export default function useNotifications() {
           id: `pay_due:${e.student.id}:${e.nextPaymentDate}`, kind: e.daysUntil === 0 ? 'pay_today' : 'pay_overdue',
           at: `${e.nextPaymentDate.slice(0, 10)}T09:00:00`, to: `/students?q=${encodeURIComponent(e.student.name || '')}`,
           title: t(e.daysUntil === 0 ? 'notif.pay_today' : 'notif.pay_overdue', { name: e.student.name || '' }),
-          text: [formatSum(e.debt), e.student.group].filter(Boolean).join(' · '),
+          text: [formatSum(e.due), e.student.group].filter(Boolean).join(' · '),
         })
       }
       const rest = [...overflow, ...old]
@@ -162,7 +162,7 @@ export default function useNotifications() {
         out.push({
           id: `pay_overdue_sum:${today}`, kind: 'pay_overdue', at: `${today}T08:00:00`, to: '/finance',
           title: t('notif.pay_overdue_sum', { count: rest.length }),
-          text: t('notif.total_sum', { sum: shortSum(rest.reduce((s, e) => s + e.debt, 0)) }),
+          text: t('notif.total_sum', { sum: shortSum(rest.reduce((s, e) => s + e.due, 0)) }),
         })
       }
 

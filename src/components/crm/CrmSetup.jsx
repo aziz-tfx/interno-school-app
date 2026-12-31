@@ -8,7 +8,10 @@ import { crm, dataName } from '../../backend/crm'
 import { tr as t } from '../../i18n'
 import { toast } from '../Toaster'
 import { useLanguage } from '../../contexts/LanguageContext'
-import { Spinner, Failed } from './common'
+import { Spinner, Failed, primaryBtn } from './common'
+import Modal from '../Modal'
+import { TransferReport } from './CrmPayments'
+import { forgetPlansStatus } from '../../backend/paymentPlans'
 
 const inputCls = 'px-3 py-2 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 const primaryCls = 'px-4 py-2 rounded-xl text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40'
@@ -119,19 +122,26 @@ export function FunnelMapping({ onApplied }) {
   )
 }
 
-const RULES = ['autoStages', 'access', 'dedupe', 'nextTask', 'stageFields']
+const RULES = ['autoStages', 'paymentPlans', 'access', 'dedupe', 'nextTask', 'stageFields']
 
 export function CrmRules({ settings, onSettings }) {
   const [busy, setBusy] = useState(null)
   const [needsMapping, setNeedsMapping] = useState(false)
+  const [confirming, setConfirming] = useState(false) // payment schedules: first the trial run of the transfer
   if (!settings) return <Spinner />
-  const toggle = async (key) => {
+  const toggle = async (key, sure = false) => {
+    if (key === 'paymentPlans' && !sure) {
+      if (!settings.paymentPlans) return setConfirming(true)
+      if (!window.confirm(t('crm.rules.paymentPlans_off'))) return
+    }
+    setConfirming(false)
     setBusy(key)
     try {
       onSettings(await crm.updateSettings({ [key]: !settings[key] }))
+      if (key === 'paymentPlans') forgetPlansStatus()
     } catch (err) {
       toast(err.message, 'error')
-      if (key === 'autoStages' && err.status === 400) setNeedsMapping(true)
+      if ((key === 'autoStages' || key === 'paymentPlans') && err.status === 400) setNeedsMapping(true)
     }
     setBusy(null)
   }
@@ -146,14 +156,32 @@ export function CrmRules({ settings, onSettings }) {
           <span className="min-w-0">
             <span className="block text-sm font-semibold text-slate-800">{t(`crm.rules.${key}`)}</span>
             <span className="block text-sm text-slate-500 mt-0.5">{t(`crm.rules.${key}_text`)}</span>
-            {key === 'autoStages' && settings.autoStages && settings.autoStagesSince && (
-              <span className="block text-xs text-slate-400 mt-1">{t('crm.rules.since', { date: new Date(settings.autoStagesSince).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) })}</span>
+            {settings[key] && settings[`${key}Since`] && (
+              <span className="block text-xs text-slate-400 mt-1">{t('crm.rules.since', { date: new Date(settings[`${key}Since`]).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) })}</span>
             )}
           </span>
         </label>
       ))}
       <p className="text-xs text-slate-500">{t('crm.rules.note')}</p>
+      {confirming && <TransferDialog onClose={() => setConfirming(false)} onConfirm={() => toggle('paymentPlans', true)} />}
     </div>
+  )
+}
+
+/** What happens to today's debts, before anything is written. */
+function TransferDialog({ onClose, onConfirm }) {
+  const [data, error, load] = useLoaded(crm.transferReport)
+  return (
+    <Modal isOpen closeOnEscape onClose={onClose} title={t('crm.tr.title')}>
+      <div className="space-y-4">
+        <p className="text-sm text-slate-600">{t('crm.tr.text')}</p>
+        {error ? <Failed error={error} onRetry={load} /> : !data ? <Spinner className="py-8" /> : <TransferReport data={data} />}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl text-sm text-slate-600 hover:bg-slate-100">{t('crm.tr.not_now')}</button>
+          <button type="button" disabled={!data} onClick={onConfirm} className={primaryBtn}>{t('crm.tr.enable')}</button>
+        </div>
+      </div>
+    </Modal>
   )
 }
 

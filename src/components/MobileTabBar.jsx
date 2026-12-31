@@ -6,6 +6,7 @@ import {
   ClipboardCheck, BarChart3, BookOpen, PenTool, Wallet, Menu, Users,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
+import { useCrmAllowed } from '../backend/paymentPlans'
 import { useLanguage } from '../contexts/LanguageContext'
 import { USE_SERVER } from '../backend/api'
 import { haptic } from '../utils/telegramWebApp'
@@ -28,7 +29,7 @@ const L = {
   menu: ['Меню', 'Menyu'],
 }
 
-function tabsFor(user, hasPermission) {
+function tabsFor(user, hasPermission, crmAllowed) {
   if (user.role === 'student') {
     return [
       { to: '/', icon: BarChart3, label: 'overview' },
@@ -46,7 +47,7 @@ function tabsFor(user, hasPermission) {
       ]
     : [
         { to: '/', icon: LayoutDashboard, label: 'home' },
-        ...(USE_SERVER ? [{ to: '/crm', icon: SquareKanban, label: 'crm', perm: 'crm' }] : []),
+        ...(USE_SERVER && crmAllowed ? [{ to: '/crm', icon: SquareKanban, label: 'crm' }] : []),
         { to: '/students', icon: GraduationCap, label: 'students', perm: 'students' },
         { to: '/finance', icon: DollarSign, label: 'sales', perm: 'finance' },
         { to: '/schedule', icon: Calendar, label: 'schedule', perm: 'schedule' },
@@ -61,6 +62,7 @@ export default function MobileTabBar({ onMenuClick, menuOpen }) {
   const { user, hasPermission } = useAuth()
   const { language } = useLanguage()
   const location = useLocation()
+  const { allowed: crmAllowed } = useCrmAllowed()
   if (!user) return null
 
   const label = (key) => L[key][language === 'uz' ? 1 : 0]
@@ -83,7 +85,7 @@ export default function MobileTabBar({ onMenuClick, menuOpen }) {
       className="mobile-tabbar md:hidden fixed bottom-0 inset-x-0 z-40 glass-strong border-t border-white/40 px-1.5 pt-1"
     >
       <div className="flex items-stretch gap-0.5 h-14">
-        {tabsFor(user, hasPermission).map(({ to, icon: Icon, label: key }) => {
+        {tabsFor(user, hasPermission, crmAllowed).map(({ to, icon: Icon, label: key }) => {
           const active = isActive(to)
           return (
             <NavLink key={to} to={to} end onClick={() => haptic('select')} className={itemClass(active)}

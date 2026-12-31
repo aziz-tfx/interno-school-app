@@ -13,6 +13,7 @@ import {
 import { resolveStudentGroups } from '../../utils/lessonAccess'
 import LMSAnalytics from './LMSAnalytics'
 import { toast } from '../../components/Toaster'
+import { lmsOpen } from '../../utils/paymentPlan'
 
 // Runs one async save at a time (no double submits); toasts on failure.
 function useSaving() {
@@ -811,7 +812,7 @@ export default function LMSDashboard() {
     if (!myStudent) return false
     if (lmsExpired) return false
     if (contractUnsigned) return false
-    return myStudent.lmsAccess === true && myStudent.status === 'active'
+    return lmsOpen(myStudent)
   }, [isStudent, myStudent, lmsExpired, contractUnsigned])
 
   const isBlocked = isStudent && !hasLmsAccess

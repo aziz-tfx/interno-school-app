@@ -5,6 +5,8 @@ import { useLanguage } from '../contexts/LanguageContext'
 import { sameBranch } from '../utils/branchMatch'
 import { toast } from './Toaster'
 import { AlertTriangle, Users, Wifi } from 'lucide-react'
+import { tr } from '../i18n'
+import { hasSchedule } from '../utils/paymentPlan'
 
 const STATUSES = [
   { value: 'active', key: 'studentForm.status_active' },
@@ -98,6 +100,7 @@ export default function StudentForm({ student, onClose }) {
     e.preventDefault()
     if (saving) return
     if (capacityWarning && form.learningFormat === 'Оффлайн') return
+    if (isEdit && hasSchedule(student) && (Number(form.totalCoursePrice) || 0) !== (Number(student.totalCoursePrice) || 0) && !window.confirm(tr('plan.price_confirm'))) return
 
     const data = {
       ...form,

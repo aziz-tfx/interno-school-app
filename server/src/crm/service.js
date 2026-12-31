@@ -277,7 +277,8 @@ function assertManualStage(rules, stage) {
   if (rules.auto_stages.enabled && stage.pipeline_code === 'sales' && SYSTEM_STAGES[stage.code]) {
     throw badRequest(`На этап «${stage.name}» сделку переводит система по оплате и договору`)
   }
-  if (rules.payment_plans.enabled && stage.pipeline_code === 'postpay') {
+  // closing by hand is for deals left from amo; a deal with a schedule is stopped in updateLead
+  if (rules.payment_plans.enabled && stage.pipeline_code === 'postpay' && stage.kind !== 'lost') {
     throw badRequest(POSTPAY_MOVES)
   }
 }

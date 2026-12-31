@@ -15,7 +15,7 @@ function readDismissed(studentId) {
 
 export default function useStudentNotifications({
   studentId, lessons = [], assignments = [], submissions = [],
-  announcements = [], payments = [], coursePrice = 0, messages = [],
+  announcements = [], payments = [], coursePrice = 0, nextPaymentDate, messages = [],
 }) {
   const [dismissed, setDismissed] = useState(() => readDismissed(studentId))
 
@@ -71,7 +71,7 @@ export default function useStudentNotifications({
     const debt = Math.max(0, coursePrice - totalPaid)
     if (debt > 0) {
       const lastPay = payments.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0]
-      const nextDate = lastPay?.nextPaymentDate
+      const nextDate = nextPaymentDate === undefined ? lastPay?.nextPaymentDate : nextPaymentDate
       list.push({
         id: `payment_${nextDate || 'due'}`,
         type: 'payment',
@@ -135,7 +135,7 @@ export default function useStudentNotifications({
     return list
       .map(n => ({ ...n, read: dismissed.includes(n.id) }))
       .sort((a, b) => (b.ts || '').localeCompare(a.ts || ''))
-  }, [studentId, lessons, assignments, submissions, announcements, payments, coursePrice, messages, dismissed])
+  }, [studentId, lessons, assignments, submissions, announcements, payments, coursePrice, nextPaymentDate, messages, dismissed])
 
   const unreadCount = notifications.filter(n => !n.read).length
 

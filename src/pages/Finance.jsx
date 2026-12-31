@@ -22,6 +22,7 @@ import { fetchAmoPerformance, fetchAmoPerformanceV2, fetchAmoCalls } from '../ut
 import useAmoLive from '../hooks/useAmoLive'
 import { sameBranch } from '../utils/branchMatch'
 import { computeCountedSaleIds } from '../utils/countedSales'
+import { collectsFrom, isTerminated } from '../utils/paymentPlan'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────
 // formatRevenue is defined inside the component to access t()
@@ -660,7 +661,7 @@ export default function Finance() {
         // ROP / branch director: only their own branch
         if ((isRop || isBranchDirector) && user?.branch !== 'all' && !sameBranch(s.branch, user?.branch, branches)) return false
         const price = s.totalCoursePrice || 0
-        if (price <= 0) return false
+        if (price <= 0 || isTerminated(s)) return false
         const paid = getStudentIncome(s.id)
           .reduce((sum, p) => sum + (p.amount || 0), 0)
         return paid > 0 && paid < price
@@ -683,8 +684,8 @@ export default function Finance() {
       // Sales reps only see THEIR OWN expected installments
       .filter(s => {
         if (!isSales) return true
-        return (user?.managerId && s.responsibleManagerId === user.managerId) ||
-               (user?.id && s.responsibleCreatorId === user.id)
+        return collectsFrom(s, user) ?? ((user?.managerId && s.responsibleManagerId === user.managerId) ||
+               (user?.id && s.responsibleCreatorId === user.id))
       })
       .sort((a, b) => a.daysUntil - b.daysUntil)
   }, [students, payments, branchFilter, isSales, isRop, isBranchDirector, user, branches])

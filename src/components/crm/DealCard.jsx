@@ -9,7 +9,7 @@ import {
   ArrowLeft, X, MoreHorizontal, Maximize2, Link2, Trash2, CreditCard, Copy, Check, Plus, Undo2, Hand,
   Paperclip, Download, FileText, Loader, ChevronDown, ChevronRight, StickyNote,
 } from 'lucide-react'
-import { crm, sourceMeta, formatPhone, formatDateTime, formatDue, dueState, duration, bookingGaps, dataName, writeLinks, DUE_TEXT } from '../../backend/crm'
+import { crm, sourceMeta, formatPhone, formatDateTime, formatDue, dueState, duration, bookingGaps, dataName, isPostpay, writeLinks, DUE_TEXT, taskText } from '../../backend/crm'
 import { useAuth } from '../../contexts/AuthContext'
 import { useData } from '../../contexts/DataContext'
 import { FORMATS, LANGUAGES } from '../../utils/stageFields'
@@ -17,8 +17,9 @@ import { normalizePhone } from '../../utils/phone'
 import { sameBranch } from '../../utils/branchMatch'
 import { tr as t } from '../../i18n'
 import { toast } from '../Toaster'
-import { StudentSnapshot } from '../ClientCard'
+import { StudentSnapshot, OpenProfile } from '../ClientCard'
 import ActivityItem from './ActivityItem'
+import PlanBlock from './PlanBlock'
 import { TextField, SelectField, CustomField } from './Fields'
 import { NextTaskDialog, TaskFields, emptyTask, taskBody, taskReady } from './TaskDialogs'
 import { useLive } from './useLive'
@@ -53,7 +54,7 @@ export function DealPanel({ onClose, ...props }) {
 
 const TABS = ['next', 'history', 'about']
 
-export default function DealCard({ leadId, panel = false, reloadKey, onClose, onOpenPage, onOpenLead, onOpenContact, onMove, onPickStage, onSale, onChanged }) {
+export default function DealCard({ leadId, panel = false, reloadKey, onClose, onOpenPage, onOpenLead, onOpenContact, onMove, onPickStage, stageLocked, onSale, canPay, onChanged }) {
   const { me, can, pipelines, allStages, people, settings, staff } = useCrm()
   const { hasPermission } = useAuth()
   const { students, getStudentById, getStudentIncome, payments } = useData()
@@ -113,6 +114,9 @@ export default function DealCard({ leadId, panel = false, reloadKey, onClose, on
   const openTasks = (lead.tasks || []).filter(x => !x.doneAt)
   const isOpen = stage?.kind === 'open'
   const name = contact?.name || lead.title || t('crm.no_name')
+  // the schedule moves this deal and sets its tasks
+  const plan = !!settings?.paymentPlans && isPostpay(lead) && !!lead.studentId
+  const pay = can.write && (!plan || canPay) ? () => onSale(lead) : null
 
   /** Rejects when not saved: the field shows why. */
   const save = async (patch) => {
@@ -126,7 +130,7 @@ export default function DealCard({ leadId, panel = false, reloadKey, onClose, on
     return attempt(() => save({ responsibleId: me, ...(next && { stageId: next.id }) }), t('crm.today.taken'))
   }
   const finishTask = (task) => {
-    if (isOpen && openTasks.length === 1) setClosing(task)
+    if (isOpen && !plan && openTasks.length === 1) setClosing(task)
     else attempt(() => crm.updateTask(task.id, { done: true }), t('crm.task.closed'))
   }
   const remove = () => {
@@ -137,7 +141,7 @@ export default function DealCard({ leadId, panel = false, reloadKey, onClose, on
   const move = (s) => onMove(lead, s)
 
   const blocks = {
-    next: <NextBlock {...{ lead, stage, openTasks, student, staff, me, can, people }} onFinish={finishTask} reload={reload}
+    next: <NextBlock {...{ lead, stage, openTasks, student, staff, me, can, people, plan }} onPay={pay} onChanged={onChanged} onFinish={finishTask} reload={reload}
       onUndo={(task) => attempt(() => crm.updateTask(task.id, { done: false }))} />,
     history: <HistoryBlock {...{ lead, activities, studentPayments, allStages, people, can }} reload={reload} onOpenLead={onOpenLead} />,
     about: <AboutBlock {...{ lead, files, save, copy, reload }} onOpenContact={onOpenContact} />,
@@ -152,14 +156,14 @@ export default function DealCard({ leadId, panel = false, reloadKey, onClose, on
               <h2 className="text-base md:text-lg font-bold text-slate-900 truncate leading-tight">{name}</h2>
               <p className="text-xs text-slate-500 truncate">
                 {contact?.phones?.[0] && <button type="button" onClick={() => copy(`+${contact.phones[0]}`)} title={t('crm.copy')} className="hover:text-slate-900">{formatPhone(contact.phones[0])}</button>}
-                {contact?.phones?.[0] && ' · '}{sourceMeta(lead.source).label} · {formatDateTime(lead.createdAt)}
+                {contact?.phones?.[0] && ' · '}{lead.source && `${sourceMeta(lead.source).label} · `}{formatDateTime(lead.createdAt)}
               </p>
             </div>
             <div className="flex gap-2 max-md:order-last max-md:w-full">
               <CallButton contact={contact} look="head" />
               <WriteButton contact={contact} source={lead.source} look="head" />
-              {can.write && (
-                <button type="button" onClick={() => onSale(lead)} className="inline-flex items-center justify-center gap-1.5 rounded-xl text-sm font-medium px-3.5 py-2 max-md:flex-1 max-md:px-2 bg-emerald-600 text-white hover:bg-emerald-700">
+              {pay && !plan && (
+                <button type="button" onClick={pay} className="inline-flex items-center justify-center gap-1.5 rounded-xl text-sm font-medium px-3.5 py-2 max-md:flex-1 max-md:px-2 bg-emerald-600 text-white hover:bg-emerald-700">
                   <CreditCard size={16} className="shrink-0" /> <span>{t('crm.pay')}</span>
                 </button>
               )}
@@ -178,7 +182,7 @@ export default function DealCard({ leadId, panel = false, reloadKey, onClose, on
             {can.write && !lead.responsibleId && isOpen && (
               <button type="button" onClick={take} className={`${primaryBtn} !py-1.5 !px-3 shrink-0`}><Hand size={15} /> {t('crm.take')}</button>
             )}
-            <StageStrip pipeline={pipeline} lead={lead} stage={stage} disabled={!can.write} onMove={move} onPick={() => onPickStage(lead)} />
+            <StageStrip pipeline={pipeline} lead={lead} stage={stage} disabled={!can.write} locked={(s) => !!stageLocked?.(lead, s)} onMove={move} onPick={() => onPickStage(lead)} />
           </div>
           <div role="tablist" className="md:hidden flex gap-1 bg-slate-100 rounded-xl p-1">
             {TABS.map(id => (
@@ -212,31 +216,32 @@ export default function DealCard({ leadId, panel = false, reloadKey, onClose, on
 }
 
 // ─── Stage strip ────────────────────────────────────────────────────────
-function StageStrip({ pipeline, lead, stage, disabled, onMove, onPick }) {
+function StageStrip({ pipeline, lead, stage, disabled, locked, onMove, onPick }) {
   const strip = useRef(null)
   useEffect(() => {
     const now = strip.current?.querySelector('[aria-current]')
     if (now) strip.current.scrollTo({ left: now.offsetLeft - strip.current.offsetLeft - 80 })
   }, [lead.stageId])
   if (!pipeline) return null
+  const fixed = pipeline.stages.every(s => s.id === lead.stageId || locked(s))
   const at = pipeline.stages.findIndex(s => s.id === lead.stageId)
   return (
     <>
-      <button type="button" onClick={onPick} disabled={disabled}
+      <button type="button" onClick={onPick} disabled={disabled || fixed} title={fixed ? t('crm.pay.stage_locked') : undefined}
         className="md:hidden flex-1 min-w-0 flex items-center gap-2 px-3 py-2 rounded-xl text-sm bg-white/70 border border-slate-200 text-slate-800">
         <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: stage?.color || '#94a3b8' }} />
         <span className="flex-1 min-w-0 truncate text-left"><span className="text-slate-500">{t('crm.stage')}: </span>{dataName(stage?.name) || '—'}</span>
-        <ChevronDown size={16} className="shrink-0 text-slate-400" />
+        {!fixed && <ChevronDown size={16} className="shrink-0 text-slate-400" />}
       </button>
-      <div ref={strip} role="group" aria-label={t('crm.stages')} className="max-md:hidden flex-1 min-w-0 flex gap-1 overflow-x-auto no-scrollbar">
+      <div ref={strip} role="group" aria-label={t('crm.stages')} title={fixed ? t('crm.pay.stage_locked') : undefined} className="max-md:hidden flex-1 min-w-0 flex gap-1 overflow-x-auto no-scrollbar">
         {pipeline.stages.map((s, i) => {
           const now = s.id === lead.stageId
           const passed = i < at && s.kind === 'open' && stage?.kind !== 'lost'
           const tone = now ? 'text-white border-transparent font-medium'
             : passed ? 'bg-blue-50 text-blue-700 border-transparent'
-              : `bg-white/70 border-slate-200 hover:bg-white ${s.kind === 'won' ? 'text-emerald-700' : s.kind === 'lost' ? 'text-red-600' : 'text-slate-600'}`
+              : `bg-white/70 border-slate-200 ${locked(s) ? '' : 'hover:bg-white'} ${s.kind === 'won' ? 'text-emerald-700' : s.kind === 'lost' ? 'text-red-600' : 'text-slate-600'}`
           return (
-            <button key={s.id} type="button" disabled={disabled || now} aria-current={now ? 'step' : undefined} onClick={() => onMove(s)}
+            <button key={s.id} type="button" disabled={disabled || now || locked(s)} aria-current={now ? 'step' : undefined} onClick={() => onMove(s)}
               className={`flex-1 shrink-0 whitespace-nowrap px-2.5 py-1.5 !rounded-md text-xs border transition-colors ${tone}`}
               style={now ? { background: s.color || '#6161ff' } : undefined}>
               {dataName(s.name)}
@@ -249,7 +254,7 @@ function StageStrip({ pipeline, lead, stage, disabled, onMove, onPick }) {
 }
 
 // ─── «Дальше»: tasks, payment and contract ──────────────────────────────
-function NextBlock({ lead, stage, openTasks, student, staff, me, can, people, onFinish, onUndo, reload }) {
+function NextBlock({ lead, stage, openTasks, student, staff, me, can, people, plan, onPay, onChanged, onFinish, onUndo, reload }) {
   const { reasonName } = useCrm()
   const [form, setForm] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -269,10 +274,11 @@ function NextBlock({ lead, stage, openTasks, student, staff, me, can, people, on
   }
   return (
     <>
+      {plan && <PlanBlock studentId={lead.studentId} onPay={onPay} onChanged={() => { reload(); onChanged() }} />}
       {gaps.length > 0 && <p className="text-sm text-amber-800 bg-amber-50 rounded-xl px-3 py-2">{t('crm.deal_gaps', { list: gaps.join(', ') })}</p>}
       {stage?.kind === 'lost' && lead.lossReason && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{t('crm.deal_lost', { reason: reasonName(lead.lossReason) })}</p>}
 
-      {openTasks.length === 0 && !form && (
+      {openTasks.length === 0 && !form && !plan && (
         <p className={`text-sm rounded-xl px-3 py-2 ${stage?.kind === 'open' ? 'text-red-600 bg-red-50' : 'text-slate-500 bg-white/50'}`}>{t('crm.no_task')}</p>
       )}
       {openTasks.map(x => {
@@ -280,7 +286,7 @@ function NextBlock({ lead, stage, openTasks, student, staff, me, can, people, on
         return (
           <div key={x.id} className="flex items-start gap-2 rounded-xl bg-white/70 border border-slate-200 p-3">
             <div className="flex-1 min-w-0">
-              <p className="text-sm text-slate-800 [overflow-wrap:anywhere]">{x.text}</p>
+              <p className="text-sm text-slate-800 [overflow-wrap:anywhere]">{taskText(x.text)}</p>
               <p className="text-xs text-slate-500 mt-0.5"><span className={DUE_TEXT[due]} title={t(`crm.due.${due}`)}>{formatDue(x.dueAt)}</span> · {people[x.assigneeId]?.name || '—'}</p>
             </div>
             {(can.write || x.assigneeId === me) && (
@@ -306,7 +312,7 @@ function NextBlock({ lead, stage, openTasks, student, staff, me, can, people, on
           <ul className="mt-2 space-y-1.5">
             {done.map(x => (
               <li key={x.id} className="flex items-center gap-2 text-slate-500">
-                <span className="flex-1 min-w-0 truncate line-through" title={x.text}>{x.text}</span>
+                <span className="flex-1 min-w-0 truncate line-through" title={taskText(x.text)}>{taskText(x.text)}</span>
                 {can.write && <button type="button" onClick={() => onUndo(x)} aria-label={t('crm.task.undo')} title={t('crm.task.undo')} className="p-1.5 text-slate-400 hover:text-slate-700"><Undo2 size={14} /></button>}
               </li>
             ))}
@@ -314,7 +320,7 @@ function NextBlock({ lead, stage, openTasks, student, staff, me, can, people, on
         </details>
       )}
       {/* payment, debt and contract of the same person as a student */}
-      <StudentSnapshot studentId={student?.id} phones={lead.contact?.phones} />
+      {plan ? <OpenProfile student={student} /> : <StudentSnapshot studentId={student?.id} phones={lead.contact?.phones} />}
     </>
   )
 }

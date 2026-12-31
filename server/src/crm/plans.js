@@ -263,7 +263,7 @@ async function syncTasks(db, tenantId, { plan, lead, student, ownerId, now, toda
   // What the system asked for and is no longer needed is closed by the system.
   // Tasks of a request or a refund are closed by the decision itself.
   const { rows: open } = await db.query(
-    `SELECT id, system_key FROM crm_tasks WHERE tenant_id = $1 AND lead_id = $2 AND done_at IS NULL AND system_key ~ '^(due|call|long|risk|unfreeze|remind):'`, [tenantId, lead.id])
+    `SELECT id, system_key, text FROM crm_tasks WHERE tenant_id = $1 AND lead_id = $2 AND done_at IS NULL AND system_key ~ '^(due|call|long|risk|unfreeze|remind):'`, [tenantId, lead.id])
   const alive = (key) => wanted.some(w => w.key === key || (w.prefix && key.startsWith(w.prefix)))
     || (key === `remind:${id}:${next?.date}` && stage === 'due_soon')
   const stale = open.filter(t => !alive(t.system_key))
@@ -273,7 +273,12 @@ async function syncTasks(db, tenantId, { plan, lead, student, ownerId, now, toda
   }
   for (const w of wanted) {
     // the previous call is still waiting: another one on top helps nobody
-    if (w.prefix && open.some(t => alive(t.system_key) && t.system_key.startsWith(w.prefix))) continue
+    // (after a part of the sum came in, it asks for what is left)
+    const same = open.find(t => t.system_key === w.key || (w.prefix && t.system_key.startsWith(w.prefix)))
+    if (same) {
+      if (same.text !== w.text) await db.query('UPDATE crm_tasks SET text = $2 WHERE id = $1', [same.id, w.text])
+      continue
+    }
     await systemTask(db, tenantId, { ...base, key: w.key, text: w.text, dueAt: due, assigneeId: (w.owner && ownerId) || await head() })
   }
 }
@@ -566,8 +571,8 @@ const ASKS = {
   terminate: () => 'расторгнуть договор',
 }
 
-/** Ask the head; the answer is decideRequest(). */
-export async function requestChange(db, tenantId, studentId, { type, payload, reason, authorId, synced = null, now = new Date() }) {
+/** Ask the head; the answer is decideRequest(). `decided`: a head does it, nobody is asked. */
+export async function requestChange(db, tenantId, studentId, { type, payload, reason, authorId, synced = null, decided = false, now = new Date() }) {
   synced ||= await openPlan(db, tenantId, studentId, now)
   if (!reason?.trim()) throw badRequest('Укажите причину')
   if (type === 'freeze') {
@@ -580,12 +585,13 @@ export async function requestChange(db, tenantId, studentId, { type, payload, re
     `INSERT INTO payment_plan_requests (tenant_id, plan_id, type, payload, reason, created_by) VALUES ($1, $2, $3, $4, $5, $6)
      ON CONFLICT (plan_id, type) WHERE status = 'pending' DO NOTHING RETURNING *`, [tenantId, synced.plan.id, type, JSON.stringify(payload), reason.trim(), authorId])
   if (!r) throw badRequest('Такой запрос уже ждёт решения')
+  if (decided) return { ...synced, request: r }
   const { plan, student } = synced
   await systemTask(db, tenantId, {
     key: `request:${r.id}`, leadId: plan.lead_id, assigneeId: await headOf(db, tenantId, student.branch), dueAt: new Date(now.getTime() + 4 * 3600_000),
     text: `Запрос на согласование: ${ASKS[type](payload)} — ${student.name || 'ученик'}. Причина: ${reason.trim()}`,
   })
-  await log(db, plan, authorId, `Запрос руководителю: ${ASKS[type](payload)}. ${reason.trim()}`)
+  await log(db, plan, authorId, `Запрос руководителю: ${ASKS[type](payload)} — ${reason.trim()}`)
   return { ...synced, request: r }
 }
 
@@ -597,7 +603,7 @@ export async function freezeStudent(db, synced, { days, reason, authorId, now })
   await shiftParts(db, plan.id, days)
   await db.query('UPDATE payment_plans SET frozen_from = $2, frozen_until = $3, frozen_shift = $4, promise = NULL, promise_broken = false WHERE id = $1', [plan.id, today, until, days])
   await planEvent(db, plan, 'freeze', { after: { from: today, until, days }, authorId, reason })
-  await log(db, plan, authorId, `Заморозка до ${day(until)}, сроки сдвинуты на ${days} дн.`)
+  await log(db, plan, authorId, `Заморозка до ${day(until)}, сроки сдвинуты на ${days} дн. Причина: ${reason}`)
 }
 
 /** Back before the agreed day (or from a freeze without one). */

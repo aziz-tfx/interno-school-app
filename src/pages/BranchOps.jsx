@@ -8,6 +8,7 @@ import {
 import { useAuth } from '../contexts/AuthContext'
 import { useData } from '../contexts/DataContext'
 import { sameBranch } from '../utils/branchMatch'
+import { isTerminated } from '../utils/paymentPlan'
 
 // ─── Операционка — рабочий экран администратора филиала ─────────────────
 // Ежедневный чек-лист (занятия сегодня + статус отметки посещаемости) и
@@ -158,7 +159,7 @@ export default function BranchOps() {
     let debtSum = 0, debtorCount = 0, overdueCount = 0
     for (const s of branchStudents) {
       const price = Number(s.totalCoursePrice) || 0
-      if (price <= 0) continue
+      if (price <= 0 || isTerminated(s)) continue
       const paid = getStudentIncome(s.id)
         .filter(p => !p.cancelled)
         .reduce((sum, p) => sum + (Number(p.amount) || 0), 0)

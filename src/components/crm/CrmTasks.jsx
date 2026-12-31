@@ -3,7 +3,7 @@
 import { useState, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, CheckSquare, Square } from 'lucide-react'
-import { crm, formatDue, dueState, DUE_TEXT } from '../../backend/crm'
+import { crm, formatDue, dueState, DUE_TEXT, taskText } from '../../backend/crm'
 import { tr as t } from '../../i18n'
 import { toast } from '../Toaster'
 import { useLive } from './useLive'
@@ -77,7 +77,7 @@ export default function CrmTasks({ onOpenLead }) {
                       {x.doneAt ? <CheckSquare size={18} className="text-emerald-500" /> : <Square size={18} />}
                     </button>
                     <div className="flex-1 min-w-0 py-1">
-                      <p className={`text-sm ${x.doneAt ? 'line-through text-slate-400' : 'text-slate-800'}`}>{x.text}</p>
+                      <p className={`text-sm ${x.doneAt ? 'line-through text-slate-400' : 'text-slate-800'}`}>{taskText(x.text)}</p>
                       <div className="flex flex-wrap gap-x-3 text-xs text-slate-500 mt-0.5">
                         <span className={x.doneAt ? '' : DUE_TEXT[dueState(x.dueAt)]}>{formatDue(x.dueAt)}</span>
                         {assignee !== 'me' && <span>{people[x.assigneeId]?.name || '—'}</span>}

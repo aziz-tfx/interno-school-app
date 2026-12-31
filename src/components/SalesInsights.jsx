@@ -10,6 +10,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useData } from '../contexts/DataContext'
 import { sameBranch } from '../utils/branchMatch'
 import { computeCountedSaleIds } from '../utils/countedSales'
+import { collectsFrom, isTerminated } from '../utils/paymentPlan'
 
 // ─── Role-aware sales analytics for the Finance page ────────────────────
 // Always computed for the CURRENT month (run-rate metrics don't make sense
@@ -161,7 +162,7 @@ export default function SalesInsights({ show = ['my', 'team', 'debtors', 'busine
 
   // ─── Debtors in scope (debt + overdue) ───
   const debtors = useMemo(() => {
-    let list = students.filter(s => s.status !== 'archived' && s.status !== 'frozen')
+    let list = students.filter(s => s.status !== 'archived' && s.status !== 'frozen' && !isTerminated(s))
     if (scopeBranch) list = list.filter(s => sameBranch(s.branch, scopeBranch, branches))
     return list.map(s => {
       const price = Number(s.totalCoursePrice) || 0
@@ -205,7 +206,7 @@ export default function SalesInsights({ show = ['my', 'team', 'debtors', 'busine
       const lastPay = payments
         .filter(p => p.type === 'income' && String(p.studentId) === String(s.id))
         .sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0]
-      if (lastPay && (lastPay.managerId === mid || lastPay.createdBy === user.id)) {
+      if (collectsFrom(s, user) ?? (lastPay && (lastPay.managerId === mid || lastPay.createdBy === user.id))) {
         overdueSum += s.debt
         overdueCount++
       }

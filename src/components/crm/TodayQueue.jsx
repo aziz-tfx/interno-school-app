@@ -7,7 +7,7 @@ import { useState, useMemo } from 'react'
 import { Check, Hand, CheckCircle2, CreditCard } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useData } from '../../contexts/DataContext'
-import { crm, sourceMeta, ago, formatDue, formatDateTime, formatSum, DUE_TEXT } from '../../backend/crm'
+import { crm, sourceMeta, ago, formatDue, formatDateTime, formatSum, isPostpay, DUE_TEXT, taskText } from '../../backend/crm'
 import { expectedPayments } from '../../utils/debts'
 import { normalizePhone } from '../../utils/phone'
 import { tr as t } from '../../i18n'
@@ -44,6 +44,9 @@ export default function TodayQueue({ live, who = 'me', onOpenLead, onPayment, wi
 
   if (!data) return error ? <Failed error={error} onRetry={reload} /> : <Spinner />
   const { canWrite } = data
+  // debts the CRM has already set a task for are not listed twice
+  const tasked = new Set([...data.overdue.items, ...data.today.items].filter(x => isPostpay(x.lead)).map(x => x.lead.studentId))
+  const unasked = due.filter(e => !tasked.has(e.student.id))
 
   const run = async (id, fn, message) => {
     if (busy) return
@@ -67,8 +70,9 @@ export default function TodayQueue({ live, who = 'me', onOpenLead, onPayment, wi
 
   const taskRow = (task, state) => (
     <Row key={task.id} tone={DUE_TEXT[state]} when={formatDue(task.dueAt)} name={task.lead ? nameOf(task.lead) : t('crm.today.own_task')}
-      what={task.text} owner={who !== 'me' && people[task.assigneeId]?.name} lead={task.lead} onOpen={onOpenLead}>
+      what={taskText(task.text)} owner={who !== 'me' && people[task.assigneeId]?.name} lead={task.lead} onOpen={onOpenLead}>
       {task.lead && <><CallButton contact={task.lead.contact} /><WriteButton contact={task.lead.contact} source={task.lead.source} /></>}
+      {onPayment && isPostpay(task.lead) && <PayButton onClick={() => onPayment({ id: task.lead.studentId })} />}
       {(canWrite || !task.leadId) && <DoneButton busy={busy === task.id} onClick={() => finish(task)} />}
     </Row>
   )
@@ -97,17 +101,12 @@ export default function TodayQueue({ live, who = 'me', onOpenLead, onPayment, wi
       when: ago(i.at), tone: Date.now() - Date.parse(i.at) > LATE_MIN * 60_000 ? 'text-red-600 font-medium' : 'text-amber-700 font-medium', what: about(i.lead), canTake: true,
     }))],
     ['overdue', data.overdue.total, data.overdue.items.map(x => taskRow(x, 'overdue'))],
-    ['payments', due.length, [...due].reverse().map(e => (
+    ['payments', unasked.length, [...unasked].reverse().map(e => (
       <Row key={e.student.id} tone={DUE_TEXT[e.daysUntil < 0 ? 'overdue' : 'today']}
         when={e.daysUntil === 0 ? t('crm.time.today') : e.nextPaymentDate.split('-').reverse().slice(0, 2).join('.')}
-        name={e.student.name} what={[t('crm.today.left_to_pay', { sum: formatSum(e.debt) }), e.student.group].filter(Boolean).join(' · ')}>
+        name={e.student.name} what={[t(e.due < e.debt ? 'crm.today.to_pay' : 'crm.today.left_to_pay', { sum: formatSum(e.due) }), e.student.group].filter(Boolean).join(' · ')}>
         <CallButton contact={contactOf(e.student)} /><WriteButton contact={contactOf(e.student)} />
-        {onPayment && (
-          <button type="button" onClick={() => onPayment(e.student)}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-medium px-2.5 py-2 max-md:flex-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100">
-            <CreditCard size={14} /> {t('crm.pay')}
-          </button>
-        )}
+        {onPayment && <PayButton onClick={() => onPayment(e.student)} />}
       </Row>
     ))],
     ['today', data.today.total, data.today.items.map(x => taskRow(x, 'today'))],
@@ -141,6 +140,15 @@ const nameOf = (lead) => lead?.contact?.name || lead?.title || t('crm.no_name')
 const contactOf = (student) => {
   const phone = normalizePhone(student.phone)
   return { phones: phone ? [phone] : [] }
+}
+
+function PayButton({ onClick }) {
+  return (
+    <button type="button" onClick={onClick}
+      className="inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-medium px-2.5 py-2 max-md:flex-1 bg-emerald-600 text-white hover:bg-emerald-700">
+      <CreditCard size={14} /> {t('crm.pay')}
+    </button>
+  )
 }
 
 function DoneButton({ busy, onClick }) {

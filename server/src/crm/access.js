@@ -16,7 +16,7 @@ import { loadRules } from './rules.js'
 export const CRM_ROLES = new Set(['owner', 'admin', 'branch_director', 'branch_admin', 'rop', 'sales', 'smm'])
 export const CRM_MANAGER_ROLES = new Set(['owner', 'admin', 'branch_director', 'rop'])
 // Come in only when `access` is on, and only to look at «Контроль постоплат»
-const FINANCE_ROLES = new Set(['financier', 'accountant'])
+export const FINANCE_ROLES = new Set(['financier', 'accountant'])
 /** Roles that may listen to live CRM events (ids only, no data). */
 export const CRM_LIVE_ROLES = new Set([...CRM_ROLES, ...FINANCE_ROLES])
 

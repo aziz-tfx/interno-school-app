@@ -7,7 +7,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { Loader, AlertCircle, CalendarClock, Phone, ArrowRightLeft } from 'lucide-react'
 import {
-  crm, sourceMeta, formatPhone, formatSum, formatDue, dueState, ago, bookingGaps, dataName, DUE_TEXT,
+  crm, sourceMeta, formatPhone, formatSum, formatDue, dueState, ago, bookingGaps, dataName, isPostpay, payState, formatDay, DUE_TEXT,
 } from '../../backend/crm'
 import { shortSum } from '../../utils/debts'
 import { tr as t } from '../../i18n'
@@ -19,7 +19,7 @@ const PAGE = 50
 const MAX_PAGE = 200 // the server's limit per stage
 const NO_RESPONSE_ALERT_MIN = 15 // a new lead nobody answered for this long gets a red mark
 
-export default function CrmBoard({ pipeline, query, onOpenLead, onMove, onPickStage, onCounts, refreshKey }) {
+export default function CrmBoard({ pipeline, query, onOpenLead, onMove, onPickStage, stageLocked, onCounts, refreshKey }) {
   const { can } = useCrm()
   const [loaded, setLoaded] = useState({}) // stage id → how many cards «Показать ещё» has brought
   const [loadingMore, setLoadingMore] = useState(null)
@@ -64,6 +64,7 @@ export default function CrmBoard({ pipeline, query, onOpenLead, onMove, onPickSt
     const to = stages.find(c => c.id === stageId)
     if (!from || !to || from.id === to.id) return
     const lead = from.leads.find(l => l.id === leadId)
+    if (stageLocked(lead, to)) { onMove(lead, to); return } // it says why
     const filled = lead.amount > 0 ? 1 : 0
     setStages(all => all.map(c => {
       if (c.id === from.id) return { ...c, leads: c.leads.filter(l => l.id !== leadId), count: c.count - 1, amount: c.amount - (lead.amount || 0), withAmount: c.withAmount - filled }
@@ -93,7 +94,7 @@ export default function CrmBoard({ pipeline, query, onOpenLead, onMove, onPickSt
           onDrop: e => { e.preventDefault(); drag.end(); drop(stage.id, e.dataTransfer.getData('text/lead-id')) },
         })}
         renderCard={(lead, stage) => (
-          <LeadCard key={lead.id} lead={lead} stage={stage} canMove={can.write} drag={drag}
+          <LeadCard key={lead.id} lead={lead} stage={stage} canMove={can.write && !(isPostpay(lead) && stageLocked(lead))} drag={drag}
             onOpen={() => onOpenLead(lead.id)} onPickStage={() => onPickStage(lead)} />
         )}
         footer={(stage) => stage.leads.length < stage.count && (
@@ -203,6 +204,7 @@ function LeadCard({ lead, stage, canMove, drag, onOpen, onPickStage }) {
   const name = lead.contact?.name || lead.title || t('crm.no_name')
   const due = lead.nextTaskAt && dueState(lead.nextTaskAt)
   const open = stage.kind === 'open'
+  const postpay = open && isPostpay(lead) ? lead.saleState : null
 
   return (
     <article draggable={canMove} data-testid="lead-card" data-lead={lead.id}
@@ -217,12 +219,13 @@ function LeadCard({ lead, stage, canMove, drag, onOpen, onPickStage }) {
       <p className="text-xs text-slate-500 truncate leading-4" title={about}>{about || t('crm.board.no_course')}</p>
       {/* the phone takes this line's place while the card is pointed at */}
       <p className="text-xs text-slate-500 truncate leading-4">
-        <span className={phone ? 'md:group-hover:hidden md:group-focus-within:hidden' : ''}>{sourceMeta(lead.source).label} · {owner || t('crm.nobody')}</span>
+        <span className={phone ? 'md:group-hover:hidden md:group-focus-within:hidden' : ''}>{lead.source && `${sourceMeta(lead.source).label} · `}{owner || t('crm.nobody')}</span>
         {phone && (
           <span className="hidden md:group-hover:inline md:group-focus-within:inline text-slate-700">{formatPhone(phone)}</span>
         )}
       </p>
-      {open && (
+      {postpay && <PayLine s={postpay} frozen={stage.code === 'frozen'} />}
+      {open && (due || !postpay) && (
         <p className={`flex items-center gap-1 text-xs leading-4 mt-1 ${due ? DUE_TEXT[due] : 'text-red-600 font-medium'}`} data-testid="card-task"
           title={lead.nextTaskText ? `${t(`crm.due.${due}`)}: ${lead.nextTaskText}` : t('crm.board.no_task_hint')}>
           {due ? <CalendarClock size={12} className="shrink-0" /> : <AlertCircle size={12} className="shrink-0" />}
@@ -243,5 +246,20 @@ function LeadCard({ lead, stage, canMove, drag, onOpen, onPickStage }) {
         )}
       </div>
     </article>
+  )
+}
+
+/** What is with the payment: a deal the schedule moves has this instead of «Нет задачи». */
+function PayLine({ s, frozen }) {
+  const state = payState(s, frozen)
+  const mark = 'text-[11px] font-medium rounded px-1.5 leading-[18px]'
+  return (
+    <p className="flex flex-wrap items-center gap-1 mt-1" data-testid="card-pay">
+      <span className={`${mark} ${state.cls}`}>{state.text}</span>
+      {s.next?.amount > 0 && s.next.amount !== s.rest && <span className="text-xs text-slate-600">{t('crm.pay.next_sum', { sum: shortSum(s.next.amount) })}</span>}
+      {s.promise && <span className={`${mark} bg-blue-50 text-blue-700`}>{t('crm.pay.promise_till', { date: formatDay(s.promise.date, true) })}</span>}
+      {s.broken && <span className={`${mark} bg-red-50 text-red-700`}>{t('crm.pay.broken')}</span>}
+      {s.risk && <span className={`${mark} bg-red-600 text-white`}>{t('crm.pay.risk')}</span>}
+    </p>
   )
 }

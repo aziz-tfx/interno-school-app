@@ -11,6 +11,7 @@
 // typed in after talking to the client would read as "answered in 0 min".
 
 import { SYSTEM_SCOPE } from './access.js'
+import { NOT_POSTPAY } from './service.js'
 
 const TZ = 'Asia/Tashkent'
 
@@ -58,11 +59,11 @@ export async function funnelReport(db, tenantId, { pipelineId, from, to }, scope
            count(*) FILTER (WHERE s.kind = 'lost')::int AS lost,
            coalesce(sum(c.amount) FILTER (WHERE s.kind = 'won'), 0) AS won_amount,
            round((avg(extract(epoch FROM c.first_response_at - c.created_at) / 60)
-             FILTER (WHERE c.created_by IS NULL))::numeric, 1) AS avg_response_min,
+             FILTER (WHERE c.created_by IS NULL AND ${NOT_POSTPAY('c')}))::numeric, 1) AS avg_response_min,
            round((percentile_cont(0.5) WITHIN GROUP (
              ORDER BY extract(epoch FROM c.first_response_at - c.created_at) / 60)
-             FILTER (WHERE c.created_by IS NULL))::numeric, 1) AS median_response_min,
-           count(*) FILTER (WHERE c.created_by IS NULL AND c.first_response_at IS NULL AND s.kind = 'open')::int AS no_response
+             FILTER (WHERE c.created_by IS NULL AND ${NOT_POSTPAY('c')}))::numeric, 1) AS median_response_min,
+           count(*) FILTER (WHERE c.created_by IS NULL AND c.first_response_at IS NULL AND ${NOT_POSTPAY('c')} AND s.kind = 'open')::int AS no_response
       FROM cohort c JOIN crm_stages s ON s.id = c.stage_id`, params)
 
   const { rows: byResponsible } = await db.query(`
@@ -74,7 +75,7 @@ export async function funnelReport(db, tenantId, { pipelineId, from, to }, scope
            coalesce(sum(c.amount) FILTER (WHERE s.kind = 'won'), 0) AS won_amount,
            round((percentile_cont(0.5) WITHIN GROUP (
              ORDER BY extract(epoch FROM c.first_response_at - c.created_at) / 60)
-             FILTER (WHERE c.created_by IS NULL))::numeric, 1) AS median_response_min
+             FILTER (WHERE c.created_by IS NULL AND ${NOT_POSTPAY('c')}))::numeric, 1) AS median_response_min
       FROM cohort c
       JOIN crm_stages s ON s.id = c.stage_id
       LEFT JOIN employees e ON e.id = c.responsible_id
@@ -123,7 +124,7 @@ export async function insightsReport(db, tenantId, { pipelineId, from, to }, sco
         (SELECT count(*) FROM crm_tasks t WHERE t.tenant_id = $1 AND t.done_at IS NULL AND t.due_at < now() AND ${taskNow})::int AS overdue_tasks,
         (SELECT count(*) FROM crm_leads l JOIN crm_stages s ON s.id = l.stage_id
           WHERE l.tenant_id = $1 AND l.pipeline_id = $2 AND l.deleted_at IS NULL AND ${seenNow} AND s.kind = 'open'
-            AND l.created_by IS NULL AND l.first_response_at IS NULL)::int AS unanswered,
+            AND l.created_by IS NULL AND l.first_response_at IS NULL AND ${NOT_POSTPAY('l')})::int AS unanswered,
         (SELECT count(*) FROM crm_leads l
           WHERE l.tenant_id = $1 AND l.pipeline_id = $2 AND l.deleted_at IS NULL AND ${seenNow}
             AND l.created_at >= (now() AT TIME ZONE '${TZ}')::date::timestamp AT TIME ZONE '${TZ}')::int AS new_today`,

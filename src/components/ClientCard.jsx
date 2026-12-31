@@ -22,6 +22,7 @@ import { todayISO } from '../utils/dates'
 import ActivityItem from './crm/ActivityItem'
 import Modal from './Modal'
 import { toast } from './Toaster'
+import { isTerminated } from '../utils/paymentPlan'
 
 const StudentProfile = lazy(() => import('./StudentProfile'))
 
@@ -46,7 +47,7 @@ export function useStudentFacts(student) {
     const pays = getStudentIncome(student.id).filter(p => !p.cancelled)
     const paid = pays.reduce((s, p) => s + (Number(p.amount) || 0), 0)
     const price = Number(student.totalCoursePrice) || 0
-    const debt = price > 0 ? Math.max(0, price - paid) : 0
+    const debt = price > 0 && !isTerminated(student) ? Math.max(0, price - paid) : 0
     const last = [...pays].sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0]
     const nextPaymentDate = student.nextPaymentDate || last?.nextPaymentDate || ''
     const records = attendance.filter(a => String(a.studentId) === String(student.id))
@@ -368,7 +369,6 @@ export function StudentSnapshot({ studentId, phones = [] }) {
   const { t } = useLanguage()
   const { hasPermission } = useAuth()
   const { students, getStudentById, branches } = useData()
-  const [open, setOpen] = useState(false)
 
   const { student, byPhone } = useMemo(() => {
     const linked = getStudentById(studentId)
@@ -427,11 +427,23 @@ export function StudentSnapshot({ studentId, phones = [] }) {
         {facts.contractNumber && <span>{t('client.contract')} № {facts.contractNumber}{facts.contractSigned ? ` · ${t('client.signed')}` : ` · ${t('client.not_signed')}`}</span>}
         <span>{student.lmsAccess ? t('client.lms_on') : t('client.lms_off')}</span>
       </div>
+      <OpenProfile student={student} className="border-emerald-200 text-emerald-700 hover:bg-emerald-50" />
+    </div>
+  )
+}
+
+/** The full student profile over whatever is on screen. */
+export function OpenProfile({ student, className = 'border-slate-200 text-slate-700 hover:bg-slate-50' }) {
+  const { t } = useLanguage()
+  const { hasPermission } = useAuth()
+  const [open, setOpen] = useState(false)
+  if (!student || !hasPermission('students')) return null
+  return (
+    <>
       <button type="button" onClick={() => setOpen(true)}
-        className="w-full px-3 py-2 rounded-xl bg-white border border-emerald-200 text-sm font-medium text-emerald-700 hover:bg-emerald-50 transition-colors">
+        className={`w-full px-3 py-2 rounded-xl bg-white border text-sm font-medium transition-colors ${className}`}>
         {t('client.open_profile')}
       </button>
-
       <Modal isOpen={open} onClose={() => setOpen(false)} title={t('client.profile_title')} size="xl">
         {open && (
           <Suspense fallback={<Spinner />}>
@@ -439,7 +451,7 @@ export function StudentSnapshot({ studentId, phones = [] }) {
           </Suspense>
         )}
       </Modal>
-    </div>
+    </>
   )
 }
 

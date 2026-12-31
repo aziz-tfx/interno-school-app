@@ -3,7 +3,7 @@
 import { api as request, apiFetch, ApiError } from './api'
 import { live } from './serverStore'
 import { tr, currentLanguage } from '../i18n'
-import { errorUz, nameUz, systemTextUz } from '../locales/crmDataUz'
+import { errorUz, nameUz, systemTextUz, taskTextUz } from '../locales/crmDataUz'
 
 const qs = (params) => {
   const p = new URLSearchParams()
@@ -64,6 +64,17 @@ export const crm = {
   tasks: (params) => api(`/api/crm/tasks${qs(params)}`),
   createTask: (body) => api('/api/crm/tasks', json('POST', body)),
   updateTask: (id, body) => api(`/api/crm/tasks/${id}`, json('PATCH', body)),
+
+  // «Доплаты» — see server/src/routes/crm/payments.js
+  payCard: (studentId) => api(`/api/crm/payments/students/${encodeURIComponent(studentId)}`),
+  savePlan: (studentId, body) => api(`/api/crm/payments/students/${encodeURIComponent(studentId)}/plan`, json('PUT', body)),
+  /** promise | postpone | freeze | unfreeze | terminate | refund */
+  payAction: (studentId, action, body = {}) => api(`/api/crm/payments/students/${encodeURIComponent(studentId)}/${action}`, json('POST', body)),
+  payRequests: () => api('/api/crm/payments/requests'),
+  decideRequest: (id, body) => api(`/api/crm/payments/requests/${id}`, json('POST', body)),
+  payReport: (params) => api(`/api/crm/payments/report${qs(params)}`),
+  noSchedule: () => api('/api/crm/payments/no-schedule'),
+  transferReport: () => api('/api/crm/payments/transfer'),
 
   funnel: (params) => api(`/api/crm/analytics/funnel${qs(params)}`),
   insights: (params) => api(`/api/crm/analytics/insights${qs(params)}`),
@@ -144,6 +155,8 @@ export const sourceMeta = (source) => ({
 export const dataName = (name) => (currentLanguage() === 'uz' && nameUz(name)) || name || ''
 
 /** Text the server itself wrote into the timeline. */
+/** A task in the interface language: only those the system sets have a pair. */
+export const taskText = (text) => (currentLanguage() === 'uz' && taskTextUz(text)) || text || ''
 export const systemText = (text) => (currentLanguage() === 'uz' && systemTextUz(text)) || text || ''
 
 export function formatPhone(digits) {
@@ -166,6 +179,37 @@ export function bookingGaps(lead, stage) {
     remaining > 0 && tr('crm.gap.money', { sum: formatSum(remaining) }),
     !signed && tr('crm.gap.contract'),
   ].filter(Boolean)
+}
+
+/** '2027-01-31' → '31.01.2027', or '31.01' with `short`. */
+export const formatDay = (iso, short = false) => {
+  const [y, m, d] = String(iso || '').slice(0, 10).split('-')
+  return d ? (short ? `${d}.${m}` : `${d}.${m}.${y}`) : ''
+}
+
+/** "1 день", "4 дня", "11 дней". */
+export function daysText(n) {
+  const a = Math.abs(n) % 100
+  const b = a % 10
+  return tr(a > 10 && a < 20 ? 'crm.days.many' : b === 1 ? 'crm.days.one' : b > 1 && b < 5 ? 'crm.days.few' : 'crm.days.many', { n })
+}
+
+/** A deal the payment schedule moves: its stage and tasks are set by the server. */
+export const isPostpay = (lead) => lead?.saleState?.kind === 'postpay'
+
+const PAY_TONE = {
+  overdue: 'bg-red-100 text-red-700', due_soon: 'bg-amber-100 text-amber-700', no_schedule: 'bg-amber-100 text-amber-700',
+  paid: 'bg-emerald-100 text-emerald-700', on_schedule: 'bg-emerald-100 text-emerald-700',
+}
+/** The payment in a few words: { text, cls }. `s` — a deal's saleState or the payment card. */
+export function payState(s, frozen = false) {
+  if (frozen || s.frozenUntil) return { text: s.frozenUntil ? tr('crm.pay.frozen_until', { date: formatDay(s.frozenUntil, true) }) : tr('crm.pay.frozen'), cls: 'bg-slate-200 text-slate-700' }
+  const date = formatDay(s.next?.date, true)
+  const text = s.state === 'overdue' ? tr('crm.pay.overdue', { days: daysText(s.overdueDays) })
+    : s.state === 'due_soon' ? tr('crm.pay.due_soon', { date })
+      : s.state === 'on_schedule' ? tr('crm.pay.on_schedule', { date })
+        : tr(`crm.pay.${s.state}`)
+  return { text, cls: PAY_TONE[s.state] || 'bg-slate-200 text-slate-700' }
 }
 
 /** "5 мин", "3 ч", "2 дн" since an ISO date. */

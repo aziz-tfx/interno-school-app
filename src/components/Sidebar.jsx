@@ -36,6 +36,7 @@ import {
   Fingerprint,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
+import { useCrmAllowed } from '../backend/paymentPlans'
 import { useLanguage } from '../contexts/LanguageContext'
 import { useTheme } from '../contexts/ThemeContext'
 import Logo from './Logo'
@@ -43,6 +44,7 @@ import { USE_SERVER } from '../backend/api'
 
 export default function Sidebar({ open, onClose }) {
   const { user, hasPermission, logout } = useAuth()
+  const { allowed: crmAllowed } = useCrmAllowed()
   const { t } = useLanguage()
   const { theme, toggleTheme } = useTheme()
   const navigate = useNavigate()
@@ -104,7 +106,7 @@ export default function Sidebar({ open, onClose }) {
       ],
     },
     // The CRM lives on the INTERNO server; the Firestore build has no backend for it.
-    ...(USE_SERVER ? [{ to: '/crm', icon: SquareKanban, label: 'CRM', permission: 'crm' }] : []),
+    ...(USE_SERVER && crmAllowed ? [{ to: '/crm', icon: SquareKanban, label: 'CRM', permission: null }] : []),
     {
       group: 'sales',
       icon: DollarSign,
@@ -150,7 +152,7 @@ export default function Sidebar({ open, onClose }) {
       })
       .filter(Boolean)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.role, user?.customPermissions, t])
+  }, [user?.role, user?.customPermissions, crmAllowed, t])
 
   // Check if a child route is active (supports both pathname and ?tab= URLs)
   const isChildActive = (child) => {

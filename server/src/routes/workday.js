@@ -21,6 +21,7 @@ import { isAdmin, isStudent } from '../collections.js'
 import { normalizePhone } from '../lib/phone.js'
 import { mapContact, mapLead, mapActivity } from '../crm/service.js'
 import { CRM_LIVE_ROLES, crmContext, redactLead, redactContact, redactActivity } from '../crm/access.js'
+import { NOT_POSTPAY } from '../crm/service.js'
 
 // How far back "new" goes. Older things belong to reports, not to a bell.
 const NEW_LEAD_DAYS = 7
@@ -57,7 +58,7 @@ export default async function workdayRoutes(app, { pool }) {
             JOIN crm_stages s ON s.id = l.stage_id
             LEFT JOIN crm_contacts c ON c.id = l.contact_id
            WHERE l.tenant_id = $1 AND l.deleted_at IS NULL AND s.kind = 'open'
-             AND l.first_response_at IS NULL
+             AND l.first_response_at IS NULL AND ${NOT_POSTPAY('l')}
              AND l.created_at > now() - make_interval(days => $3)
              AND l.created_by IS DISTINCT FROM $2
              AND (l.responsible_id = $2 OR l.responsible_id IS NULL)

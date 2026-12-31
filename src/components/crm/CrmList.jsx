@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import Modal from '../Modal'
 import { toast } from '../Toaster'
-import { crm, sourceMeta, formatPhone, formatSum, formatDateTime, formatDue, dueState, dataName, DUE_TEXT } from '../../backend/crm'
+import { crm, sourceMeta, formatPhone, formatSum, formatDateTime, formatDue, dueState, dataName, isPostpay, payState, DUE_TEXT } from '../../backend/crm'
 import { tr as t } from '../../i18n'
 import { useLive } from './useLive'
 import { useCrm, Spinner, Failed, Stale, primaryBtn } from './common'
@@ -225,7 +225,8 @@ export default function CrmList({ pipeline, query, refreshKey, onOpenLead, onCha
                   <td data-card="wide" className="p-3 text-xs max-w-[240px]">
                     {due ? (
                       <span className="block truncate" title={lead.nextTaskText}><span className={DUE_TEXT[due]}>{formatDue(lead.nextTaskAt)}</span>{lead.nextTaskText && <span className="text-slate-500"> · {lead.nextTaskText}</span>}</span>
-                    ) : stage?.kind === 'open' ? <span className="text-red-600 font-medium">{t('crm.no_task')}</span> : ''}
+                    ) : isPostpay(lead) ? <span className={`rounded px-1.5 py-0.5 font-medium ${payState(lead.saleState, stage?.code === 'frozen').cls}`}>{payState(lead.saleState, stage?.code === 'frozen').text}</span>
+                      : stage?.kind === 'open' ? <span className="text-red-600 font-medium">{t('crm.no_task')}</span> : ''}
                   </td>
                   <td className="p-3 whitespace-nowrap text-slate-600">{people[lead.responsibleId]?.name || lead.custom?.amoResponsible || '—'}</td>
                   {can.seeMoney && <td className="p-3 whitespace-nowrap text-right font-medium text-slate-700">{lead.amount > 0 ? formatSum(lead.amount) : ''}</td>}

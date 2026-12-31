@@ -1,6 +1,6 @@
 // «Доплаты»: schedules of payments (crm/plans.js holds the rules).
 //
-//   GET  /api/payment-plans/status                 is it on (any employee: the payment form)
+//   GET  /api/payment-plans/status                 { enabled, crm } (any employee: the payment form, the menu)
 //   GET  /api/crm/payments/students/:id            schedule, state, history, link for the nearest part
 //   PUT  /api/crm/payments/students/:id/plan       { parts, reason }  set (a head may replace)
 //   POST …/promise   { date, amount, note }
@@ -16,7 +16,7 @@
 import { tx } from '../../db.js'
 import { badRequest, forbidden, notFound } from '../../lib/errors.js'
 import { audit } from '../../lib/audit.js'
-import { CRM_MANAGER_ROLES } from '../../crm/access.js'
+import { CRM_MANAGER_ROLES, CRM_ROLES, FINANCE_ROLES } from '../../crm/access.js'
 import { isUuid } from '../../crm/leadQuery.js'
 import { loadRules } from '../../crm/rules.js'
 import {
@@ -53,7 +53,9 @@ export default async function crmPaymentRoutes(app, { pool }) {
 
   app.get('/api/payment-plans/status', { preHandler: app.authenticate }, async (req) => {
     if (req.user.role === 'student') throw forbidden()
-    return { enabled: (await loadRules(pool, T(req))).payment_plans.enabled }
+    const rules = await loadRules(pool, T(req))
+    // crm — the accounts department comes into the CRM only while access by role is on
+    return { enabled: rules.payment_plans.enabled, crm: CRM_ROLES.has(req.user.role) || (rules.access.enabled && FINANCE_ROLES.has(req.user.role)) }
   })
 
   const mapRequest = (r) => ({
@@ -149,7 +151,7 @@ export default async function crmPaymentRoutes(app, { pool }) {
 
   /** A head does not ask anybody: the request is decided in the same breath. */
   async function ask(db, req, id, type, payload, why, decision = {}) {
-    const asked = await requestChange(db, T(req), id, { type, payload, reason: why, authorId: me(req) })
+    const asked = await requestChange(db, T(req), id, { type, payload, reason: why, authorId: me(req), decided: isHead(req) })
     if (!isHead(req)) return asked
     await decideRequest(db, T(req), asked.request.id, { approve: true, authorId: me(req), ...decision })
     await log(db, req, id, type === 'freeze' ? `CRM: заморозка на ${payload.days} дн.` : 'CRM: договор расторгнут', { ...payload, ...decision })

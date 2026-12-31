@@ -1,6 +1,7 @@
 import { Suspense } from 'react'
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from './contexts/AuthContext'
+import { useCrmAllowed } from './backend/paymentPlans'
 import { useLmsData } from './contexts/DataContext'
 import Layout from './components/Layout'
 import Logo from './components/Logo'
@@ -46,6 +47,13 @@ function ProtectedRoute({ children, permission }) {
   if (!user) return <Navigate to="/login" />
   if (permission && !hasPermission(permission)) return <Navigate to="/" />
   return children
+}
+
+/** The accounts department has no «crm» right of its own: the server says when it may come in. */
+function CrmGate({ children }) {
+  const { allowed, ready } = useCrmAllowed()
+  if (!ready) return null
+  return allowed ? children : <Navigate to="/" />
 }
 
 // /tg is the old student-only mini app. Bots (menu button, BotFather's
@@ -184,7 +192,7 @@ export default function App() {
         )}
         {USE_SERVER && (
           <Route path="crm/*" element={
-            <ProtectedRoute permission="crm"><Crm /></ProtectedRoute>
+            <CrmGate><Crm /></CrmGate>
           } />
         )}
         <Route path="amo" element={

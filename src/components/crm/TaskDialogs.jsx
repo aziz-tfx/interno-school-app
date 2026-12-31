@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import Modal from '../Modal'
 import { toast } from '../Toaster'
-import { crm, toInputTime } from '../../backend/crm'
+import { crm, toInputTime, taskText } from '../../backend/crm'
 import { tr as t } from '../../i18n'
 import { inputCls, primaryBtn } from './common'
 
@@ -82,7 +82,7 @@ export function NextTaskDialog({ leadId, name, task, required = false, me, assig
       <div className="space-y-4">
         {task && (
           <div className="space-y-2">
-            <p className="text-sm text-slate-600">{name ? `${name}: ` : ''}<span className="line-through text-slate-400">{task.text}</span></p>
+            <p className="text-sm text-slate-600">{name ? `${name}: ` : ''}<span className="line-through text-slate-400">{taskText(task.text)}</span></p>
             <input className={inputCls} value={result} maxLength={2000} onChange={e => setResult(e.target.value)} aria-label={t('crm.task.result')} placeholder={t('crm.task.result')} />
           </div>
         )}

@@ -21,9 +21,9 @@ const IDLE_LIMIT = 20
 const NEW_LEAD_DAYS = 7 // older ones are not "new": they show up as deals without a task
 const MISSED_DAYS = 3
 
-const UNANSWERED = `l.first_response_at IS NULL AND l.created_by IS NULL AND l.created_at > now() - interval '${NEW_LEAD_DAYS} days'`
+const UNANSWERED = `l.first_response_at IS NULL AND ${NOT_POSTPAY('l')} AND l.created_by IS NULL AND l.created_at > now() - interval '${NEW_LEAD_DAYS} days'`
 const NO_TASK = 'NOT EXISTS (SELECT 1 FROM crm_tasks xt WHERE xt.lead_id = l.id AND xt.done_at IS NULL)'
-const DEAL = `l.id AS lead_id, l.title AS lead_title, l.source, l.course_id, l.branch_id, l.stage_id, l.responsible_id,
+const DEAL = `l.id AS lead_id, l.title AS lead_title, l.source, l.course_id, l.branch_id, l.stage_id, l.responsible_id, l.student_id, l.sale_state,
   c.name AS contact_name, c.phones, c.instagram, c.telegram_username`
 // Taking a free request also moves it from «Неразобранное» to «Новая заявка»
 const TAKE_STAGE = `CASE WHEN s.code = 'inbox' THEN (SELECT n.id FROM crm_stages n WHERE n.pipeline_id = s.pipeline_id AND n.code = 'new') END`
@@ -49,7 +49,7 @@ export default async function crmTodayRoutes(app, { pool }) {
     }
     const deal = (r) => redactLead(scope, {
       id: r.lead_id, title: r.lead_title, source: r.source, courseId: r.course_id, branchId: r.branch_id,
-      stageId: r.stage_id, responsibleId: r.responsible_id,
+      stageId: r.stage_id, responsibleId: r.responsible_id, studentId: r.student_id, saleState: r.sale_state,
       contact: redactContact(scope, { name: r.contact_name || '', phones: r.phones || [], instagram: r.instagram, telegramUsername: r.telegram_username }),
     })
 

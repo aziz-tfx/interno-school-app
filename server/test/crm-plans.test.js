@@ -417,6 +417,23 @@ test('three missed lessons in a row while overdue: a risk of leaving', async () 
   assert.deepEqual(c.attendance, { visited: 2, total: 5, last: plus(-5), missedInRow: 3 })
 })
 
+test('what the screens show: no «new request» out of a debt, a call asks for what is left, a head is not asked', async () => {
+  await sale('scr', [plus(3), plus(33)])
+  const mine = (await sales().get('/api/crm/today')).json()
+  assert.ok(!mine.leads.items.some(x => x.lead.studentId === 'scr'), 'the system made this deal: nobody waits for an answer')
+  await ctx.pool.query(`UPDATE payment_installments i SET due_date = $1 FROM payment_plans p WHERE p.id = i.plan_id AND p.student_id = 'scr' AND i.due_date = $2`, [plus(-1), plus(3)])
+  await sync('scr')
+  assert.match((await tasks('scr'))[0].text, /2 400 000/)
+  await pay('scr-2', 'scr', 1 * M)
+  const [call, ...more] = await tasks('scr')
+  assert.match(call.text, /1 400 000/)
+  assert.deepEqual(more, [])
+  await post(owner(), 'scr', 'freeze', { days: 7, reason: 'Командировка' })
+  const { rows } = await ctx.pool.query(`SELECT a.body FROM crm_activities a JOIN crm_leads l ON l.id = a.lead_id WHERE l.student_id = 'scr' AND a.type = 'system'`)
+  assert.ok(rows.some(r => /^Заморозка до .* Причина: Командировка$/.test(r.body)))
+  assert.ok(!rows.some(r => /^Запрос/.test(r.body)))
+})
+
 test('with rights on: a manager sees their own, a branch admin no sums', async () => {
   await owner().patch('/api/crm/settings', { access: true })
   await sale('mine', [plus(10)])

@@ -17,6 +17,8 @@ const generateContract = (data) => import('../utils/generateContract').then(m =>
 import { toast } from './Toaster'
 import { ClientCrmHistory, ClientAttendance, ClientLearning, useClientTabs } from './ClientCard'
 import { fileSrc, hasFile, isContractSigned, resolveFileSrc, withSignature, openPaymentFile } from '../utils/paymentFiles'
+import { tr } from '../i18n'
+import { hasSchedule, isTerminated } from '../utils/paymentPlan'
 
 export default function StudentProfile({ student, onClose }) {
   const { payments, branches, courses, updateStudent } = useData()
@@ -147,10 +149,10 @@ export default function StudentProfile({ student, onClose }) {
 
   const totalPaid = studentPayments.reduce((sum, p) => sum + p.amount, 0)
   const totalCoursePrice = student.totalCoursePrice || 0
-  const remainingDebt = totalCoursePrice > 0 ? Math.max(0, totalCoursePrice - totalPaid) : 0
+  const remainingDebt = totalCoursePrice > 0 && !isTerminated(student) ? Math.max(0, totalCoursePrice - totalPaid) : 0
 
   // Next payment date from latest payment
-  const nextPaymentDate = studentPayments.find(p => p.nextPaymentDate)?.nextPaymentDate
+  const nextPaymentDate = student.paymentState ? student.nextPaymentDate : studentPayments.find(p => p.nextPaymentDate)?.nextPaymentDate
   const isOverdue = nextPaymentDate && new Date(nextPaymentDate) < new Date()
 
   // All files from all payments
@@ -160,6 +162,7 @@ export default function StudentProfile({ student, onClose }) {
 
   const handleSaveCoursePrice = async () => {
     if (savingPrice) return
+    if (hasSchedule(student) && Number(coursePrice) !== totalCoursePrice && !window.confirm(tr('plan.price_confirm'))) return
     setSavingPrice(true)
     try {
       await updateStudent(student.id, { totalCoursePrice: Number(coursePrice) || 0 })

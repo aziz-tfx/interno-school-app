@@ -20,6 +20,7 @@ import StudentOnboarding from '../components/StudentOnboarding'
 import { resolveStudentGroups } from '../utils/lessonAccess'
 import { toast } from '../components/Toaster'
 import { withSignature } from '../utils/paymentFiles'
+import { isTerminated, nearestAmount } from '../utils/paymentPlan'
 
 // Russian count word: 1 урок, 2 урока, 5 уроков
 function plural(n, one, few, many) {
@@ -138,7 +139,9 @@ export default function StudentCabinet() {
 
   const totalPaid = myPayments.reduce((s, p) => s + (p.amount || 0), 0)
   const coursePrice = myStudent?.totalCoursePrice || 0
-  const debt = Math.max(0, coursePrice - totalPaid)
+  const debt = isTerminated(myStudent) ? 0 : Math.max(0, coursePrice - totalPaid)
+  // with a payment schedule — the nearest part, else everything that is left
+  const payNow = nearestAmount(myStudent, debt)
 
   // ─── Contract gate: signed contract required for LMS access ───
   const { contractSigned, unsignedPaymentId } = useMemo(() => {
@@ -229,7 +232,8 @@ export default function StudentCabinet() {
     submissions: mySubmissions,
     announcements: myAnnouncements,
     payments: myPayments,
-    coursePrice,
+    coursePrice: isTerminated(myStudent) ? 0 : coursePrice,
+    ...(myStudent?.paymentState && { nextPaymentDate: myStudent.nextPaymentDate }),
     messages: messages.filter(m => m.studentId === myStudent?.id),
   })
 
@@ -1000,16 +1004,17 @@ export default function StudentCabinet() {
                   <div className="flex-1">
                     <p className="font-bold text-lg mb-0.5">💳 Оплатить онлайн через Payme</p>
                     <p className="text-white/80 text-sm">Доступ к урокам продлевается автоматически сразу после оплаты</p>
+                    {payNow < debt && <p className="text-white/80 text-sm">Ближайший платёж по графику{myStudent.nextPaymentDate ? ` — до ${myStudent.nextPaymentDate.split('-').reverse().join('.')}` : ''}</p>}
                   </div>
                   <button
                     onClick={() => {
-                      const amountTiyin = Math.round(debt * 100)
+                      const amountTiyin = Math.round(payNow * 100)
                       const payload = btoa(`m=${payConfig.payme.merchantId};ac.student_id=${myStudent.id};ac.tenant_id=${user?.tenantId || 'default'};a=${amountTiyin}`)
                       window.open(`https://checkout.paycom.uz/${payload}`, '_blank', 'noopener')
                     }}
                     className="px-6 py-3 bg-white text-cyan-600 rounded-xl font-bold hover:bg-cyan-50 transition-colors whitespace-nowrap"
                   >
-                    Оплатить {fmt(debt)} сум
+                    Оплатить {fmt(payNow)} сум
                   </button>
                 </div>
               </div>

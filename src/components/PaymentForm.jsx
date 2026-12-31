@@ -20,6 +20,10 @@ import SaleCelebration from './SaleCelebration'
 import { toast } from './Toaster'
 import { useLanguage } from '../contexts/LanguageContext'
 import { fileSrc, fileLinkProps } from '../utils/paymentFiles'
+import { usePlansStatus } from '../backend/paymentPlans'
+import { todayISO } from '../utils/dates'
+import { EMPTY_SCHEDULE, hasSchedule, isDate, isFreeOfCharge, paidTotal, partsProblem, scheduleParts, sortParts } from '../utils/paymentPlan'
+import PaymentSchedule from './PaymentSchedule'
 
 // The contract builder pulls in the .docx library — loaded on first use
 const generateContract = (data) => import('../utils/generateContract').then(m => m.generateContract(data))
@@ -175,6 +179,10 @@ export default function PaymentForm({ onClose, preselectedStudentId, mode = 'new
   // Optional split between multiple sales-capable managers.
   // [] means no split (legacy single-manager attribution applies).
   const [splits, setSplits] = useState([])
+
+  // «График доплат» (switched on in the CRM settings): how the rest is paid
+  const { enabled: plansOn } = usePlansStatus()
+  const [schedule, setSchedule] = useState(EMPTY_SCHEDULE)
 
   // ─── Promo: VIP/Premium tariff grants free bonus courses ────────────
   // Manager sees a gift block with pre-selected Финансы + Граф.дизайн
@@ -356,7 +364,8 @@ export default function PaymentForm({ onClose, preselectedStudentId, mode = 'new
   })()
 
   // Use course price from selection, or fallback to student's saved totalCoursePrice
-  const totalCoursePrice = courseFullPrice || selectedStudent?.totalCoursePrice || 0
+  // (with schedules on — the other way round: the debt is counted from the price agreed with the student)
+  const totalCoursePrice = (plansOn && selectedStudent?.totalCoursePrice) || courseFullPrice || selectedStudent?.totalCoursePrice || 0
   const autoDebt = totalCoursePrice > 0 ? Math.max(0, totalCoursePrice - totalPaid - currentAmount) : 0
 
   // ─── Порог зачёта продажи: стоимость одного месяца курса ───
@@ -374,6 +383,26 @@ export default function PaymentForm({ onClose, preselectedStudentId, mode = 'new
   const contractAlreadySigned = studentPayments.some(isContractSigned)
   const countsAsSale = reachesSaleThreshold && contractAlreadySigned
   const awaitingContract = reachesSaleThreshold && !contractAlreadySigned
+
+  // ─── График остатка ───
+  // booking   меньше месяца: достаточно одной даты
+  // schedule  остаток разбивается на части
+  // agreed    у ученика уже есть график, платёж закроет его ближайшие части
+  const paidBefore = paidTotal(studentPayments)
+  const planRest = Math.max(0, Math.round(totalCoursePrice - paidBefore - currentAmount))
+  const planMonth = Number(studentPayments.find(p => Number(p.monthlyPrice) > 0)?.monthlyPrice) || monthlyCoursePrice
+  const planStep = !plansOn || form.type !== 'income' || planRest <= 0 || paidBefore + currentAmount <= 0
+    || isFreeOfCharge(selectedStudent, paidBefore + currentAmount) ? null
+    : hasSchedule(selectedStudent) && (paidBefore >= planMonth || paidBefore + currentAmount < planMonth) ? 'agreed'
+      : paidBefore + currentAmount < planMonth ? 'booking' : 'schedule'
+  const planBasis = { rest: planRest, monthly: planMonth, from: isDate(form.paymentDate) ? form.paymentDate : todayISO() }
+  const planParts = planStep === 'schedule' ? sortParts(scheduleParts(schedule, planBasis)) : null
+  const planError = () => {
+    if (planStep === 'booking' && !isDate(form.nextPaymentDate)) return t('plan.err_booking')
+    const problem = planStep === 'schedule' && partsProblem(planParts, planRest)
+    return problem ? t(`plan.err_${problem}`) : null
+  }
+  const nextPaymentDate = planStep === 'schedule' ? planParts[0]?.date || '' : planStep === 'agreed' ? '' : plansOn && !planRest ? '' : form.nextPaymentDate
 
   // Auto-fill from selected student
   useEffect(() => {
@@ -503,6 +532,7 @@ export default function PaymentForm({ onClose, preselectedStudentId, mode = 'new
     } else if (n === 2) {
       if (!form.paymentDate) return t('pay.err_date')
       if (form.amount === '' || Number.isNaN(Number(form.amount)) || Number(form.amount) < 0) return t('pay.err_amount')
+      if (planError()) return planError()
       if (splits.length > 0 && !splitsValid) return t('pay.err_splits')
       if (files.length === 0) return t('pay.err_files')
     }
@@ -589,6 +619,7 @@ export default function PaymentForm({ onClose, preselectedStudentId, mode = 'new
     }))
     setSplits(Array.isArray(d.splits) ? d.splits : [])
     setBonusCourses(Array.isArray(d.bonusCourses) ? d.bonusCourses : [])
+    setSchedule(Array.isArray(d.schedule?.parts) ? d.schedule : EMPTY_SCHEDULE)
     if (typeof d.selectedTemplateId === 'string' && (d.selectedTemplateId === '' ? isDefaultTenant : customTemplates.some(tpl => tpl.id === d.selectedTemplateId))) {
       setSelectedTemplateId(d.selectedTemplateId)
     }
@@ -605,13 +636,13 @@ export default function PaymentForm({ onClose, preselectedStudentId, mode = 'new
     const timer = setTimeout(() => {
       const savedAt = Date.now()
       writeDraft(draftStore, {
-        savedAt, form, splits, bonusCourses, step, selectedTemplateId, branchTouched: branchTouchedRef.current,
+        savedAt, form, splits, schedule, bonusCourses, step, selectedTemplateId, branchTouched: branchTouchedRef.current,
       })
       setDraftSavedAt(savedAt)
     }, 500)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form, splits, bonusCourses, step, selectedTemplateId, draftOffer, stepped, showReceipt])
+  }, [form, splits, schedule, bonusCourses, step, selectedTemplateId, draftOffer, stepped, showReceipt])
 
   const handleFileAdd = (e) => {
     const selectedFiles = Array.from(e.target.files)
@@ -716,6 +747,11 @@ export default function PaymentForm({ onClose, preselectedStudentId, mode = 'new
           return
         }
       }
+    }
+
+    if (planError()) {
+      toast.error(planError())
+      return
     }
 
     // Duplicate check (only for new income payments, not for explicit "doplata" mode)
@@ -843,7 +879,8 @@ export default function PaymentForm({ onClose, preselectedStudentId, mode = 'new
       learningFormat: form.learningFormat,
       comment: form.comment,
       phone: form.phone,
-      nextPaymentDate: form.nextPaymentDate,
+      nextPaymentDate,
+      ...(planParts && { planParts: planParts.map(p => ({ date: p.date, amount: Number(p.amount) })) }),
       durationMonths: Number(form.durationMonths) || 3,
       schedule: form.schedule || '',
       passport: form.passport || '',
@@ -1584,7 +1621,8 @@ export default function PaymentForm({ onClose, preselectedStudentId, mode = 'new
           {step > 2 && form.amount !== '' && <span className="font-semibold text-emerald-700">· {t('pay.summary_paying', { sum: formatCurrency(Number(form.amount) || 0) })}</span>}
           {step > 2 && <span>· {form.method}</span>}
           {step > 2 && totalCoursePrice > 0 && autoDebt > 0 && <span className="text-red-600">· {t('pay.summary_debt', { sum: formatCurrency(autoDebt) })}</span>}
-          {step > 2 && form.nextPaymentDate && <span>· {t('pay.summary_next', { date: form.nextPaymentDate })}</span>}
+          {step > 2 && planParts?.length > 1 && <span>· {t('plan.summary', { n: planParts.length })}</span>}
+          {step > 2 && nextPaymentDate && <span>· {t('pay.summary_next', { date: nextPaymentDate })}</span>}
         </div>
       )}
 
@@ -2195,11 +2233,13 @@ export default function PaymentForm({ onClose, preselectedStudentId, mode = 'new
                   {totalCoursePrice > 0 ? formatCurrency(autoDebt) : t('paymentForm.calculated_price')}
                 </div>
               </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">{t('paymentForm.label_next_payment')}</label>
-                <input type="date" value={form.nextPaymentDate} onChange={(e) => set('nextPaymentDate', e.target.value)}
-                  className="w-full px-3 py-2 bg-white border border-blue-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-              </div>
+              {(!plansOn || planStep === 'booking') && (
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">{t('paymentForm.label_next_payment')}{planStep === 'booking' && ' *'}</label>
+                  <input type="date" value={form.nextPaymentDate} onChange={(e) => set('nextPaymentDate', e.target.value)}
+                    className="w-full px-3 py-2 bg-white border border-blue-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+              )}
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Транш №</label>
                 <div className="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-lg text-sm font-semibold text-slate-700">
@@ -2207,6 +2247,18 @@ export default function PaymentForm({ onClose, preselectedStudentId, mode = 'new
                 </div>
               </div>
             </div>
+
+            {/* ─── Payment schedule of the rest ─── */}
+            {planStep && (
+              <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2.5" data-testid="plan-step">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{t('plan.title')}</p>
+                <p className="text-xs text-slate-600">{t(`plan.hint_${planStep}`, { sum: formatCurrency(planRest) })}</p>
+                {form.method.startsWith('Рассрочка') && <p className="text-xs text-amber-800 bg-amber-50 rounded-lg px-2.5 py-2">{t('plan.bank_hint')}</p>}
+                {planStep === 'schedule' && (
+                  <PaymentSchedule value={schedule} basis={planBasis} onChange={(v) => { touchedRef.current = true; setSchedule(v) }} />
+                )}
+              </div>
+            )}
 
             {/* ─── Optional split between managers ─── */}
             <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3">

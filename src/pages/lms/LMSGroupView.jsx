@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { toast } from '../../components/Toaster'
 import { isLessonAccessible, isModuleUnlocked, getUnlockedModuleCount } from '../../utils/lessonAccess'
+import { lmsOpen } from '../../utils/paymentPlan'
 
 // Runs one async save at a time (no double submits); toasts on failure.
 function useSaving() {
@@ -819,7 +820,7 @@ export default function LMSGroupView() {
   // Check student LMS access (including 6-month expiry)
   const myStudent = isStudent ? (user?.studentId ? students.find(s => String(s.id) === String(user.studentId)) : null) || students.find(s => s.name === user?.name || s.phone === user?.phone) : null
   const lmsExpired = isStudent && myStudent?.lmsExpiresAt && new Date(myStudent.lmsExpiresAt) < new Date()
-  const studentBlocked = isStudent && (!myStudent || myStudent.lmsAccess !== true || myStudent.status !== 'active' || lmsExpired)
+  const studentBlocked = isStudent && (!lmsOpen(myStudent) || lmsExpired)
 
   // Student debt for lesson access control
   const { payments, lmsModules, loading } = useData()

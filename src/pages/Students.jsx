@@ -12,6 +12,7 @@ import StudentForm from '../components/StudentForm'
 import StudentProfile from '../components/StudentProfile'
 import GroupForm from '../components/GroupForm'
 import { toast } from '../components/Toaster'
+import { isTerminated } from '../utils/paymentPlan'
 
 // Rows drawn at once. A few thousand table rows made the page slow to open
 // and to type in; the rest appear with «Показать ещё» (search and filters
@@ -215,9 +216,9 @@ export default function Students() {
     const studentPays = getStudentIncome(student.id)
     const totalPaid = studentPays.reduce((sum, p) => sum + p.amount, 0)
     const totalCoursePrice = student.totalCoursePrice || 0
-    const debt = totalCoursePrice > 0 ? Math.max(0, totalCoursePrice - totalPaid) : 0
+    const debt = totalCoursePrice > 0 && !isTerminated(student) ? Math.max(0, totalCoursePrice - totalPaid) : 0
     const lastPayment = [...studentPays].sort((a, b) => new Date(b.date) - new Date(a.date))[0]
-    const nextPaymentDate = lastPayment?.nextPaymentDate
+    const nextPaymentDate = student.paymentState ? student.nextPaymentDate : lastPayment?.nextPaymentDate
     const isOverdue = nextPaymentDate && new Date(nextPaymentDate) < new Date()
     return { totalPaid, debt, nextPaymentDate, isOverdue, trancheCount: studentPays.length }
   }

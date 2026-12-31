@@ -18,6 +18,7 @@ import {
 import { logAudit } from '../utils/auditLog'
 import { DEFAULT_TENANT_ID } from '../utils/tenancy'
 import { USE_SERVER, api } from '../backend/api'
+import { plansStatus } from '../backend/paymentPlans'
 
 // Цвета для филиалов (используются в графиках и бейджах)
 const BRANCH_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4', '#ec4899', '#84cc16']
@@ -552,9 +553,13 @@ export function DataProvider({ children, currentUser }) {
         const totalPaidNow = previousPaid + payment.amount
         const remainingDebt = totalCoursePrice > 0 ? totalCoursePrice - totalPaidNow : 0
 
-        // Determine status: if there's remaining debt, mark as debtor
+        // Determine status: if there's remaining debt, mark as debtor.
+        // With payment schedules on, the server decides (by the due dates)
+        // and also fills in the next payment date.
+        const { enabled: plansOn } = await plansStatus(currentUser?._docId)
         let newStatus = student.status
-        if (totalCoursePrice > 0) {
+        if (plansOn) newStatus = student.status || 'active'
+        else if (totalCoursePrice > 0) {
           newStatus = remainingDebt > 0 ? 'debtor' : 'active'
         }
 
@@ -590,8 +595,7 @@ export function DataProvider({ children, currentUser }) {
         try {
           await updateDoc(doc(db, 'students', payment.studentId), {
             balance: newBalance,
-            status: newStatus,
-            nextPaymentDate: payment.nextPaymentDate || student.nextPaymentDate || null,
+            ...(!plansOn && { status: newStatus, nextPaymentDate: payment.nextPaymentDate || student.nextPaymentDate || null }),
             ...lmsUpdate,
             ...priceUpdate,
           })
@@ -700,9 +704,10 @@ export function DataProvider({ children, currentUser }) {
           const coursePrice = student.totalCoursePrice || 0
           const newBalance = totalPaid
           const newStatus = coursePrice > 0 && totalPaid < coursePrice ? 'debtor' : 'active'
+          const { enabled: plansOn } = await plansStatus(currentUser?._docId)
           await updateDoc(doc(db, 'students', before.studentId), {
             balance: newBalance,
-            status: student.status === 'frozen' ? 'frozen' : newStatus,
+            ...(!plansOn && { status: student.status === 'frozen' ? 'frozen' : newStatus }),
           })
         }
       } catch (err) {

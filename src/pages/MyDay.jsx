@@ -143,7 +143,7 @@ function PaymentsBlock({ expected, canTake, onDoplata, t }) {
           <span className={e.daysUntil < 0 ? 'text-red-600 font-medium' : ''}>
             {e.daysUntil === 0 ? t('myday.today').toLowerCase() : dayMonth(e.nextPaymentDate)}
           </span>
-          {' · '}{formatSum(e.debt)}{e.student.group ? ` · ${e.student.group}` : ''}
+          {' · '}{formatSum(e.due)}{e.student.group ? ` · ${e.student.group}` : ''}
         </p>
       </div>
       {e.student.phone && (
@@ -162,7 +162,7 @@ function PaymentsBlock({ expected, canTake, onDoplata, t }) {
   )
   const group = (label, cls, list) => list.length > 0 && (
     <>
-      <p className={`text-xs font-semibold ${cls}`}>{label} · {list.length} · {shortSum(list.reduce((s, e) => s + e.debt, 0))} {t('myday.sum')}</p>
+      <p className={`text-xs font-semibold ${cls}`}>{label} · {list.length} · {shortSum(list.reduce((s, e) => s + e.due, 0))} {t('myday.sum')}</p>
       <div className="divide-y divide-slate-100 mb-2">{list.map(row)}</div>
     </>
   )
@@ -427,8 +427,8 @@ export default function MyDay() {
   const lessonsMissed = lessons.filter(l => l.missed).length
 
   const tiles = [
-    canFinance && { icon: Wallet, tone: payToday.length ? 'amber' : 'emerald', value: payToday.length, label: t('myday.tile_pay_today', { sum: shortSum(payToday.reduce((s, e) => s + e.debt, 0)) }) },
-    canFinance && { icon: AlertTriangle, tone: payOverdue.length ? 'red' : 'emerald', value: payOverdue.length, label: t('myday.tile_pay_overdue', { sum: shortSum(payOverdue.reduce((s, e) => s + e.debt, 0)) }) },
+    canFinance && { icon: Wallet, tone: payToday.length ? 'amber' : 'emerald', value: payToday.length, label: t('myday.tile_pay_today', { sum: shortSum(payToday.reduce((s, e) => s + e.due, 0)) }) },
+    canFinance && { icon: AlertTriangle, tone: payOverdue.length ? 'red' : 'emerald', value: payOverdue.length, label: t('myday.tile_pay_overdue', { sum: shortSum(payOverdue.reduce((s, e) => s + e.due, 0)) }) },
     lessonsAllowed && { icon: CalendarDays, tone: lessonsMissed ? 'red' : 'blue', value: lessons.length, label: lessonsMissed ? t('myday.tile_lessons_missed', { n: lessonsMissed }) : t('myday.tile_lessons') },
   ].filter(Boolean)
 

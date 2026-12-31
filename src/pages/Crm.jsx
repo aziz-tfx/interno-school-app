@@ -6,6 +6,7 @@
 //   /crm                    «Сегодня»        ?who=
 //   /crm/deals              board or list    ?pipeline=&view=&<filters>
 //   /crm/leads/:id          a deal as a page
+//   /crm/payments/:tab      «Доплаты»        ?month=&branch=   (payment schedules on)
 //   /crm/tasks, /contacts, /analytics, /settings/:tab
 // ?lead= opens a deal in the side panel over any of them, ?contact= a contact.
 
@@ -15,7 +16,7 @@ import { Plus, Settings2 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useData } from '../contexts/DataContext'
 import { useLanguage } from '../contexts/LanguageContext'
-import { crm, watchCrm, formatPhone, dataName } from '../backend/crm'
+import { crm, watchCrm, formatPhone, dataName, isPostpay } from '../backend/crm'
 import { sameBranch } from '../utils/branchMatch'
 import { missingStageFields } from '../utils/stageFields'
 import { toast } from '../components/Toaster'
@@ -33,6 +34,7 @@ import NewLeadForm from '../components/crm/NewLeadForm'
 import CrmTasks from '../components/crm/CrmTasks'
 import CrmAnalytics from '../components/crm/CrmAnalytics'
 import CrmSettings from '../components/crm/CrmSettings'
+import CrmPayments, { thisMonth } from '../components/crm/CrmPayments'
 import { StageSheet, StageFieldsDialog, LossReasonDialog, WonDialog } from '../components/crm/StageDialogs'
 
 // Same lists as the server (server/src/crm/service.js).
@@ -68,6 +70,7 @@ export default function Crm() {
   const [counts, setCounts] = useState({}) // open deals per funnel
   const [fields, setFields] = useState([])
   const [settings, setSettings] = useState(null) // switches and permissions
+  const [settingsError, setSettingsError] = useState(null)
   const [tags, setTags] = useState([])
   const [reasons, setReasons] = useState([])
   const [newLeadOpen, setNewLeadOpen] = useState(false)
@@ -83,6 +86,8 @@ export default function Crm() {
   const me = user?._docId
   const can = settings?.can || rolePermissions(user?.role)
   const isOwner = user?.role === 'owner' || user?.role === 'admin'
+  const isHead = MANAGER_ROLES.includes(user?.role) && can.write // decides on postponements, freezes, terminations
+  const showPayments = !!settings?.paymentPlans && can.seeMoney
 
   // People who can own deals, and a lookup for names by employee doc id
   const staff = useMemo(
@@ -94,12 +99,14 @@ export default function Crm() {
 
   const loadPipelines = useCallback(
     () => crm.pipelines().then(p => { setPipelines(p); setLoadError(null) }).catch(setLoadError), [])
+  const loadSettings = useCallback(
+    () => crm.settings().then(s => { setSettings(s); setSettingsError(null) }, setSettingsError), [])
   const loadFields = useCallback(() => crm.fields().then(setFields).catch(() => {}), [])
   useEffect(() => {
     loadPipelines()
     loadFields()
-    crm.settings().then(setSettings).catch(() => {})
-  }, [loadPipelines, loadFields])
+    loadSettings()
+  }, [loadPipelines, loadFields, loadSettings])
   // tag list for filters and suggestions; refreshed after changes made here
   useEffect(() => { crm.tags().then(setTags).catch(() => {}) }, [refreshKey])
 
@@ -152,8 +159,8 @@ export default function Crm() {
     (text) => (language === 'uz' && reasons.find(r => r.nameRu === text)?.nameUz) || dataName(text), [language, reasons])
 
   const context = useMemo(
-    () => ({ me, can, isOwner, settings, pipelines: pipelines || [], allStages, people, staff, courses, branches, branchName, reasonName, fields, tags }),
-    [me, can, isOwner, settings, pipelines, allStages, people, staff, courses, branches, branchName, reasonName, fields, tags]
+    () => ({ me, can, isOwner, isHead, settings, pipelines: pipelines || [], allStages, people, staff, courses, branches, branchName, reasonName, fields, tags }),
+    [me, can, isOwner, isHead, settings, pipelines, allStages, people, staff, courses, branches, branchName, reasonName, fields, tags]
   )
 
   // ─── Getting around ────────────────────────────────────────────────────
@@ -201,8 +208,14 @@ export default function Crm() {
   // «Бронь» and «Успешно» of the sales funnel are set by the server from payments
   const isAuto = (lead) => !!settings?.autoStages && funnelOf(lead)?.code === 'sales'
 
+  // «Контроль постоплат» with schedules on: stages follow the payments. By hand
+  // only a deal left from amo, with no schedule behind it, can be closed.
+  const stageLocked = (lead, stage) => !!settings?.paymentPlans
+    && (isPostpay(lead) || (allStages[stage?.id]?.pipelineId === pipelines?.find(p => p.code === 'postpay')?.id && stage?.kind !== 'lost'))
+
   const moveLead = (lead, stage) => {
     if (!stage || stage.id === lead.stageId) return
+    if (stageLocked(lead, stage)) { toast(t('crm.pay.stage_locked'), 'info'); refresh(); return }
     const missing = settings?.stageFields ? missingStageFields(stage, funnelOf(lead)?.code, lead, { seeMoney: can.seeMoney }) : []
     if (missing.length || stage.kind !== 'open' || (stage.code === 'booking' && isAuto(lead))) setPendingMove({ lead, stage, missing })
     else applyMove(lead, stage)
@@ -242,12 +255,17 @@ export default function Crm() {
   }
   if (!pipelines) return loadError ? <Failed error={loadError} onRetry={loadPipelines} /> : <Spinner className="py-24" />
   if (onDeals && pipeline && !wanted) return <Navigate replace to={withParams(p => p.set('pipeline', pipelineKey(pipeline)))} state={location.state} />
-  if (!['', 'deals', 'leads', 'tasks', 'contacts', 'analytics', 'settings'].includes(section) || (section === 'leads' && !sub)) return <Navigate replace to="/crm" />
+  // whether «Доплаты» exists is known only with the settings
+  if (section === 'payments' && !settings) return settingsError ? <Failed error={settingsError} onRetry={loadSettings} /> : <Spinner className="py-24" />
+  if (!['', 'deals', 'leads', 'tasks', 'contacts', 'analytics', 'settings', ...(showPayments ? ['payments'] : [])].includes(section) || (section === 'leads' && !sub)) return <Navigate replace to="/crm" />
 
   const dealProps = {
     reloadKey: refreshKey, onOpenLead: openLead, onOpenContact: openContact, onMove: moveLead, onChanged: refresh,
-    onPickStage: setStageFor, onSale: (lead) => setSaleFor({ lead }), onOpenPage: (id) => navigate(`/crm/leads/${id}`),
+    onPickStage: setStageFor, stageLocked, onOpenPage: (id) => navigate(`/crm/leads/${id}`),
   }
+  // the next part of a student who already studies, not a new sale
+  dealProps.onSale = (lead) => (isPostpay(lead) && lead.studentId ? setPayer({ id: lead.studentId }) : setSaleFor({ lead }))
+  dealProps.canPay = hasPermission('finance', 'payments')
   const leadId = section !== 'leads' && params.get('lead')
   const contactId = params.get('contact')
   // These fill the window and scroll inside; the others scroll as a page
@@ -265,6 +283,7 @@ export default function Crm() {
               {pipelines.map(p => (
                 <NavTab key={p.id} to={dealsLink(p)} active={onDeals && p.id === pipeline?.id} count={counts[p.id]}>{dataName(p.name)}</NavTab>
               ))}
+              {showPayments && <NavTab to="/crm/payments" active={section === 'payments'}>{t('crm.nav.payments')}</NavTab>}
               <NavTab to="/crm/contacts" active={section === 'contacts'}>{t('crm.nav.contacts')}</NavTab>
               <NavTab to="/crm/analytics" active={section === 'analytics'}>{t('crm.nav.analytics')}</NavTab>
               {(can.configure || can.editReasons) && (
@@ -293,11 +312,14 @@ export default function Crm() {
               ? <CrmList pipeline={pipeline} query={query} refreshKey={refreshKey} onOpenLead={openLead} onChanged={refresh} />
               : (
                 <CrmBoard key={pipeline.id} pipeline={pipeline} query={query} refreshKey={refreshKey}
-                  onOpenLead={openLead} onMove={moveLead} onPickStage={setStageFor} onCounts={setCounts} />
+                  onOpenLead={openLead} onMove={moveLead} onPickStage={setStageFor} stageLocked={stageLocked} onCounts={setCounts} />
               )}
           </>
         ) : section === 'tasks' ? (
           <CrmTasks onOpenLead={openLead} />
+        ) : section === 'payments' ? (
+          <CrmPayments tab={sub} month={/^\d{4}-\d{2}$/.test(params.get('month')) ? params.get('month') : thisMonth()} branchId={params.get('branch') || ''} onOpenLead={openLead}
+            onParams={(change) => navigate(withParams(p => Object.entries(change).forEach(([k, v]) => (v ? p.set(k, v) : p.delete(k)))), { replace: true })} />
         ) : section === 'contacts' ? (
           <CrmContacts onOpenContact={openContact} />
         ) : section === 'analytics' ? (
