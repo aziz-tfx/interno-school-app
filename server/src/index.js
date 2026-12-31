@@ -9,6 +9,7 @@ import { startAmoMirror } from './vercel/_lib/amoMirror.js'
 import { resolvePayme } from './vercel/_lib/tenantConfig.js'
 import { syncAllCalls } from './routes/crm/telephony.js'
 import { startOutboxWorker } from './crm/outbox.js'
+import { startPlansScheduler } from './crm/plansDaily.js'
 import { pullAllDevices } from './routes/timeclock.js'
 
 // A background job (amoCRM mirror, AI agent sweep, calls sync…) whose promise
@@ -26,12 +27,13 @@ await migrate(pool, (msg) => console.log(msg))
 
 const app = await buildApp({ config, pool })
 
-if (config.automations) {
-  startAutomationScheduler(pool, {
-    send: sendTelegram,
-    loadTelegram: (tenantId) => loadTelegramConfig(pool, tenantId),
-    loadPayme: (tenantId) => resolvePayme({ query: { tenantId } }),
-  }, app.log)
+const reminders = config.automations ? {
+  send: sendTelegram,
+  loadTelegram: (tenantId) => loadTelegramConfig(pool, tenantId),
+  loadPayme: (tenantId) => resolvePayme({ query: { tenantId } }),
+} : null
+if (reminders) {
+  startAutomationScheduler(pool, reminders, app.log)
   app.log.info('daily automations: on (14:00 Asia/Tashkent)')
 }
 
@@ -75,6 +77,8 @@ setInterval(async () => {
 
 // Payments move CRM deals: «Бронь», «Успешно» and back (crm/outbox.js)
 startOutboxWorker(pool, app.log)
+// Payment schedules: what a new day changes, reminders to students (crm/plansDaily.js)
+startPlansScheduler(pool, reminders, app.log)
 
 // Face terminals the server can reach: fetch recognitions the push missed
 // (office internet down, server restarting). Terminals without an address

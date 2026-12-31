@@ -1,7 +1,7 @@
 // CRM set-up:
 //
 //   GET   /api/crm/settings                 switches + what this person may do
-//   PATCH /api/crm/settings                 { autoStages, access, dedupe, nextTask, stageFields }   (owner, admin)
+//   PATCH /api/crm/settings                 { autoStages, access, dedupe, nextTask, stageFields, paymentPlans }   (owner, admin)
 //   GET   /api/crm/mapping                  current stages and the suggested mapping
 //   POST  /api/crm/mapping                  apply it
 //   GET   /api/crm/loss-reasons, POST, PATCH/DELETE /api/crm/loss-reasons/:id
@@ -13,13 +13,14 @@ import { audit } from '../../lib/audit.js'
 import { isUuid, DATE_RE } from '../../crm/leadQuery.js'
 import { loadRules, setRule } from '../../crm/rules.js'
 import { mappingState, applyMapping } from '../../crm/stages.js'
+import { POSTPAY_STAGES, releasePostpay } from '../../crm/plans.js'
 import { codedPipeline, salesCheck } from '../../crm/sales.js'
 import { listReasons, mapReason } from '../../crm/lossReasons.js'
 import { crmGuards } from './guard.js'
 
-const SWITCHES = { autoStages: 'auto_stages', access: 'access', dedupe: 'dedupe', nextTask: 'next_task', stageFields: 'stage_fields' }
+const SWITCHES = { autoStages: 'auto_stages', access: 'access', dedupe: 'dedupe', nextTask: 'next_task', stageFields: 'stage_fields', paymentPlans: 'payment_plans' }
 const LABELS = {
-  nextTask: 'обязательная следующая задача', stageFields: 'обязательные поля этапов',
+  paymentPlans: 'графики доплат', nextTask: 'обязательная следующая задача', stageFields: 'обязательные поля этапов',
   autoStages: '«Бронь» и «Успешно» ставит система', access: 'права по филиалам и менеджерам', dedupe: 'одна открытая сделка на клиента',
 }
 
@@ -31,6 +32,7 @@ export default async function crmSettingsRoutes(app, { pool }) {
     autoStages: rules.auto_stages.enabled, autoStagesSince: rules.auto_stages.params.since || null,
     access: rules.access.enabled, dedupe: rules.dedupe.enabled,
     nextTask: rules.next_task.enabled, stageFields: rules.stage_fields.enabled,
+    paymentPlans: rules.payment_plans.enabled, paymentPlansSince: rules.payment_plans.params.since || null,
     can: {
       write: !scope.readOnly, assign: scope.canAssign, configure: scope.canConfigure, editReasons: scope.canEditReasons,
       export: scope.canExport, delete: scope.canDelete, seeMoney: !scope.hideMoney,
@@ -55,7 +57,21 @@ export default async function crmSettingsRoutes(app, { pool }) {
           if (!pipeline?.stages.booking || !pipeline.stages.won) throw badRequest('Сначала примените новые этапы воронок')
           params = { since: new Date().toISOString() }
         }
+        if (key === 'payment_plans' && on) {
+          const pipeline = await codedPipeline(db, tenantId, 'postpay')
+          if (!pipeline || POSTPAY_STAGES.some(c => !pipeline.stages[c])) throw badRequest('Сначала примените новые этапы воронок')
+          params = { since: new Date().toISOString() }
+        }
         await setRule(db, tenantId, key, on, params, req.user.employeeId)
+        // Old debts get their schedules through the queue (the trial run: GET /api/crm/payments/transfer)
+        if (key === 'payment_plans' && on) {
+          await db.query(
+            `INSERT INTO outbox_events (tenant_id, topic, entity_id)
+             SELECT s.tenant_id, 'student.money', s.id FROM students s
+              WHERE s.tenant_id = $1 AND coalesce(s.status, '') <> 'archived' AND safe_numeric(s.data->>'totalCoursePrice') > 0
+                AND EXISTS (SELECT 1 FROM payments p WHERE p.student_id = s.id AND p.type = 'income')`, [tenantId])
+        }
+        if (key === 'payment_plans' && !on) await releasePostpay(db, tenantId)
         if (key === 'auto_stages' && on) {
           // Payments of deals it already holds may have changed while it was off
           await db.query(

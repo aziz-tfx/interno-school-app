@@ -20,7 +20,7 @@ import {
   mapLead, mapContact, mapActivity, mapTask, getLeadRow, createLead, updateLead, softDeleteLead,
   addActivity, createTask, updateTask, requestTransfer, needsNext,
 } from '../../crm/service.js'
-import { redactLead, redactActivity } from '../../crm/access.js'
+import { redactLead, redactActivity, redactTask } from '../../crm/access.js'
 import { crmGuards } from './guard.js'
 import { funnelReport, insightsReport } from '../../crm/analytics.js'
 import { FORMATS, LANGUAGES } from '../../../shared/stageFields.js'
@@ -230,7 +230,7 @@ export default async function crmRoutes(app, { pool }) {
         : null,
       pool.query('SELECT * FROM crm_tasks WHERE lead_id = $1 ORDER BY done_at NULLS FIRST, due_at', [lead.id]).then(r => r.rows),
     ])
-    return { ...redactLead(req.crm.scope, { ...mapLead(lead), contact: contact ? mapContact(contact) : null }), tasks: tasks.map(mapTask) }
+    return { ...redactLead(req.crm.scope, { ...mapLead(lead), contact: contact ? mapContact(contact) : null }), tasks: tasks.map(t => redactTask(req.crm.scope, mapTask(t))) }
   })
 
   // 201 — a new deal; 200 with existing: true — the client already has an
@@ -331,7 +331,7 @@ export default async function crmRoutes(app, { pool }) {
         WHERE ${where.join(' AND ')} ORDER BY t.due_at LIMIT 500`, params
     )
     // A task may be mine while its deal is a colleague's: then without the deal
-    return rows.map(r => ({ ...mapTask(r), leadId: r.seen_lead, leadTitle: redactLead(scope, { title: r.lead_title }).title }))
+    return rows.map(r => ({ ...redactTask(scope, mapTask(r)), leadId: r.seen_lead, leadTitle: redactLead(scope, { title: r.lead_title }).title }))
   })
 
   app.post('/api/crm/tasks', { ...crm, schema: taskSchema(['text', 'dueAt']) }, async (req, reply) => {

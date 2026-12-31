@@ -83,9 +83,10 @@ export const mapTask = (r) => ({
 })
 
 /** SQL: task `t` is the only open one of an open deal (`visible`: a condition on that deal, alias nl). */
+export const NOT_POSTPAY = (l) => `(${l}.sale_state->>'kind') IS DISTINCT FROM 'postpay'` // those get their tasks from the schedule
 export const needsNext = (visible = 'true') => `(t.done_at IS NULL AND EXISTS (
   SELECT 1 FROM crm_leads nl JOIN crm_stages ns ON ns.id = nl.stage_id
-   WHERE nl.id = t.lead_id AND nl.deleted_at IS NULL AND ns.kind = 'open' AND ${visible})
+   WHERE nl.id = t.lead_id AND nl.deleted_at IS NULL AND ns.kind = 'open' AND ${NOT_POSTPAY('nl')} AND ${visible})
   AND NOT EXISTS (SELECT 1 FROM crm_tasks nt WHERE nt.lead_id = t.lead_id AND nt.done_at IS NULL AND nt.id <> t.id))`
 
 // ─── Pipelines ───────────────────────────────────────────────────────────
@@ -269,10 +270,15 @@ export async function getLeadRow(db, tenantId, id, { forUpdate = false, scope = 
 
 const SYSTEM_STAGES = { won: 'Успешно реализовано', booking: 'Бронь' }
 
+const POSTPAY_MOVES = 'В «Контроле постоплат» сделки двигает система: по графику и оплатам'
+
 /** Stages of the sales funnel that follow the payments can't be set by hand. */
 function assertManualStage(rules, stage) {
   if (rules.auto_stages.enabled && stage.pipeline_code === 'sales' && SYSTEM_STAGES[stage.code]) {
     throw badRequest(`На этап «${stage.name}» сделку переводит система по оплате и договору`)
+  }
+  if (rules.payment_plans.enabled && stage.pipeline_code === 'postpay') {
+    throw badRequest(POSTPAY_MOVES)
   }
 }
 
@@ -459,6 +465,11 @@ export async function updateLead(db, tenantId, id, patch, authorId = null, { sco
   rules ||= await loadRules(db, tenantId)
   if (patch.contactId) await assertContactVisible(db, tenantId, patch.contactId, scope)
   const auto = rules.auto_stages.enabled
+  const postpay = rules.payment_plans.enabled && lead.sale_state?.kind === 'postpay'
+  if (postpay && patch.stageId && patch.stageId !== lead.stage_id) throw badRequest(POSTPAY_MOVES)
+  if (postpay && patch.studentId !== undefined && (patch.studentId || null) !== lead.student_id) {
+    throw badRequest('Этап этой сделки определяют оплаты ученика — сменить ученика нельзя')
+  }
   if (auto && lead.stage_by_system && patch.studentId !== undefined && (patch.studentId || null) !== lead.student_id) {
     throw badRequest('Этап этой сделки определяют оплаты ученика — сменить ученика нельзя')
   }
@@ -536,11 +547,20 @@ export async function updateLead(db, tenantId, id, patch, authorId = null, { sco
   if (auto && row.student_id && (patch.studentId !== undefined || patch.paymentId !== undefined)) {
     await enqueue(db, tenantId, 'student.money', row.student_id)
   }
+  // Another person collects now: what the system asked the first one for is theirs
+  if (postpay && patch.responsibleId !== undefined && row.responsible_id !== lead.responsible_id) {
+    await db.query('UPDATE crm_tasks SET assignee_id = $3 WHERE lead_id = $1 AND done_at IS NULL AND system_key IS NOT NULL AND assignee_id = $2',
+      [id, lead.responsible_id, row.responsible_id])
+    await enqueue(db, tenantId, 'student.money', row.student_id)
+  }
   return row
 }
 
 export async function softDeleteLead(db, tenantId, id, { scope = SYSTEM_SCOPE, user = null } = {}) {
   const lead = await getLeadRow(db, tenantId, id, { forUpdate: true, scope })
+  if (lead.sale_state?.kind === 'postpay' && lead.sale_state.rest > 0) {
+    throw badRequest('Пока есть остаток, сделку «Контроля постоплат» удалить нельзя')
+  }
   await db.query('UPDATE crm_leads SET deleted_at = now() WHERE id = $1', [id])
   if (user) await audit(db, tenantId, user, {
     action: 'delete', collection: 'crm_leads', documentId: id, description: `Удалена сделка «${lead.title}»`,

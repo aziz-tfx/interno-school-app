@@ -120,7 +120,19 @@ function createScope(perms, me, branches) {
     return `(${mine} OR EXISTS (SELECT 1 FROM crm_leads xl WHERE xl.id = ${t}.lead_id AND xl.deleted_at IS NULL AND ${lead(params, 'xl')}))`
   }
 
-  return { ...perms, me, lead, contact, task }
+  /**
+   * Condition on a student (alias of `students`) as somebody who pays: through
+   * the deal, the person who collects (`owner` — an SQL expression), or the branch.
+   */
+  function payer(params, { s = 's', owner = `${s}.data->>'paymentOwnerId'` } = {}) {
+    if (perms.all || perms.kind === 'postpay') return 'true'
+    const any = [`${owner} = ${bind(params, me)}`,
+      `EXISTS (SELECT 1 FROM crm_leads xs WHERE xs.student_id = ${s}.id AND xs.tenant_id = ${s}.tenant_id AND xs.deleted_at IS NULL AND ${lead(params, 'xs')})`]
+    if (perms.kind === 'branch') any.push(branches.any ? 'true' : `${s}.data->>'branch' = ANY(${bind(params, branches.refs)}::text[])`)
+    return `(${any.join(' OR ')})`
+  }
+
+  return { ...perms, me, lead, contact, task, payer }
 }
 
 /** Throws unless this person may make this change to the deal. */
@@ -141,13 +153,21 @@ export function assertLeadPatch(scope, lead, patch) {
 
 const PHONE_RE = /\+?\d[\d\s()-]{7,}\d/g
 const maskPhones = (s) => (typeof s === 'string' ? s.replace(PHONE_RE, '•••') : s)
+const MONEY_RE = /\d[\d\s\u00a0]*(?= сум)/g // the system's own lines name sums
+const maskMoney = (s) => (typeof s === 'string' ? s.replace(MONEY_RE, '•••') : s)
 
 export function redactLead(scope, lead) {
   if (!lead || (!scope.hideMoney && !scope.hidePhones)) return lead
   const out = { ...lead }
   if (scope.hideMoney) {
     out.amount = null
-    if (out.saleState) out.saleState = { signed: out.saleState.signed, monthPaid: !out.saleState.remaining }
+    const st = out.saleState
+    if (st) {
+      out.saleState = st.kind === 'postpay'
+        ? { kind: st.kind, state: st.state, overdueDays: st.overdueDays, broken: st.broken, risk: st.risk, frozenUntil: st.frozenUntil, next: st.next && { date: st.next.date }, promise: st.promise && { date: st.promise.date } }
+        : { signed: st.signed, monthPaid: !st.remaining }
+    }
+    if (out.nextTaskText) out.nextTaskText = maskMoney(out.nextTaskText)
   }
   if (scope.hidePhones) {
     out.title = maskPhones(out.title)
@@ -163,7 +183,10 @@ export function redactContact(scope, contact) {
   return { ...contact, name: maskPhones(contact.name), phones: [], ...('email' in contact && { email: null }), ...('custom' in contact && { custom: {} }) }
 }
 
+export const redactTask = (scope, t) => (scope.hideMoney && t ? { ...t, text: maskMoney(t.text) } : t)
+
 export function redactActivity(scope, a) {
+  if (scope.hideMoney) a = { ...a, body: maskMoney(a.body) }
   if (!scope.hidePhones) return a
   const { phone, link, uuid, ...meta } = a.meta || {}
   return { ...a, body: maskPhones(a.body), meta, ...('leadTitle' in a && { leadTitle: maskPhones(a.leadTitle) }) }

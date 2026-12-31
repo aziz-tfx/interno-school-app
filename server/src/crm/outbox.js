@@ -5,9 +5,14 @@
 
 import { tx } from '../db.js'
 import { syncStudentDeal } from './sales.js'
+import { syncStudentPlan } from './plans.js'
 
 const HANDLERS = {
-  'student.money': (db, tenantId, entityId) => syncStudentDeal(db, tenantId, entityId),
+  // each of the two checks its own switch
+  'student.money': async (db, tenantId, entityId) => {
+    await syncStudentDeal(db, tenantId, entityId)
+    await syncStudentPlan(db, tenantId, entityId)
+  },
 }
 const BATCH = 200
 const KEEP_DAYS = 7

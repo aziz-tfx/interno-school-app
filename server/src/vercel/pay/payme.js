@@ -17,7 +17,8 @@
 //  -1  — cancelled before perform
 //  -2  — cancelled after perform (payment doc voided, balance rolled back)
 
-import { resolvePayme, getDb, loadTenantIntegration, getTenantId } from '../_lib/tenantConfig.js'
+import { resolvePayme, getDb, getPool, loadTenantIntegration, getTenantId } from '../_lib/tenantConfig.js'
+import { loadRules } from '../../crm/rules.js'
 
 // Payme error helper — message must carry ru/uz/en variants
 const rpcError = (res, id, code, msg, data) =>
@@ -27,6 +28,17 @@ const rpcError = (res, id, code, msg, data) =>
   })
 
 const MIN_AMOUNT_TIYIN = 1000 * 100 // 1 000 сум
+
+/**
+ * Status after money came or went. With payment schedules on it follows from
+ * the schedule (crm/plans.js), a rest alone makes nobody a debtor.
+ */
+async function statusAfter(tenantId, student, paid) {
+  if (student.status === 'frozen') return 'frozen'
+  if ((await loadRules(getPool(), tenantId)).payment_plans.enabled) return student.status || 'active'
+  const price = Number(student.totalCoursePrice) || 0
+  return price > 0 && paid < price ? 'debtor' : 'active'
+}
 
 async function getStudentDebt(db, tenantId, studentId) {
   const stSnap = await db.collection('students').doc(String(studentId)).get()
@@ -41,7 +53,8 @@ async function getStudentDebt(db, tenantId, studentId) {
     .map(d => d.data())
     .filter(p => p.type === 'income' && !p.cancelled)
     .reduce((s, p) => s + (Number(p.amount) || 0), 0)
-  const debt = Math.max(0, (Number(student.totalCoursePrice) || 0) - totalPaid)
+  // a terminated contract owes nothing (crm/plans.js)
+  const debt = student.paymentState === 'cancelled' ? 0 : Math.max(0, (Number(student.totalCoursePrice) || 0) - totalPaid)
   return { student, debt, totalPaid, trancheNumber: paysSnap.docs.filter(d => d.data().type === 'income').length + 1 }
 }
 
@@ -223,12 +236,9 @@ export default async function handler(req, res) {
         const lmsExpires = new Date()
         lmsExpires.setMonth(lmsExpires.getMonth() + 6)
         const newBalance = (Number(student.balance) || 0) + amountSum
-        const price = Number(student.totalCoursePrice) || 0
-        const paidNow = newBalance
-        const newStatus = price > 0 && paidNow < price ? 'debtor' : 'active'
         await db.collection('students').doc(String(tx.studentId)).update({
           balance: newBalance,
-          status: student.status === 'frozen' ? 'frozen' : newStatus,
+          status: await statusAfter(tenantId, student, newBalance),
           lmsAccess: true,
           lmsExpiresAt: lmsExpires.toISOString(),
         })
@@ -279,10 +289,9 @@ export default async function handler(req, res) {
         if (stSnap.exists) {
           const st = stSnap.data()
           const rolledBack = Math.max(0, (Number(st.balance) || 0) - tx.amount / 100)
-          const price = Number(st.totalCoursePrice) || 0
           await db.collection('students').doc(String(tx.studentId)).update({
             balance: rolledBack,
-            status: st.status === 'frozen' ? 'frozen' : (price > 0 && rolledBack < price ? 'debtor' : 'active'),
+            status: await statusAfter(tenantId, st, rolledBack),
           })
         }
         await txCol.doc(paymeId).update({ state: -2, cancelTime, reason: params.reason ?? null })

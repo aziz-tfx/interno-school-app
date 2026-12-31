@@ -10,6 +10,10 @@
 //   4. LMS access off when it expired (or for debtors, if enabled)
 //   5. each manager's list of expected installments + urgent list per branch
 //
+// Schools with payment schedules on (crm_rules.payment_plans): 2 and 3 are done
+// by crm/plansDaily.js and crm/plans.js; 1 and 5 name the nearest part and go
+// by the person who collects.
+//
 // Settings come from the automationSettings document of the school, edited
 // on the Automations page. The rules match the old cron one for one, so
 // nothing changes for students and managers except where the data lives.
@@ -19,6 +23,9 @@
 //
 // Student reminders carry a Payme pay-now link when the school has Payme on
 // (deps.loadPayme).
+
+import { loadRules } from './crm/rules.js'
+import { studentDebt } from '../shared/paymentPlan.js'
 
 const DAY_MS = 86_400_000
 const RUN_HOUR_TASHKENT = 14
@@ -81,7 +88,13 @@ export async function runAutomations(pool, { now = new Date(), send: realSend, l
         e.rows.map(r => ({ ...r.data, _docId: r.id })),
       ])
 
-      const debtOf = (student, pays) => Math.max(0, num(student.totalCoursePrice) - pays.reduce((s, p) => s + p.amount, 0))
+      const plans = (await loadRules(pool, tenantId)).payment_plans.enabled
+      const debtOf = (student, pays) => plans
+        ? studentDebt(student, pays.reduce((s, p) => s + (p.cancelled ? 0 : p.amount), 0))
+        : Math.max(0, num(student.totalCoursePrice) - pays.reduce((s, p) => s + p.amount, 0))
+      /** The nearest part and, if it is not all, the whole rest. */
+      const sumLine = (student, debt) => plans && num(student.nextPaymentAmount) > 0 && num(student.nextPaymentAmount) < debt
+        ? `${fmt(student.nextPaymentAmount)} сум (весь остаток ${fmt(debt)})` : `${fmt(debt)} сум`
       const chatFor = (branch) => tg.chats?.[branch] || tg.chats?.tashkent
 
       // ─── 1. Payment reminders to the branch chat ───────────────────
@@ -100,14 +113,14 @@ export async function runAutomations(pool, { now = new Date(), send: realSend, l
           if (!chatId || !tg.botToken) continue
           const urgency = d < 0 ? 'ПРОСРОЧЕНО' : d === 0 ? 'СЕГОДНЯ' : `через ${d} дн.`
           const text = `${d <= 0 ? '🔴' : '🔔'} <b>Напоминание об оплате</b>\n\n`
-            + `👤 ${student.name}\n📚 ${student.course || '—'}\n💰 Долг: ${fmt(debt)} сум\n`
+            + `👤 ${student.name}\n📚 ${student.course || '—'}\n💰 ${plans ? 'К оплате' : 'Долг'}: ${sumLine(student, debt)}\n`
             + `📅 Срок: ${nextDate} (${urgency})\n📞 ${student.phone || '—'}`
           if (await send(tg.botToken, chatId, text)) results.reminders++
         }
       }
 
       // ─── 2. Personal reminders to students ─────────────────────────
-      if (settings.studentReminders !== false) {
+      if (settings.studentReminders !== false && !plans) {
         const payme = await loadPayme(tenantId)
         const paymeLink = (student, debt) => (payme.enabled && payme.merchantId)
           ? `https://checkout.paycom.uz/${Buffer.from(
@@ -140,7 +153,7 @@ export async function runAutomations(pool, { now = new Date(), send: realSend, l
       }
 
       // ─── 3. Debtor status ──────────────────────────────────────────
-      if (settings.autoDebtor !== false) {
+      if (settings.autoDebtor !== false && !plans) {
         const graceDays = settings.debtorGraceDays || 0
         for (const student of students) {
           if (student.status !== 'active') continue
@@ -183,10 +196,10 @@ export async function runAutomations(pool, { now = new Date(), send: realSend, l
           const nextDate = nextPaymentDate(student, pays)
           const d = nextDate ? daysUntil(nextDate, now) : null
 
-          const mgrId = pays[0]?.managerId || pays[0]?.createdBy
+          const mgrId = (plans && student.paymentOwnerId) || pays[0]?.managerId || pays[0]?.createdBy
           if (mgrId && pays.length) {
             (byManager[mgrId] ||= []).push({
-              name: student.name, phone: student.phone || '', debt, nextDate: nextDate || '', daysUntil: d,
+              name: student.name, phone: student.phone || '', debt, line: sumLine(student, debt), nextDate: nextDate || '', daysUntil: d,
               overdue: d !== null && d < 0, urgent: d !== null && d >= 0 && d <= 3,
             })
           }
@@ -207,7 +220,7 @@ export async function runAutomations(pool, { now = new Date(), send: realSend, l
             const dateStr = s.nextDate
               ? `${s.nextDate} (${s.overdue ? `просрочено ${Math.abs(s.daysUntil)} дн.` : s.daysUntil === 0 ? 'СЕГОДНЯ' : `${s.daysUntil} дн.`})`
               : 'дата не указана'
-            text += `${s.overdue ? '🔴' : s.urgent ? '🟡' : '⚪️'} <b>${s.name}</b>\n   💰 ${fmt(s.debt)} сум · 📅 ${dateStr}\n`
+            text += `${s.overdue ? '🔴' : s.urgent ? '🟡' : '⚪️'} <b>${s.name}</b>\n   💰 ${s.line} · 📅 ${dateStr}\n`
             if (s.phone) text += `   📞 ${s.phone}\n`
           }
           if (list.length > 15) text += `\n... и ещё ${list.length - 15}`

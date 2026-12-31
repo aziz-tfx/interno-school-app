@@ -12,8 +12,8 @@
 // once it is dealt with. Unread messages, lessons and postpayments join with
 // their own stages of docs/ТЗ_CRM.md.
 
-import { mapTask, needsNext } from '../../crm/service.js'
-import { redactLead, redactContact, CRM_MANAGER_ROLES } from '../../crm/access.js'
+import { mapTask, needsNext, NOT_POSTPAY } from '../../crm/service.js'
+import { redactLead, redactContact, redactTask, CRM_MANAGER_ROLES } from '../../crm/access.js'
 import { crmGuards } from './guard.js'
 
 const LIMIT = 50
@@ -75,7 +75,7 @@ export default async function crmTodayRoutes(app, { pool }) {
     const idleSql = ({ owner, seen, limit }) => `
       SELECT ${DEAL}, coalesce(l.last_activity_at, l.created_at) AS at, count(*) OVER () AS total
         FROM crm_leads l JOIN crm_stages s ON s.id = l.stage_id LEFT JOIN crm_contacts c ON c.id = l.contact_id
-       WHERE l.tenant_id = $1 AND l.deleted_at IS NULL AND s.kind = 'open' AND ${NO_TASK} AND NOT (${UNANSWERED})
+       WHERE l.tenant_id = $1 AND l.deleted_at IS NULL AND s.kind = 'open' AND ${NO_TASK} AND NOT (${UNANSWERED}) AND ${NOT_POSTPAY('l')}
          AND ${owner} AND ${seen}
        ORDER BY coalesce(l.last_activity_at, l.created_at) DESC LIMIT ${limit}`
 
@@ -94,7 +94,7 @@ export default async function crmTodayRoutes(app, { pool }) {
       return {
         total: Number(rows[0]?.total || 0),
         // a task may be mine while its deal is a colleague's: then without the deal
-        items: rows.map(r => ({ ...mapTask(r), leadId: r.lead_id, lead: r.lead_id ? deal(r) : null })),
+        items: rows.map(r => ({ ...redactTask(scope, mapTask(r)), leadId: r.lead_id, lead: r.lead_id ? deal(r) : null })),
       }
     }
 
@@ -122,7 +122,7 @@ async function teamSummary(pool, tenantId, scope) {
   const { rows } = await pool.query(`
     SELECT l.responsible_id AS id, count(*)::int AS open,
            (count(*) FILTER (WHERE ${UNANSWERED}))::int AS unanswered,
-           (count(*) FILTER (WHERE ${NO_TASK}))::int AS no_task,
+           (count(*) FILTER (WHERE ${NO_TASK} AND ${NOT_POSTPAY('l')}))::int AS no_task,
            (count(*) FILTER (WHERE EXISTS (SELECT 1 FROM crm_tasks o WHERE o.lead_id = l.id AND o.done_at IS NULL AND o.due_at < now())))::int AS overdue
       FROM crm_leads l JOIN crm_stages s ON s.id = l.stage_id
      WHERE l.tenant_id = $1 AND l.deleted_at IS NULL AND s.kind = 'open' AND ${seen}

@@ -25,7 +25,7 @@ const TICKET_TTL_MS = 60_000
 const HEARTBEAT_MS = 25_000 // keep proxies from closing idle streams
 const MAX_INLINE = 256 * 1024
 const BATCH_MS = 15         // changes of one write (a batch, a sale) are read back together
-const CRM_TABLES = new Set(['crm_leads', 'crm_tasks', 'crm_activities', 'crm_stages', 'crm_files', 'crm_contacts'])
+const CRM_TABLES = new Set(['crm_leads', 'crm_tasks', 'crm_activities', 'crm_stages', 'crm_files', 'crm_contacts', 'payment_plans', 'payment_plan_requests'])
 // Staff-only channel that isn't a table: "the school's amoCRM changed" (amoLive.js)
 const STAFF_CHANNELS = new Set(['amo'])
 

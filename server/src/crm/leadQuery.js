@@ -56,7 +56,7 @@ export function leadFilters(q, params, scope = SYSTEM_SCOPE) {
     where.push(`l.${col} ${op} (${day}::timestamp AT TIME ZONE 'Asia/Tashkent')`)
   }
   if (q.tasks === 'none') {
-    where.push('NOT EXISTS (SELECT 1 FROM crm_tasks t WHERE t.lead_id = l.id AND t.done_at IS NULL)')
+    where.push(`NOT EXISTS (SELECT 1 FROM crm_tasks t WHERE t.lead_id = l.id AND t.done_at IS NULL) AND (l.sale_state->>'kind') IS DISTINCT FROM 'postpay'`)
   } else if (q.tasks === 'overdue') {
     where.push('EXISTS (SELECT 1 FROM crm_tasks t WHERE t.lead_id = l.id AND t.done_at IS NULL AND t.due_at < now())')
   } else if (q.tasks) {

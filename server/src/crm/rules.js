@@ -11,8 +11,10 @@
 //                setting the next one
 //   stage_fields a deal enters a stage only with the fields that stage needs
 //                (shared/stageFields.js)
+//   payment_plans  schedules of payments: only a missed date makes a debtor,
+//                «Контроль постоплат» is moved by the system (crm/plans.js)
 
-export const RULE_KEYS = ['auto_stages', 'access', 'dedupe', 'next_task', 'stage_fields']
+export const RULE_KEYS = ['auto_stages', 'access', 'dedupe', 'next_task', 'stage_fields', 'payment_plans']
 
 /** { auto_stages: { enabled, params }, access: …, dedupe: … } */
 export async function loadRules(db, tenantId) {
