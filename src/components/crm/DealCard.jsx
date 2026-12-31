@@ -9,7 +9,7 @@ import {
   ArrowLeft, X, MoreHorizontal, Maximize2, Link2, Trash2, CreditCard, Copy, Check, Plus, Undo2, Hand,
   Paperclip, Download, FileText, Loader, ChevronDown, ChevronRight, StickyNote,
 } from 'lucide-react'
-import { crm, sourceMeta, formatPhone, formatDateTime, formatDue, dueState, duration, bookingGaps, dataName, isPostpay, writeLinks, DUE_TEXT, taskText } from '../../backend/crm'
+import { crm, sourceMeta, formatPhone, formatDateTime, formatDue, dueState, duration, bookingGaps, dataName, isPostpay, ruleOf, writeLinks, DUE_TEXT, taskText } from '../../backend/crm'
 import { useAuth } from '../../contexts/AuthContext'
 import { useData } from '../../contexts/DataContext'
 import { FORMATS, LANGUAGES } from '../../utils/stageFields'
@@ -20,6 +20,8 @@ import { toast } from '../Toaster'
 import { StudentSnapshot, OpenProfile } from '../ClientCard'
 import ActivityItem from './ActivityItem'
 import PlanBlock from './PlanBlock'
+import ReturnBlock from './ReturnBlock'
+import { LessonBlock } from './CrmLessons'
 import { TextField, SelectField, CustomField } from './Fields'
 import { NextTaskDialog, TaskFields, emptyTask, taskBody, taskReady } from './TaskDialogs'
 import { useLive } from './useLive'
@@ -54,7 +56,7 @@ export function DealPanel({ onClose, ...props }) {
 
 const TABS = ['next', 'history', 'about']
 
-export default function DealCard({ leadId, panel = false, reloadKey, onClose, onOpenPage, onOpenLead, onOpenContact, onMove, onPickStage, stageLocked, onSale, canPay, onChanged }) {
+export default function DealCard({ leadId, panel = false, reloadKey, onClose, onOpenPage, onOpenLead, onOpenContact, onMove, onPickStage, stageLocked, onSale, canPay, onChanged, onNoShow }) {
   const { me, can, pipelines, allStages, people, settings, staff } = useCrm()
   const { hasPermission } = useAuth()
   const { students, getStudentById, getStudentIncome, payments } = useData()
@@ -68,7 +70,7 @@ export default function DealCard({ leadId, panel = false, reloadKey, onClose, on
       crm.files(leadId),
     ])
     return { lead, activities, files }
-  }, leadId, ['crm_leads', 'crm_activities', 'crm_tasks', 'crm_files', 'crm_contacts'], { delay: 300 })
+  }, leadId, ['crm_leads', 'crm_activities', 'crm_tasks', 'crm_files', 'crm_contacts', 'crm_lesson_bookings'], { delay: 300 })
   useEffect(() => { if (reloadKey) reload() }, [reloadKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const lead = data?.lead?.id === leadId ? data.lead : null
@@ -141,7 +143,7 @@ export default function DealCard({ leadId, panel = false, reloadKey, onClose, on
   const move = (s) => onMove(lead, s)
 
   const blocks = {
-    next: <NextBlock {...{ lead, stage, openTasks, student, staff, me, can, people, plan }} onPay={pay} onChanged={onChanged} onFinish={finishTask} reload={reload}
+    next: <NextBlock {...{ lead, stage, openTasks, student, staff, me, can, people, plan }} onPay={pay} onChanged={onChanged} onMove={move} onOpenLead={onOpenLead} onNoShow={onNoShow} funnel={pipeline?.code} onFinish={finishTask} reload={reload}
       onUndo={(task) => attempt(() => crm.updateTask(task.id, { done: false }))} />,
     history: <HistoryBlock {...{ lead, activities, studentPayments, allStages, people, can }} reload={reload} onOpenLead={onOpenLead} />,
     about: <AboutBlock {...{ lead, files, save, copy, reload }} onOpenContact={onOpenContact} />,
@@ -254,8 +256,8 @@ function StageStrip({ pipeline, lead, stage, disabled, locked, onMove, onPick })
 }
 
 // ─── «Дальше»: tasks, payment and contract ──────────────────────────────
-function NextBlock({ lead, stage, openTasks, student, staff, me, can, people, plan, onPay, onChanged, onFinish, onUndo, reload }) {
-  const { reasonName } = useCrm()
+function NextBlock({ lead, stage, openTasks, student, staff, me, can, people, plan, funnel, onPay, onChanged, onMove, onOpenLead, onNoShow, onFinish, onUndo, reload }) {
+  const { reasonName, settings } = useCrm()
   const [form, setForm] = useState(null)
   const [busy, setBusy] = useState(false)
   const done = (lead.tasks || []).filter(x => x.doneAt)
@@ -277,6 +279,11 @@ function NextBlock({ lead, stage, openTasks, student, staff, me, can, people, pl
       {plan && <PlanBlock studentId={lead.studentId} onPay={onPay} onChanged={() => { reload(); onChanged() }} />}
       {gaps.length > 0 && <p className="text-sm text-amber-800 bg-amber-50 rounded-xl px-3 py-2">{t('crm.deal_gaps', { list: gaps.join(', ') })}</p>}
       {stage?.kind === 'lost' && lead.lossReason && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{t('crm.deal_lost', { reason: reasonName(lead.lossReason) })}</p>}
+
+      {ruleOf(settings, 'return_leads') && <ReturnBlock lead={lead} stage={stage} isReturn={funnel === 'return'} canWrite={can.write} onMove={onMove} onOpenLead={onOpenLead} />}
+      {ruleOf(settings, 'lessons') && funnel === 'sales' && stage?.kind === 'open' && (
+        <LessonBlock lead={lead} canWrite={can.write} onChanged={() => { reload(); onChanged() }} onNoShow={onNoShow} />
+      )}
 
       {openTasks.length === 0 && !form && !plan && (
         <p className={`text-sm rounded-xl px-3 py-2 ${stage?.kind === 'open' ? 'text-red-600 bg-red-50' : 'text-slate-500 bg-white/50'}`}>{t('crm.no_task')}</p>
@@ -395,7 +402,7 @@ function AboutBlock({ lead, files, save, copy, reload, onOpenContact }) {
   // a branch may be stored in another spelling than the list has
   const branchId = branches.find(b => b.id === lead.branchId)?.id || branches.find(b => sameBranch(b.id, lead.branchId, branches))?.id || lead.branchId
   const responseMin = lead.firstResponseAt && !lead.createdBy
-    ? Math.max(0, Math.round((Date.parse(lead.firstResponseAt) - Date.parse(lead.createdAt)) / 60000)) : null
+    ? lead.firstResponseMin ?? Math.max(0, Math.round((Date.parse(lead.firstResponseAt) - Date.parse(lead.createdAt)) / 60000)) : null
   const set = (key) => (v) => save({ [key]: v || null })
   return (
     <>

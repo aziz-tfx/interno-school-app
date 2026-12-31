@@ -7,6 +7,7 @@
 //   /crm/deals              board or list    ?pipeline=&view=&<filters>
 //   /crm/leads/:id          a deal as a page
 //   /crm/payments/:tab      «Доплаты»        ?month=&branch=   (payment schedules on)
+//   /crm/lessons            «Открытые уроки» ?period=&branch=  (rule `lessons` on)
 //   /crm/tasks, /contacts, /analytics, /settings/:tab
 // ?lead= opens a deal in the side panel over any of them, ?contact= a contact.
 
@@ -16,7 +17,7 @@ import { Plus, Settings2 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useData } from '../contexts/DataContext'
 import { useLanguage } from '../contexts/LanguageContext'
-import { crm, watchCrm, formatPhone, dataName, isPostpay } from '../backend/crm'
+import { crm, watchCrm, formatPhone, dataName, isPostpay, ruleOf } from '../backend/crm'
 import { sameBranch } from '../utils/branchMatch'
 import { missingStageFields } from '../utils/stageFields'
 import { toast } from '../components/Toaster'
@@ -35,6 +36,8 @@ import CrmTasks from '../components/crm/CrmTasks'
 import CrmAnalytics from '../components/crm/CrmAnalytics'
 import CrmSettings from '../components/crm/CrmSettings'
 import CrmPayments, { thisMonth } from '../components/crm/CrmPayments'
+import CrmLessons, { BookLessonDialog } from '../components/crm/CrmLessons'
+import { PostponeReturnDialog } from '../components/crm/ReturnBlock'
 import { StageSheet, StageFieldsDialog, LossReasonDialog, WonDialog } from '../components/crm/StageDialogs'
 
 // Same lists as the server (server/src/crm/service.js).
@@ -75,7 +78,7 @@ export default function Crm() {
   const [reasons, setReasons] = useState([])
   const [newLeadOpen, setNewLeadOpen] = useState(false)
   // Stage moves that need a question first
-  const [pendingMove, setPendingMove] = useState(null) // { lead, stage, missing? }
+  const [pendingMove, setPendingMove] = useState(null) // { lead, stage, missing?, ask?, preset? }
   const [stageFor, setStageFor] = useState(null) // the deal whose stage is being chosen (phones)
   const [saleFor, setSaleFor] = useState(null) // { lead, stage? }
   const [payer, setPayer] = useState(null) // a student paying the next part («Сегодня»)
@@ -88,6 +91,7 @@ export default function Crm() {
   const isOwner = user?.role === 'owner' || user?.role === 'admin'
   const isHead = MANAGER_ROLES.includes(user?.role) && can.write // decides on postponements, freezes, terminations
   const showPayments = !!settings?.paymentPlans && can.seeMoney
+  const showLessons = !!ruleOf(settings, 'lessons')
 
   // People who can own deals, and a lookup for names by employee doc id
   const staff = useMemo(
@@ -213,12 +217,38 @@ export default function Crm() {
   const stageLocked = (lead, stage) => !!settings?.paymentPlans
     && (isPostpay(lead) || (allStages[stage?.id]?.pipelineId === pipelines?.find(p => p.code === 'postpay')?.id && stage?.kind !== 'lost'))
 
-  const moveLead = (lead, stage) => {
+  // What a rule asks before the move: which lesson, till what day
+  const askOf = (lead, stage) => {
+    const code = funnelOf(lead)?.code
+    if (code === 'sales' && stage.code === 'lesson_booked' && showLessons) return 'lesson'
+    if (code === 'return' && stage.code === 'postponed' && ruleOf(settings, 'return_leads')) return 'postpone'
+    return null
+  }
+  const moveLead = (lead, stage, preset) => {
     if (!stage || stage.id === lead.stageId) return
     if (stageLocked(lead, stage)) { toast(t('crm.pay.stage_locked'), 'info'); refresh(); return }
     const missing = settings?.stageFields ? missingStageFields(stage, funnelOf(lead)?.code, lead, { seeMoney: can.seeMoney }) : []
-    if (missing.length || stage.kind !== 'open' || (stage.code === 'booking' && isAuto(lead))) setPendingMove({ lead, stage, missing })
+    const ask = askOf(lead, stage)
+    // «Вернули в продажу»: the server opens a new deal, there is nothing to ask
+    if (stage.kind === 'won' && funnelOf(lead)?.code === 'return' && ruleOf(settings, 'return_leads')) { bringBack(lead, stage); return }
+    if (missing.length || ask || stage.kind !== 'open' || (stage.code === 'booking' && isAuto(lead))) setPendingMove({ lead, stage, missing, ask, preset })
     else applyMove(lead, stage)
+  }
+  const bringBack = async (lead, stage) => {
+    try {
+      await crm.updateLead(lead.id, { stageId: stage.id })
+      const next = (await crm.lead(lead.id)).continuedBy
+      if (next) { toast(t('crm.ret.done'), 'success'); openLead(next) }
+    } catch (err) { toast(err.message, 'error') }
+    refresh()
+  }
+  // The second lesson missed: offer to close the deal with that reason
+  const onNoShow = async (leadId) => {
+    try {
+      const lead = await crm.lead(leadId)
+      const lost = funnelOf(lead)?.stages.find(s => s.kind === 'lost')
+      if (lost && allStages[lead.stageId]?.kind === 'open' && window.confirm(t('crm.lessons.offer_close', { name: lead.contact?.name || lead.title }))) moveLead(lead, lost, 'no_show')
+    } catch { /* the task to decide is there anyway */ }
   }
   const cancelMove = () => { setPendingMove(null); refresh() }
   const confirmMove = (extra) => { setPendingMove(null); applyMove(pendingMove.lead, pendingMove.stage, extra) }
@@ -256,12 +286,12 @@ export default function Crm() {
   if (!pipelines) return loadError ? <Failed error={loadError} onRetry={loadPipelines} /> : <Spinner className="py-24" />
   if (onDeals && pipeline && !wanted) return <Navigate replace to={withParams(p => p.set('pipeline', pipelineKey(pipeline)))} state={location.state} />
   // whether «Доплаты» exists is known only with the settings
-  if (section === 'payments' && !settings) return settingsError ? <Failed error={settingsError} onRetry={loadSettings} /> : <Spinner className="py-24" />
-  if (!['', 'deals', 'leads', 'tasks', 'contacts', 'analytics', 'settings', ...(showPayments ? ['payments'] : [])].includes(section) || (section === 'leads' && !sub)) return <Navigate replace to="/crm" />
+  if ((section === 'payments' || section === 'lessons') && !settings) return settingsError ? <Failed error={settingsError} onRetry={loadSettings} /> : <Spinner className="py-24" />
+  if (!['', 'deals', 'leads', 'tasks', 'contacts', 'analytics', 'settings', ...(showPayments ? ['payments'] : []), ...(showLessons ? ['lessons'] : [])].includes(section) || (section === 'leads' && !sub)) return <Navigate replace to="/crm" />
 
   const dealProps = {
     reloadKey: refreshKey, onOpenLead: openLead, onOpenContact: openContact, onMove: moveLead, onChanged: refresh,
-    onPickStage: setStageFor, stageLocked, onOpenPage: (id) => navigate(`/crm/leads/${id}`),
+    onPickStage: setStageFor, stageLocked, onNoShow, onOpenPage: (id) => navigate(`/crm/leads/${id}`),
   }
   // the next part of a student who already studies, not a new sale
   dealProps.onSale = (lead) => (isPostpay(lead) && lead.studentId ? setPayer({ id: lead.studentId }) : setSaleFor({ lead }))
@@ -285,8 +315,9 @@ export default function Crm() {
               ))}
               {showPayments && <NavTab to="/crm/payments" active={section === 'payments'}>{t('crm.nav.payments')}</NavTab>}
               <NavTab to="/crm/contacts" active={section === 'contacts'}>{t('crm.nav.contacts')}</NavTab>
+              {showLessons && <NavTab to="/crm/lessons" active={section === 'lessons'}>{t('crm.nav.lessons')}</NavTab>}
               <NavTab to="/crm/analytics" active={section === 'analytics'}>{t('crm.nav.analytics')}</NavTab>
-              {(can.configure || can.editReasons) && (
+              {(can.configure || can.editReasons || (user?.role === 'rop' && settings?.automation)) && (
                 <NavTab to="/crm/settings" active={section === 'settings'} title={t('crm.nav.settings')}><Settings2 size={17} className="my-0.5" /></NavTab>
               )}
             </NavTabs>
@@ -320,6 +351,9 @@ export default function Crm() {
         ) : section === 'payments' ? (
           <CrmPayments tab={sub} month={/^\d{4}-\d{2}$/.test(params.get('month')) ? params.get('month') : thisMonth()} branchId={params.get('branch') || ''} onOpenLead={openLead}
             onParams={(change) => navigate(withParams(p => Object.entries(change).forEach(([k, v]) => (v ? p.set(k, v) : p.delete(k)))), { replace: true })} />
+        ) : section === 'lessons' ? (
+          <CrmLessons period={params.get('period') || 'now'} branchId={params.get('branch') || ''} onOpenLead={openLead} onNoShow={onNoShow}
+            onParams={(change) => navigate(withParams(p => Object.entries(change).forEach(([k, v]) => (v ? p.set(k, v) : p.delete(k)))), { replace: true })} />
         ) : section === 'contacts' ? (
           <CrmContacts onOpenContact={openContact} />
         ) : section === 'analytics' ? (
@@ -351,9 +385,20 @@ export default function Crm() {
           onPick={(stage) => { setStageFor(null); moveLead(stageFor, stage) }} />
       )}
       {pendingMove && (pendingMove.missing.length > 0 ? (
-        <StageFieldsDialog {...pendingMove} onCancel={cancelMove} onConfirm={confirmMove} />
+        <StageFieldsDialog {...pendingMove} onCancel={cancelMove} onConfirm={async (extra) => {
+          if (!pendingMove.ask) { confirmMove(extra); return }
+          try {
+            await crm.updateLead(pendingMove.lead.id, extra)
+            setPendingMove(m => ({ ...m, missing: [], lead: { ...m.lead, ...extra } }))
+          } catch (err) { toast(err.message, 'error') }
+        }} />
+      ) : pendingMove.ask === 'lesson' ? (
+        // the booking moves the stage by itself
+        <BookLessonDialog lead={pendingMove.lead} onClose={cancelMove} onBooked={() => { setPendingMove(null); toast(t('crm.lessons.booked'), 'success', 2000); refresh() }} onSkip={() => confirmMove()} />
+      ) : pendingMove.ask === 'postpone' ? (
+        <PostponeReturnDialog name={pendingMove.lead.contact?.name || pendingMove.lead.title} onClose={cancelMove} onSave={async (extra) => confirmMove(extra)} />
       ) : pendingMove.stage.kind === 'lost' ? (
-        <LossReasonDialog lead={pendingMove.lead} onCancel={cancelMove} onConfirm={confirmMove} />
+        <LossReasonDialog lead={pendingMove.lead} preset={pendingMove.preset} onCancel={cancelMove} onConfirm={confirmMove} />
       ) : (
         <WonDialog lead={pendingMove.lead} auto={isAuto(pendingMove.lead)} onCancel={cancelMove} onJustMove={() => confirmMove()}
           onPayment={() => { setSaleFor(pendingMove); setPendingMove(null) }} />

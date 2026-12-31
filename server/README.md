@@ -289,10 +289,12 @@ API (`src/backend/serverStore.js`, живые обновления по SSE).
   РОП). Только владелец и администратор:
   - **Сопоставление** — какие имеющиеся этапы чему соответствуют в воронках «Первичная продажа», «Контроль постоплат»
     и «Возврат лидов». До «Применить» ничего не меняется. Логика опирается на `code` этапа, название можно менять.
-  - **Правила** — шесть выключателей, по умолчанию выключены: «Бронь» и «Успешно» ставит система; графики доплат
+  - **Правила** — выключатели, все по умолчанию выключены. Основные шесть: «Бронь» и «Успешно» ставит система; графики доплат
     (перед включением — пробный прогон переноса долгов); права по филиалам и
     менеджерам (`src/crm/access.js`); одна открытая сделка на клиента;
     сделка не остаётся без задачи; обязательные поля этапов (`shared/stageFields.js`).
+  - **Автоматика** (там же, миграция 013) — восемь выключателей с числами, `PATCH /api/crm/settings/rules/:key`; описание чисел
+    и пределов — `shared/crmRules.js`. РОП видит из них только распределение.
   - **Сверка продаж** — сделки «Успешно» против продаж в «Финансах» за месяц.
 - **Этапы по оплатам**: триггер на `payments` пишет событие в `outbox_events`, `src/crm/outbox.js` разбирает очередь,
   `src/crm/sales.js` ставит этап по правилу `shared/countedSales.js` — тому же, что у сайта.
@@ -301,6 +303,15 @@ API (`src/backend/serverStore.js`, живые обновления по SSE).
   оплаты по частям, пишет `status`, `nextPaymentDate`, `paymentState` ученику, двигает сделку «Контроля постоплат»,
   ставит и закрывает задачи. Вызывается из очереди после оплаты и раз в сутки (`plansDaily.js`, там же напоминания в Telegram).
   Перенос, заморозка и расторжение сверх прав менеджера — запрос руководителю (`payment_plan_requests`).
+- **Автоматика**: сроки считаются в рабочих минутах (`shared/workTime.js`, Ташкент, часы — `PUT /api/crm/settings/work-hours`).
+  - `distribution` — новая заявка менеджеру на линии (`src/crm/distribution.js`). «На линии» включается отметкой прихода
+    или кнопкой в шапке (`GET/POST /api/crm/line`), выключается уходом.
+  - `no_answer`, `response_time`, `auto_in_work`, `missed_calls` — `src/crm/distribution.js` и `src/crm/touch.js`.
+  - `stuck` — задача по сделке, которая стоит на этапе дольше нормы. Сделки, стоявшие до включения, не трогаются.
+  - `lessons` — «Открытые уроки» (`/crm/lessons`, `src/crm/lessons.js`): места, запись, отметки, напоминания в Telegram.
+  - `return_leads` — «Возврат лидов» (`src/crm/returns.js`): отказ возвращается через срок причины, успех — новая сделка.
+  - Проверка по времени — `src/crm/watch.js`; уведомления для колокольчика — таблица `crm_notices`.
+  - Сделки с `amo_id` система не распределяет и не передаёт.
 - **Доплаты** (`/crm/payments`) — план месяца, просрочка по возрасту, сбор по менеджерам, календарь, «Без графика»,
   запросы и возвраты (`src/crm/plansReport.js`). Финансист и бухгалтер видят «Контроль постоплат» и «Доплаты», когда включены права.
 - Всё обновляется вживую: изменения коллег видны без перезагрузки.
@@ -353,6 +364,8 @@ DATABASE_URL=postgres://localhost/interno JWT_SECRET=$(openssl rand -base64 48) 
 | `GET/POST /api/crm/leads`, `GET/PATCH/DELETE /api/crm/leads/:id` | сделки; смена `stageId` пишется в историю; `existing: true` — заявка добавлена в открытую сделку |
 | `POST /api/crm/leads/request-transfer` | попросить передать клиента другого менеджера |
 | `GET/PATCH /api/crm/settings`, `GET/POST /api/crm/mapping`, `GET/POST /api/crm/loss-reasons`, `PATCH/DELETE …/:id`, `GET /api/crm/reports/sales-check?from=&to=` | настройка CRM |
+| `GET/POST /api/crm/line`, `PATCH /api/crm/settings/rules/:key`, `PUT /api/crm/settings/work-hours` | кто на линии; автоматика |
+| `GET/POST /api/crm/lessons`, `GET …/free`, `PATCH …/:id`, `POST …/:id/cancel`, `POST …/:id/bookings`, `PATCH /api/crm/bookings/:id` | открытые уроки и запись |
 | `GET /api/crm/leads/:id/activities`, `POST …/notes`, `POST …/activities` | журнал: примечания, сообщения (звонки пишет только телефония) |
 | `GET/POST /api/crm/contacts`, `GET/PATCH /api/crm/contacts/:id` | контакты; на дубль телефона возвращается 409 с существующим контактом |
 | `GET/POST /api/crm/tasks`, `PATCH /api/crm/tasks/:id` | задачи (`?status=open\|overdue\|done`) |

@@ -7,9 +7,11 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { Loader, AlertCircle, CalendarClock, Phone, ArrowRightLeft } from 'lucide-react'
 import {
-  crm, sourceMeta, formatPhone, formatSum, formatDue, dueState, ago, bookingGaps, dataName, isPostpay, payState, formatDay, DUE_TEXT,
+  crm, sourceMeta, formatPhone, formatSum, formatDue, dueState, ago, bookingGaps, dataName, isPostpay, payState, formatDay, ruleOf, DUE_TEXT,
 } from '../../backend/crm'
 import { shortSum } from '../../utils/debts'
+import { workMinutes } from '../../utils/workTime'
+import { stuckSince } from '../../utils/crmRules'
 import { tr as t } from '../../i18n'
 import { toast } from '../Toaster'
 import { useLive, useMinute } from './useLive'
@@ -191,11 +193,18 @@ function Stages({ stages, dim, dragOver, dragging, dropProps, renderCard, footer
 }
 
 function LeadCard({ lead, stage, canMove, drag, onOpen, onPickStage }) {
-  const { people, courses, branchName } = useCrm()
+  const { people, courses, branchName, settings, pipelines } = useCrm()
   const owner = people[lead.responsibleId]?.name
+  const funnel = pipelines.find(p => p.id === stage.pipelineId)?.code
+  const isReturn = funnel === 'return'
+  const norm = ruleOf(settings, 'response_time') // minutes of working time
   // only inbound leads (landing, channels) — not deals a manager typed in
   const waiting = !lead.createdBy && !lead.firstResponseAt && stage.kind === 'open'
-    && Date.now() - Date.parse(lead.createdAt) >= NO_RESPONSE_ALERT_MIN * 60_000
+    && !isReturn && (norm ? workMinutes(lead.createdAt, Date.now(), settings.workHours) > norm.minutes
+      : Date.now() - Date.parse(lead.createdAt) >= NO_RESPONSE_ALERT_MIN * 60_000)
+  const stuck = funnel === 'sales' && ruleOf(settings, 'stuck')
+  const deadline = stuck && stuckSince(stage.code, lead.stageChangedAt, stuck, settings.workHours) // null — no norm for this stage
+  const late = deadline && deadline < new Date()
   const phone = lead.contact?.phones?.[0]
   const about = useMemo(
     () => [courses.find(c => c.id === lead.courseId)?.name, branchName(lead.branchId)].filter(Boolean).join(' · '),
@@ -235,6 +244,8 @@ function LeadCard({ lead, stage, canMove, drag, onOpen, onPickStage }) {
       {waiting && (
         <p className="text-xs leading-4 text-red-600 truncate" title={t('crm.board.no_answer_hint')}>{t('crm.board.no_answer', { time: ago(lead.createdAt) })}</p>
       )}
+      {late && !waiting && <p className="text-xs leading-4 text-amber-700 truncate" title={t('crm.board.stuck_hint')} data-testid="card-stuck">{t('crm.board.stuck', { time: ago(lead.stageChangedAt) })}</p>}
+      {isReturn && lead.returnOn && stage.code === 'postponed' && <p className="text-xs leading-4 text-slate-600">{t('crm.ret.on', { date: formatDay(lead.returnOn, true) })}</p>}
       {bookingGaps(lead, stage).map(g => <p key={g} className="text-xs leading-4 text-amber-700 truncate" title={g}>{g}</p>)}
       {/* phones: no dragging, no pointer */}
       <div className="md:hidden flex gap-2 mt-2.5" onClick={e => e.stopPropagation()}>

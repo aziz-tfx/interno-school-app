@@ -11,6 +11,7 @@ import { useLanguage } from '../../contexts/LanguageContext'
 import { Spinner, Failed, primaryBtn } from './common'
 import Modal from '../Modal'
 import { TransferReport } from './CrmPayments'
+import AutomationRules from './AutomationRules'
 import { forgetPlansStatus } from '../../backend/paymentPlans'
 
 const inputCls = 'px-3 py-2 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
@@ -162,6 +163,7 @@ export function CrmRules({ settings, onSettings }) {
           </span>
         </label>
       ))}
+      <AutomationRules settings={settings} onSettings={onSettings} onNeedsMapping={() => { setNeedsMapping(true); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />
       <p className="text-xs text-slate-500">{t('crm.rules.note')}</p>
       {confirming && <TransferDialog onClose={() => setConfirming(false)} onConfirm={() => toggle('paymentPlans', true)} />}
     </div>
@@ -212,7 +214,7 @@ export function LossReasons() {
           <input key={`uz${r.nameUz}`} defaultValue={r.nameUz} aria-label={t('crm.reasons.uz')} placeholder="O‘zbekcha" className={inputCls + ' flex-1 min-w-[150px]'}
             onBlur={e => { const v = e.target.value.trim(); if (v !== r.nameUz) patch(r, { nameUz: v }) }} />
           <label className="flex items-center gap-1.5 text-xs text-slate-500">
-            <input type="checkbox" checked={r.returnable} onChange={e => patch(r, { returnable: e.target.checked })} /> {t('crm.reasons.return')}
+            <input type="checkbox" checked={r.returnable} disabled={r.code === 'never'} title={r.code === 'never' ? t('crm.reasons.never') : undefined} onChange={e => patch(r, { returnable: e.target.checked })} /> {t('crm.reasons.return')}
           </label>
           <input key={`d${r.returnAfterDays}`} type="number" min="0" max="3650" disabled={!r.returnable} defaultValue={r.returnAfterDays ?? ''} aria-label={t('crm.reasons.days_label')}
             className={inputCls + ' w-20 disabled:opacity-40'}

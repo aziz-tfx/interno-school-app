@@ -46,6 +46,30 @@ const SYSTEM = compile([
   ['Оплата отменена, сделка возвращена в работу', "To'lov bekor qilindi, bitim ishga qaytarildi"],
   ['Файл: {f}', 'Fayl: {1}'],
   ['Объединены контакты: {l}', 'Kontaktlar birlashtirildi: {1}'],
+  // automation (server/src/crm/distribution.js, touch.js, lessons.js, returns.js, watch.js)
+  ['Заявка передана: {n} — уже вёл этого клиента', "Ariza {1}ga berildi: bu mijoz bilan avval ishlagan"],
+  ['Заявка распределена: {n} — по очереди среди тех, кто на линии', "Ariza {1}ga berildi: liniyadagilar orasida navbat bo'yicha"],
+  ['Заявка ждёт в «Неразобранном»: у всех менеджеров на линии уже предел заявок без ответа', "Ariza «Saralanmagan»da kutmoqda: liniyadagi hamma menejerlarda javobsiz arizalar chegarasi to'lgan"],
+  ['Заявка ждёт в «Неразобранном»: никого нет на линии', "Ariza «Saralanmagan»da kutmoqda: liniyada hech kim yo'q"],
+  ['Нет ответа {m} мин рабочего времени: заявка передана от {a} к {b}', "{1} daqiqa ish vaqtida javob yo'q: ariza {2}dan {3}ga o'tkazildi"],
+  ['Нет ответа {m} мин рабочего времени. Заявку уже передавали {n} раза — решает руководитель', "{1} daqiqa ish vaqtida javob yo'q. Ariza {2} marta o'tkazilgan — rahbar hal qiladi"],
+  ['Нет ответа {m} мин рабочего времени, передать некому — решает руководитель', "{1} daqiqa ish vaqtida javob yo'q, o'tkazadigan odam yo'q — rahbar hal qiladi"],
+  ['Взято в работу: клиенту написали', 'Ishga olindi: mijozga yozildi'], ['Взято в работу: был звонок с клиентом', "Ishga olindi: mijoz bilan qo'ng'iroq bo'ldi"],
+  ['Дольше нормы на этапе «{s}» ({n} дн.): поставлена задача', "«{1}» bosqichida me'yordan uzoq ({2} kun): vazifa qo'yildi"],
+  ['Запись на открытый урок: {d}', 'Ochiq darsga yozildi: {1}'], ['Урок перенесён: {d}', "Dars ko'chirildi: {1}"],
+  ['Пришёл на открытый урок {d}', 'Ochiq darsga keldi: {1}'], ['Не пришёл на открытый урок {d}, уже {n}-й раз', 'Ochiq darsga kelmadi: {1}, {2}-marta'],
+  ['Не пришёл на открытый урок {d}', 'Ochiq darsga kelmadi: {1}'], ['Запись на урок {d} отменена', 'Darsga yozilish bekor qilindi: {1}'],
+  ['Отметка об уроке {d} снята', 'Dars belgisi olib tashlandi: {1}'], ['Клиент подтвердил урок {d}', 'Mijoz darsni tasdiqladi: {1}'],
+  ['Напоминание об уроке {d} отправлено в Telegram', 'Dars haqida eslatma Telegramga yuborildi: {1}'],
+  ['Пора вернуться к клиенту: отказ «{r}» от {d}, клиент назвал дату {e}', "Mijozga qaytish vaqti: {2} da rad etgan («{1}»), {3} sanasini aytgan"],
+  ['Пора вернуться к клиенту: отказ «{r}» от {d}', "Mijozga qaytish vaqti: {2} da rad etgan («{1}»)"],
+  ['Клиент просил вернуться {d}: сделка снова в работе', "Mijoz {1} da qaytishni so'ragan: bitim yana ishda"], ['Клиент ответил', 'Mijoz javob berdi'],
+  ['Окончательный отказ: {n} попыток связаться без ответа', 'Butunlay rad etdi: {1} marta urinish javobsiz qoldi'],
+  ['Возврат взят в работу: был звонок или сообщение', "Qaytarish ishga olindi: qo'ng'iroq yoki xabar bo'ldi"],
+  ['Клиент вернулся: новая сделка из «Возврата лидов»', 'Mijoz qaytdi: «Lidlarni qaytarish»dan yangi bitim'],
+  ['Вернули в продажу: создана новая сделка', 'Sotuvga qaytarildi: yangi bitim ochildi'],
+  ['Клиент обратился сам: создана новая сделка', "Mijoz o'zi murojaat qildi: yangi bitim ochildi"],
+  ['Клиент из «Возврата лидов» обратился сам', "«Lidlarni qaytarish»dagi mijoz o'zi murojaat qildi"],
   // payment schedules (server/src/crm/plans.js)
   ['Контроль доплат: оплачен месяц курса, есть остаток', "To'lovlar nazorati: kursning bir oyi to'langan, qoldiq bor"],
   ['Обещание выполнено: оплата получена', "Va'da bajarildi: to'lov tushdi"],
@@ -67,6 +91,13 @@ const SYSTEM = compile([
 ])
 // Tasks the system sets itself; a person's own text finds no pair and stays as typed
 const TASKS = compile([
+  ['Перезвонить: пропущенный звонок ({n})', "Qayta qo'ng'iroq qilish: o'tkazib yuborilgan qo'ng'iroq ({1})"], ['Перезвонить: пропущенный звонок', "Qayta qo'ng'iroq qilish: o'tkazib yuborilgan qo'ng'iroq"],
+  ['Сделка стоит на этапе «{s}» дольше нормы ({n} дн.): решить, что дальше', "Bitim «{1}» bosqichida me'yordan uzoq turibdi ({2} kun): keyingi qadamni hal qilish"],
+  ['Клиент не пришёл на урок второй раз: договориться о новом или закрыть сделку', 'Mijoz ikkinchi marta darsga kelmadi: yangisini kelishish yoki bitimni yopish'],
+  ['Перенести урок: клиент не пришёл', "Darsni ko'chirish: mijoz kelmadi"],
+  ['Урок {d} отменён: предупредить клиента и записать на другой', 'Dars bekor qilindi ({1}): mijozni ogohlantirish va boshqasiga yozish'],
+  ['Позвонить и подтвердить открытый урок: {d}', "Qo'ng'iroq qilib, ochiq darsni tasdiqlash: {1}"],
+  ['Связаться с клиентом: он просил вернуться сегодня', "Mijoz bilan bog'lanish: bugun qaytishni so'ragan"],
   ['Сегодня срок оплаты: {s} сум. Напомнить и принять оплату', "Bugun to'lov muddati: {1} so'm. Eslatish va to'lovni qabul qilish"],
   ['Позвонить: просрочена оплата {s} сум, срок был {d}', "Qo'ng'iroq qilish: {1} so'm to'lov kechikdi, muddat {2} edi"],
   ['{n}: просрочка больше недели, {s} сум. Решить: перенос срока, закрытие LMS, заморозка или расторжение', "{1}: bir haftadan ko'p kechikish, {2} so'm. Hal qilish: muddatni ko'chirish, LMSni yopish, muzlatish yoki bekor qilish"],
@@ -87,6 +118,20 @@ export function systemTextUz(text) {
 
 const FIELDS = { 'курс': 'kurs', 'филиал': 'filial', 'формат': 'format', 'сумму': 'summa' }
 const ERRORS = compile([
+  // automation, open lessons, returns
+  ['Правило не найдено', 'Qoida topilmadi'], ['Число от {a} до {b}', '{1} dan {2} gacha son'],
+  ['Проверьте рабочие часы: конец дня позже начала', 'Ish vaqtini tekshiring: kun oxiri boshidan keyin'], ['Нужен хотя бы один рабочий день', 'Kamida bitta ish kuni kerak'],
+  ['Распределение заявок выключено', "Arizalarni taqsimlash o'chirilgan"], ['Сотрудник не найден', 'Xodim topilmadi'],
+  ['Сотрудник не участвует в распределении заявок', 'Xodim arizalarni taqsimlashda qatnashmaydi'],
+  ['Открытые уроки не включены', 'Ochiq darslar yoqilmagan'], ['Урок не найден', 'Dars topilmadi'], ['Запись не найдена', 'Yozuv topilmadi'],
+  ['Уроки создаёт руководитель или администратор филиала', 'Darslarni rahbar yoki filial administratori yaratadi'],
+  ['Укажите дату и время урока', 'Dars sanasi va vaqtini kiriting'], ['Дата урока уже прошла', "Dars sanasi o'tib ketgan"],
+  ['Урок отменён', 'Dars bekor qilingan'], ['Урок уже начался', 'Dars boshlangan'], ['Урок ещё не начался', 'Dars hali boshlanmagan'],
+  ['На этом уроке нет свободных мест', "Bu darsda bo'sh joy yo'q"], ['Уже записано {n}: мест не может быть меньше', "Allaqachon {1} kishi yozilgan: joylar bundan kam bo'lmaydi"],
+  ['Записать можно только открытую сделку «Первичной продажи»', '«Birinchi sotuv»dagi ochiq bitimnigina yozish mumkin'],
+  ['Эта запись уже закрыта', 'Bu yozuv yopilgan'], ['Неизвестный статус', "Noma'lum holat"],
+  ['Клиентов, которые просили не беспокоить, возвращать нельзя', "Bezovta qilmaslikni so'raganlarni qaytarib bo'lmaydi"],
+  ['Укажите дату, когда вернуться к клиенту', 'Mijozga qaytish sanasini kiriting'],
   // payment schedules
   ['Графики доплат выключены', "To'lov jadvallari o'chirilgan"], ['Суммы видит менеджер или руководитель', "Summalarni menejer yoki rahbar ko'radi"],
   ['Ученик не найден', "O'quvchi topilmadi"], ['Запрос не найден', "So'rov topilmadi"], ['У ученика нет графика доплат', "O'quvchining to'lov jadvali yo'q"],

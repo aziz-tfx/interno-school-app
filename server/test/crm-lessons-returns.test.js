@@ -281,6 +281,8 @@ test('return: brought back → a new deal, the first source kept, the old month 
   assert.deepEqual([seen.reason, seen.reasonCode, seen.courseId, seen.times], ['Дорого', 'price', 'k1', 0])
   ok(await sales().patch(`/api/crm/leads/${r.id}`, { stageId: stage('won', 'return').id }))
   const fresh = await returnOf(r)
+  for (const [from, to] of [[old, r], [r, fresh]]) assert.equal(ok(await sales().get(`/api/crm/leads/${from.id}`)).continuedBy, to.id)
+  assert.equal(ok(await sales().get(`/api/crm/leads/${fresh.id}`)).continuedBy, null)
   assert.deepEqual([fresh.stage, fresh.source, fresh.origin_source, fresh.tags, fresh.responsible_id], ['qualified', 'return', 'instagram', ['Возврат'], 'e-sales'])
   assert.equal(ok(await sales().get(`/api/crm/leads/${fresh.id}`)).returned.times, 1)
   assert.equal(await report(), before)

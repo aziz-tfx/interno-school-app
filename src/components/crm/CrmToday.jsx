@@ -7,6 +7,7 @@ import { ListChecks } from 'lucide-react'
 import { tr as t } from '../../i18n'
 import { useCrm } from './common'
 import TodayQueue, { useToday } from './TodayQueue'
+import { LinePeople } from './LineToggle'
 
 export default function CrmToday({ who, onWho, refreshKey, onOpenLead, onPayment, dealsOf }) {
   const { me, staff, people } = useCrm()
@@ -31,6 +32,7 @@ export default function CrmToday({ who, onWho, refreshKey, onOpenLead, onPayment
         </Link>
       </div>
 
+      {data?.line && <LinePeople line={data.line} people={people} onChanged={reload} />}
       <TodayQueue live={live} who={who} onOpenLead={onOpenLead} onPayment={onPayment} withPayments />
 
       {who === 'all' && team.length > 0 && (

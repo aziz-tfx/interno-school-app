@@ -3,7 +3,9 @@
 
 import { Link, Navigate, useLocation } from 'react-router-dom'
 import { tr as t } from '../../i18n'
-import { useCrm } from './common'
+import { useCrm, Spinner } from './common'
+import { useAuth } from '../../contexts/AuthContext'
+import AutomationRules from './AutomationRules'
 import StageEditor from './StageEditor'
 import FieldSettings from './FieldSettings'
 import { FunnelMapping, CrmRules, LossReasons, SalesCheck } from './CrmSetup'
@@ -11,10 +13,13 @@ import { FunnelMapping, CrmRules, LossReasons, SalesCheck } from './CrmSetup'
 export default function CrmSettings({ tab, pipeline, onSettings, onChanged, onFields, onMapped, onOpenLead, onSelect }) {
   const { can, isOwner, settings, pipelines, fields } = useCrm()
   const { search } = useLocation()
+  const { user } = useAuth()
   const tabs = [
     can.configure && 'stages', can.configure && 'fields', can.editReasons && 'reasons',
-    isOwner && 'mapping', isOwner && 'rules', isOwner && 'check',
+    isOwner && 'mapping', (isOwner || (user?.role === 'rop' && settings?.automation)) && 'rules', isOwner && 'check',
   ].filter(Boolean)
+  // what a person may set is known only with the settings
+  if (!settings && !tabs.includes(tab)) return <Spinner />
   if (!tabs.length) return settings ? <Navigate replace to="/crm" /> : null
   if (!tabs.includes(tab)) return <Navigate replace to={`/crm/settings/${tabs[0]}${search}`} />
   return (
@@ -31,7 +36,7 @@ export default function CrmSettings({ tab, pipeline, onSettings, onChanged, onFi
       {tab === 'fields' && <FieldSettings fields={fields} onChanged={onFields} />}
       {tab === 'reasons' && <LossReasons />}
       {tab === 'mapping' && <FunnelMapping onApplied={onMapped} />}
-      {tab === 'rules' && <CrmRules settings={settings} onSettings={onSettings} />}
+      {tab === 'rules' && (isOwner ? <CrmRules settings={settings} onSettings={onSettings} /> : <AutomationRules settings={settings} onSettings={onSettings} />)}
       {tab === 'check' && <SalesCheck onOpenLead={onOpenLead} />}
     </div>
   )

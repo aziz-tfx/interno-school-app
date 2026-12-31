@@ -3,7 +3,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useData } from '../contexts/DataContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { USE_SERVER } from '../backend/api'
-import { crm, watchCrm, sourceMeta, formatSum } from '../backend/crm'
+import { crm, watchCrm, sourceMeta, formatSum, formatDateTime } from '../backend/crm'
 import { sameBranch } from '../utils/branchMatch'
 import { expectedPayments, shortSum } from '../utils/debts'
 import { todayISO, isoDaysFromNow, nowHHMM, DAY_KEYS } from '../utils/dates'
@@ -20,6 +20,10 @@ import { todayISO, isoDaysFromNow, nowHHMM, DAY_KEYS } from '../utils/dates'
 // "Read" is remembered per person in this browser (localStorage): a list of
 // item ids. A phone and a laptop therefore keep separate read marks.
 
+// What the automation rules did (server: crm_notices) → the look in the bell
+const NOTICES = {
+  line_full: 'line', line_empty: 'line', no_answer: 'passed', lead_passed: 'passed', no_answer_stop: 'line', came_back: 'back', lesson_unmarked: 'attendance',
+}
 const RECENT_DAYS = 7       // how far back payments / contracts count as news
 const MAX_DUE_ITEMS = 15    // individual «ждём оплату» rows; the rest go into one summary row
 const REFRESH_MS = 2 * 60 * 1000
@@ -76,7 +80,7 @@ export default function useNotifications() {
   const liveTimer = useRef(null)
   useEffect(() => {
     if (!canCrm) return
-    const stop = watchCrm(['crm_leads', 'crm_tasks'], () => {
+    const stop = watchCrm(['crm_leads', 'crm_tasks', 'crm_notices'], () => {
       if (liveTimer.current) return
       liveTimer.current = setTimeout(() => { liveTimer.current = null; load() }, 4000)
     })
@@ -116,6 +120,12 @@ export default function useNotifications() {
           id: n.id, kind: 'task', at: n.at, to: n.leadId ? `/crm/leads/${n.leadId}` : '/crm/tasks',
           title: t('notif.task_new', { text: n.title }),
           text: [people[n.authorId]?.name, due && t('notif.due', { date: due }), n.leadTitle].filter(Boolean).join(' · '),
+        })
+      } else if (NOTICES[n.type]) {
+        out.push({
+          id: n.id, kind: NOTICES[n.type], at: n.at, to: n.type === 'lesson_unmarked' ? '/crm/lessons?period=past' : n.leadId ? `/crm/leads/${n.leadId}` : '/crm',
+          title: t(`notif.${n.type}`, { name: n.title || t('notif.no_name'), n: n.count }),
+          text: n.type === 'lesson_unmarked' ? formatDateTime(n.startsAt) : [n.from, n.to].filter(Boolean).join(' → '),
         })
       } else if (n.type === 'ai_handoff') {
         out.push({

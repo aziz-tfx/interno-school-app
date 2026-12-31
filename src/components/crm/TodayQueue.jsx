@@ -7,8 +7,9 @@ import { useState, useMemo } from 'react'
 import { Check, Hand, CheckCircle2, CreditCard } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useData } from '../../contexts/DataContext'
-import { crm, sourceMeta, ago, formatDue, formatDateTime, formatSum, isPostpay, DUE_TEXT, taskText } from '../../backend/crm'
+import { crm, sourceMeta, ago, formatDue, formatDateTime, formatSum, isPostpay, formatDay, DUE_TEXT, taskText } from '../../backend/crm'
 import { expectedPayments } from '../../utils/debts'
+import { workMinutes } from '../../utils/workTime'
 import { normalizePhone } from '../../utils/phone'
 import { tr as t } from '../../i18n'
 import { toast } from '../Toaster'
@@ -22,7 +23,7 @@ const CRM_STAFF = ['owner', 'admin', 'branch_director', 'branch_admin', 'rop', '
 
 /** «Сегодня» of a person ('me' or an id) or of everybody ('all'). */
 export const useToday = (who = 'me') =>
-  useLive(() => crm.today(who), `today:${who}`, ['crm_leads', 'crm_tasks', 'crm_activities'], { delay: 800 })
+  useLive(() => crm.today(who), `today:${who}`, ['crm_leads', 'crm_tasks', 'crm_activities', 'crm_lesson_bookings', 'crm_agent_status'], { delay: 800 })
 
 export default function TodayQueue({ live, who = 'me', onOpenLead, onPayment, withPayments = false }) {
   const { user, employees, hasPermission } = useAuth()
@@ -91,6 +92,9 @@ export default function TodayQueue({ live, who = 'me', onOpenLead, onPayment, wi
       </Row>
     )
   }
+  // with the rule on — minutes of working time: a request at night is not late till morning
+  const isLate = (at) => (data.answerNorm ? workMinutes(at, Date.now(), data.answerNorm.hours) > data.answerNorm.minutes : Date.now() - Date.parse(at) > LATE_MIN * 60_000)
+  const confirm = (item, status) => run(item.bookingId, () => crm.markBooking(item.bookingId, status))
   const about = (lead) => [sourceMeta(lead.source).label, course(lead)].filter(Boolean).join(' · ')
 
   const groups = [
@@ -98,9 +102,23 @@ export default function TodayQueue({ live, who = 'me', onOpenLead, onPayment, wi
       when: ago(i.at), tone: 'text-red-600 font-medium', what: `${t('crm.today.missed_call')} · ${formatDateTime(i.at)}`, canTake: true,
     }))],
     ['leads', data.leads.total, data.leads.items.map(i => dealRow(i, {
-      when: ago(i.at), tone: Date.now() - Date.parse(i.at) > LATE_MIN * 60_000 ? 'text-red-600 font-medium' : 'text-amber-700 font-medium', what: about(i.lead), canTake: true,
+      when: ago(i.at), tone: isLate(i.at) ? 'text-red-600 font-medium' : 'text-amber-700 font-medium', what: about(i.lead), canTake: true,
     }))],
     ['overdue', data.overdue.total, data.overdue.items.map(x => taskRow(x, 'overdue'))],
+    ['lessons', data.lessons?.total || 0, (data.lessons?.items || []).map(i => {
+      const past = Date.parse(i.at) <= Date.now()
+      return (
+        <Row key={i.bookingId} tone={past ? 'text-red-600 font-medium' : 'text-amber-700 font-medium'} when={formatDue(i.at)} name={nameOf(i.lead)} lead={i.lead} onOpen={onOpenLead}
+          what={[t(past ? 'crm.today.lesson_mark' : 'crm.today.lesson_confirm'), courses.find(c => c.id === i.courseId)?.name].filter(Boolean).join(' · ')}
+          owner={who !== 'me' && people[i.lead.responsibleId]?.name}>
+          {!past && <><CallButton contact={i.lead.contact} /><WriteButton contact={i.lead.contact} source={i.lead.source} /></>}
+          {canWrite && (past ? ['came', 'missed'] : ['confirmed']).map(s => (
+            <button key={s} type="button" disabled={busy === i.bookingId} onClick={() => confirm(i, s)}
+              className={`inline-flex items-center justify-center rounded-lg text-xs font-medium px-2.5 py-2 max-md:flex-1 disabled:opacity-50 ${s === 'missed' ? 'bg-red-50 text-red-700 hover:bg-red-100' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}>{t(`crm.lessons.do.${s}`)}</button>
+          ))}
+        </Row>
+      )
+    })],
     ['payments', unasked.length, [...unasked].reverse().map(e => (
       <Row key={e.student.id} tone={DUE_TEXT[e.daysUntil < 0 ? 'overdue' : 'today']}
         when={e.daysUntil === 0 ? t('crm.time.today') : e.nextPaymentDate.split('-').reverse().slice(0, 2).join('.')}
@@ -111,6 +129,9 @@ export default function TodayQueue({ live, who = 'me', onOpenLead, onPayment, wi
     ))],
     ['today', data.today.total, data.today.items.map(x => taskRow(x, 'today'))],
     ['idle', data.idle.total, data.idle.items.map(i => dealRow(i, { when: ago(i.at), tone: 'text-slate-500', what: [t('crm.no_task'), about(i.lead)].join(' · ') }))],
+    ['returns', data.returns?.total || 0, (data.returns?.items || []).map(i => dealRow(i, {
+      when: formatDay(i.refusedAt), tone: 'text-slate-500', what: [i.reason, course(i.lead)].filter(Boolean).join(' · '), canTake: true,
+    }))],
   ].filter(([, total]) => total > 0)
 
   return (
@@ -160,7 +181,7 @@ function DoneButton({ busy, onClick }) {
   )
 }
 
-const HEAD = { missed: 'text-red-600', leads: 'text-red-600', overdue: 'text-red-600', payments: 'text-amber-700', today: 'text-amber-700', idle: 'text-slate-500' }
+const HEAD = { missed: 'text-red-600', leads: 'text-red-600', overdue: 'text-red-600', payments: 'text-amber-700', today: 'text-amber-700', idle: 'text-slate-500', lessons: 'text-amber-700', returns: 'text-slate-500' }
 
 function Group({ id, total, rows }) {
   const [all, setAll] = useState(false)

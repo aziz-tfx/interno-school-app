@@ -62,7 +62,7 @@ export default function NewLeadForm({ pipeline, onCancel, onCreated }) {
         </label>
         <label className="text-xs text-slate-500">{t('crm.field.source')}
           <select className={inputCls + ' mt-1'} value={form.source} onChange={set('source')}>
-            {SOURCES.filter(k => k !== 'amo').map(k => <option key={k} value={k}>{sourceMeta(k).label}</option>)}
+            {SOURCES.filter(k => k !== 'amo' && k !== 'return').map(k => <option key={k} value={k}>{sourceMeta(k).label}</option>)}
           </select>
         </label>
         {can.seeMoney && <label className="text-xs text-slate-500">{t('crm.field.amount')}

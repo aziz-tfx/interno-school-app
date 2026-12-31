@@ -227,7 +227,7 @@ export default async function crmRoutes(app, { pool }) {
 
   app.get('/api/crm/leads/:id', crm, async (req) => {
     const lead = await getLeadRow(pool, T(req), uuidParam(req), { scope: req.crm.scope })
-    const [contact, tasks, bookings, returned, attempts] = await Promise.all([
+    const [contact, tasks, bookings, returned, attempts, next] = await Promise.all([
       lead.contact_id
         ? pool.query('SELECT * FROM crm_contacts WHERE id = $1', [lead.contact_id]).then(r => r.rows[0])
         : null,
@@ -235,6 +235,8 @@ export default async function crmRoutes(app, { pool }) {
       bookingsOf(pool, lead.id),
       lead.parent_lead_id ? returnHistory(pool, lead) : null,
       lead.parent_lead_id ? attemptsOf(pool, lead.id) : null,
+      // the deal that carries on from this one: its return, or the new sale
+      lead.closed_at ? pool.query('SELECT id FROM crm_leads WHERE parent_lead_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1', [lead.id]).then(r => r.rows[0]?.id) : null,
     ])
     const { scope } = req.crm
     // the refusal this client comes from: what they wanted, why they left, what was offered
@@ -243,7 +245,7 @@ export default async function crmRoutes(app, { pool }) {
       notes: returned.notes.map(n => ({ at: n.at, body: redactActivity(scope, { body: n.body, meta: {} }).body })),
     }
     return {
-      bookings: bookings.map(mapBooking), returned: history,
+      bookings: bookings.map(mapBooking), returned: history, continuedBy: next || null,
       ...redactLead(req.crm.scope, { ...mapLead(lead), contact: contact ? mapContact(contact) : null }), tasks: tasks.map(t => redactTask(req.crm.scope, mapTask(t))) }
   })
 

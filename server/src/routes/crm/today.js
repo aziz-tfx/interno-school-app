@@ -15,6 +15,7 @@
 
 import { mapTask, needsNext, NOT_POSTPAY, NOT_RETURN } from '../../crm/service.js'
 import { redactLead, redactContact, redactTask, CRM_MANAGER_ROLES } from '../../crm/access.js'
+import { workHours } from '../../crm/rules.js'
 import { lineState } from '../../crm/distribution.js'
 import { crmGuards } from './guard.js'
 
@@ -136,6 +137,7 @@ export default async function crmTodayRoutes(app, { pool }) {
     return {
       canWrite: !scope.readOnly, nextTaskRequired: rules.next_task.enabled,
       missed: list(missed), leads: list(leads), overdue, today, idle: list(idle), team,
+      ...(rules.response_time.enabled && { answerNorm: { minutes: rules.response_time.params.minutes, hours: workHours(rules) } }),
       ...(lessons && { lessons: { total: lessons.total, items: lessons.rows.map(r => ({ bookingId: r.booking_id, status: r.status, at: r.at, branchId: r.lesson_branch, courseId: r.lesson_course, lead: deal(r) })) } }),
       ...(returns && { returns: { total: returns.total, items: returns.rows.map(r => ({ at: r.at, reason: r.loss_reason, reasonCode: r.reason_code, refusedAt: r.refused_at, lead: deal(r) })) } }),
       ...(line && { line: line.filter(p => p.takesPart).map(p => ({ id: p.id, online: p.online, since: p.since })) }),

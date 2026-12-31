@@ -31,6 +31,11 @@ export const crm = {
 
   settings: () => api('/api/crm/settings'),
   updateSettings: (body) => api('/api/crm/settings', json('PATCH', body)),
+  // Automation rules and «На линии» — see server/src/routes/crm/automation.js
+  updateRule: (key, body) => api(`/api/crm/settings/rules/${key}`, json('PATCH', body)),
+  saveWorkHours: (days) => api('/api/crm/settings/work-hours', json('PUT', { days })),
+  line: () => api('/api/crm/line'),
+  setLine: (online, employeeId) => api('/api/crm/line', json('POST', { online, employeeId })),
   mapping: () => api('/api/crm/mapping'),
   applyMapping: (body) => api('/api/crm/mapping', json('POST', body)),
   lossReasons: () => api('/api/crm/loss-reasons'),
@@ -64,6 +69,15 @@ export const crm = {
   tasks: (params) => api(`/api/crm/tasks${qs(params)}`),
   createTask: (body) => api('/api/crm/tasks', json('POST', body)),
   updateTask: (id, body) => api(`/api/crm/tasks/${id}`, json('PATCH', body)),
+
+  // «Открытые уроки» — see server/src/routes/crm/lessons.js
+  lessons: (params) => api(`/api/crm/lessons${qs(params)}`),
+  freeLessons: () => api('/api/crm/lessons/free'),
+  createLesson: (body) => api('/api/crm/lessons', json('POST', body)),
+  updateLesson: (id, body) => api(`/api/crm/lessons/${id}`, json('PATCH', body)),
+  cancelLesson: (id) => api(`/api/crm/lessons/${id}/cancel`, json('POST', {})),
+  bookLesson: (id, leadId) => api(`/api/crm/lessons/${id}/bookings`, json('POST', { leadId })),
+  markBooking: (id, status) => api(`/api/crm/bookings/${id}`, json('PATCH', { status })),
 
   // «Доплаты» — see server/src/routes/crm/payments.js
   payCard: (studentId) => api(`/api/crm/payments/students/${encodeURIComponent(studentId)}`),
@@ -143,6 +157,7 @@ const SOURCE_COLORS = {
   call: 'bg-amber-100 text-amber-700',
   manual: 'bg-slate-100 text-slate-600',
   amo: 'bg-blue-100 text-blue-700',
+  return: 'bg-emerald-100 text-emerald-700',
 }
 export const SOURCES = Object.keys(SOURCE_COLORS)
 
@@ -170,6 +185,9 @@ export function formatPhone(digits) {
 export function formatSum(n) {
   return `${Number(n || 0).toLocaleString('ru-RU').replace(/,/g, ' ')} ${tr('crm.sum')}`
 }
+
+/** The rule `key` of the automation: its parameters while it is on, else null. */
+export const ruleOf = (settings, key) => (settings?.automation?.[key]?.enabled ? settings.automation[key].params : null)
 
 /** What a booking still lacks to become a sale; [] for other deals. */
 export function bookingGaps(lead, stage) {

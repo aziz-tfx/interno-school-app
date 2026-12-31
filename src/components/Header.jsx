@@ -7,9 +7,11 @@ import { useLanguage } from '../contexts/LanguageContext'
 import { dataName } from '../backend/crm'
 import GlobalSearch from './GlobalSearch'
 import NotificationCenter from './NotificationCenter'
+import LineToggle from './crm/LineToggle'
+import { USE_SERVER } from '../backend/api'
 
 export default function Header() {
-  const { user } = useAuth()
+  const { user, hasPermission } = useAuth()
   const { getBranchName } = useData()
   const { t, language, setLanguage } = useLanguage()
 
@@ -37,6 +39,8 @@ export default function Header() {
         )}
       </div>
       <div className="flex items-center gap-1.5 md:gap-3 shrink-0">
+        {/* appears only while requests are shared out by the system */}
+        {USE_SERVER && user && user.role !== 'student' && hasPermission('crm') && <LineToggle />}
         <GlobalSearch />
 
         {/* RU / UZ Language Toggle */}

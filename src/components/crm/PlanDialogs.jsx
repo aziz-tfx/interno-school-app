@@ -12,7 +12,7 @@ import { inputCls, primaryBtn } from './common'
 
 const digits = (s) => Number(String(s).replace(/\D/g, '')) || 0
 
-function Dialog({ title, submit, ready, danger, onClose, onSave, children }) {
+export function Dialog({ title, submit, ready, danger, onClose, onSave, children }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const save = async (e) => {
@@ -41,7 +41,7 @@ function Dialog({ title, submit, ready, danger, onClose, onSave, children }) {
     </Modal>
   )
 }
-const Field = ({ label, children }) => <label className="block text-xs text-slate-500">{label}<span className="block mt-1">{children}</span></label>
+export const Field = ({ label, children }) => <label className="block text-xs text-slate-500">{label}<span className="block mt-1">{children}</span></label>
 const DateInput = (props) => <input type="date" className={inputCls} {...props} onChange={e => props.onChange(e.target.value)} />
 export const SumInput = ({ value, onChange, ...props }) => (
   <input inputMode="numeric" className={inputCls} value={value ? value.toLocaleString('ru-RU') : ''} onChange={e => onChange(digits(e.target.value))} {...props} />

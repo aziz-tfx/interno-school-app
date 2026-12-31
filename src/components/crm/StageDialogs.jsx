@@ -5,10 +5,11 @@ import { useState, useEffect } from 'react'
 import { XCircle, Trophy, CreditCard, ArrowRight, Check } from 'lucide-react'
 import Modal from '../Modal'
 import { toast } from '../Toaster'
-import { crm, dataName } from '../../backend/crm'
+import { crm, dataName, ruleOf } from '../../backend/crm'
 import { useLanguage } from '../../contexts/LanguageContext'
 import { FORMATS } from '../../utils/stageFields'
 import { tr as t } from '../../i18n'
+import { isoDaysFromNow } from '../../utils/dates'
 import { useCrm, Spinner, inputCls, primaryBtn } from './common'
 
 const nameOf = (lead) => lead.contact?.name || lead.title || t('crm.no_name')
@@ -70,17 +71,22 @@ export function StageFieldsDialog({ lead, stage, missing, onCancel, onConfirm })
   )
 }
 
-/** onConfirm gets { lossReasonId, lossComment } — fields of the deal update. */
-export function LossReasonDialog({ lead, busy = false, onCancel, onConfirm }) {
+/** onConfirm gets { lossReasonId, lossComment, returnOn? } — fields of the deal update. `preset` — the code of a reason to offer. */
+export function LossReasonDialog({ lead, preset, busy = false, onCancel, onConfirm }) {
   const { language } = useLanguage()
+  const { settings } = useCrm()
+  const [returnOn, setReturnOn] = useState('')
   const [reasons, setReasons] = useState(null)
   const [reason, setReason] = useState(null)
   const [comment, setComment] = useState('')
   const ready = reason && (!reason.needsComment || comment.trim())
 
   useEffect(() => {
-    crm.lossReasons().then(setReasons).catch(err => { toast(err.message, 'error'); setReasons([]) })
-  }, [])
+    crm.lossReasons().then(list => { setReasons(list); if (preset) setReason(r => r || list.find(x => x.code === preset) || null) })
+      .catch(err => { toast(err.message, 'error'); setReasons([]) })
+  }, [preset])
+  // «Нет денег сейчас»: the client may name the day to come back on
+  const asksDate = reason?.code === 'money' && ruleOf(settings, 'return_leads')
 
   return (
     <Modal isOpen closeOnEscape onClose={onCancel} title={t('crm.loss.title')} size="sm">
@@ -104,11 +110,16 @@ export function LossReasonDialog({ lead, busy = false, onCancel, onConfirm }) {
                 placeholder={t(reason.needsComment ? 'crm.loss.comment_required' : 'crm.loss.comment')} aria-label={t('crm.loss.comment')}
                 className={`${inputCls} md:col-span-2`} />
             )}
+            {asksDate && (
+              <label className="md:col-span-2 text-xs text-slate-500">{t('crm.loss.return_on')}
+                <input type="date" className={`${inputCls} mt-1`} min={isoDaysFromNow(1)} value={returnOn} onChange={e => setReturnOn(e.target.value)} />
+              </label>
+            )}
           </div>
         )}
         <div className="flex gap-2 justify-end">
           <button type="button" onClick={onCancel} className="px-4 py-2 rounded-xl text-sm text-slate-600 hover:bg-slate-100">{t('crm.cancel')}</button>
-          <button type="button" disabled={busy || !ready} onClick={() => onConfirm({ lossReasonId: reason.id, lossComment: comment.trim() || null })}
+          <button type="button" disabled={busy || !ready} onClick={() => onConfirm({ lossReasonId: reason.id, lossComment: comment.trim() || null, ...(asksDate && returnOn && { returnOn }) })}
             className="px-4 py-2 rounded-xl text-sm font-medium bg-red-600 text-white hover:bg-red-700 disabled:opacity-40">
             {t('crm.loss.close')}
           </button>
