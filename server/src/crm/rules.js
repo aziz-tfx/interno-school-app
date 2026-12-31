@@ -7,8 +7,12 @@
 //   access       who sees which deals (crm/access.js)
 //   dedupe       one open deal per contact and funnel: a repeat request is
 //                added to the open deal
+//   next_task    the last task of an open deal is closed only together with
+//                setting the next one
+//   stage_fields a deal enters a stage only with the fields that stage needs
+//                (shared/stageFields.js)
 
-export const RULE_KEYS = ['auto_stages', 'access', 'dedupe']
+export const RULE_KEYS = ['auto_stages', 'access', 'dedupe', 'next_task', 'stage_fields']
 
 /** { auto_stages: { enabled, params }, access: …, dedupe: … } */
 export async function loadRules(db, tenantId) {

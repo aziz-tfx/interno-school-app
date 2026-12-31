@@ -1,7 +1,7 @@
 // CRM set-up:
 //
 //   GET   /api/crm/settings                 switches + what this person may do
-//   PATCH /api/crm/settings                 { autoStages, access, dedupe }   (owner, admin)
+//   PATCH /api/crm/settings                 { autoStages, access, dedupe, nextTask, stageFields }   (owner, admin)
 //   GET   /api/crm/mapping                  current stages and the suggested mapping
 //   POST  /api/crm/mapping                  apply it
 //   GET   /api/crm/loss-reasons, POST, PATCH/DELETE /api/crm/loss-reasons/:id
@@ -17,8 +17,11 @@ import { codedPipeline, salesCheck } from '../../crm/sales.js'
 import { listReasons, mapReason } from '../../crm/lossReasons.js'
 import { crmGuards } from './guard.js'
 
-const SWITCHES = { autoStages: 'auto_stages', access: 'access', dedupe: 'dedupe' }
-const LABELS = { autoStages: '«Бронь» и «Успешно» ставит система', access: 'права по филиалам и менеджерам', dedupe: 'одна открытая сделка на клиента' }
+const SWITCHES = { autoStages: 'auto_stages', access: 'access', dedupe: 'dedupe', nextTask: 'next_task', stageFields: 'stage_fields' }
+const LABELS = {
+  nextTask: 'обязательная следующая задача', stageFields: 'обязательные поля этапов',
+  autoStages: '«Бронь» и «Успешно» ставит система', access: 'права по филиалам и менеджерам', dedupe: 'одна открытая сделка на клиента',
+}
 
 export default async function crmSettingsRoutes(app, { pool }) {
   const { crm, owner, reasons } = crmGuards(app, pool)
@@ -27,6 +30,7 @@ export default async function crmSettingsRoutes(app, { pool }) {
   const view = (rules, scope) => ({
     autoStages: rules.auto_stages.enabled, autoStagesSince: rules.auto_stages.params.since || null,
     access: rules.access.enabled, dedupe: rules.dedupe.enabled,
+    nextTask: rules.next_task.enabled, stageFields: rules.stage_fields.enabled,
     can: {
       write: !scope.readOnly, assign: scope.canAssign, configure: scope.canConfigure, editReasons: scope.canEditReasons,
       export: scope.canExport, delete: scope.canDelete, seeMoney: !scope.hideMoney,

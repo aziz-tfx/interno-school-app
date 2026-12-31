@@ -11,6 +11,7 @@ import { SYSTEM_SCOPE, assertLeadPatch } from './access.js'
 import { loadRules } from './rules.js'
 import { enqueue } from './events.js'
 import { resolveReason } from './lossReasons.js'
+import { missingStageFields } from '../../shared/stageFields.js'
 
 export const DEFAULT_STAGES = [
   { name: 'Неразобранное', color: '#94a3b8', kind: 'open', isInbox: true },
@@ -58,13 +59,14 @@ export const mapContact = (r) => ({
 export const mapLead = (r) => ({
   id: r.id, title: r.title, contactId: r.contact_id, pipelineId: r.pipeline_id, stageId: r.stage_id,
   responsibleId: r.responsible_id, source: r.source, branchId: r.branch_id, courseId: r.course_id,
-  amount: r.amount, tags: r.tags, custom: r.custom, lossReason: r.loss_reason, lossReasonId: r.loss_reason_id,
+  format: r.format, language: r.language, amount: r.amount, tags: r.tags, custom: r.custom, lossReason: r.loss_reason, lossReasonId: r.loss_reason_id,
   parentLeadId: r.parent_lead_id, originSource: r.origin_source, stageBySystem: r.stage_by_system, saleState: r.sale_state,
   studentId: r.student_id, paymentId: r.payment_id,
   stageChangedAt: r.stage_changed_at, closedAt: r.closed_at, firstResponseAt: r.first_response_at,
   lastActivityAt: r.last_activity_at, createdBy: r.created_by, createdAt: r.created_at, updatedAt: r.updated_at,
   ...(r.contact_name !== undefined && { contact: { name: r.contact_name, phones: r.contact_phones } }),
   ...(r.next_task_at !== undefined && { nextTaskAt: r.next_task_at }),
+  ...(r.next_task_text !== undefined && { nextTaskText: r.next_task_text }),
 })
 
 export const mapActivity = (r) => ({
@@ -76,7 +78,15 @@ export const mapTask = (r) => ({
   id: r.id, leadId: r.lead_id, contactId: r.contact_id, assigneeId: r.assignee_id, text: r.text,
   dueAt: r.due_at, doneAt: r.done_at, result: r.result, createdBy: r.created_by,
   createdAt: r.created_at, updatedAt: r.updated_at,
+  // closing it leaves an open deal without a plan → ask what comes next
+  ...(r.needs_next !== undefined && { needsNext: r.needs_next }),
 })
+
+/** SQL: task `t` is the only open one of an open deal (`visible`: a condition on that deal, alias nl). */
+export const needsNext = (visible = 'true') => `(t.done_at IS NULL AND EXISTS (
+  SELECT 1 FROM crm_leads nl JOIN crm_stages ns ON ns.id = nl.stage_id
+   WHERE nl.id = t.lead_id AND nl.deleted_at IS NULL AND ns.kind = 'open' AND ${visible})
+  AND NOT EXISTS (SELECT 1 FROM crm_tasks nt WHERE nt.lead_id = t.lead_id AND nt.done_at IS NULL AND nt.id <> t.id))`
 
 // ─── Pipelines ───────────────────────────────────────────────────────────
 
@@ -342,13 +352,13 @@ export async function createLead(db, tenantId, input, authorId = null, { scope =
   const { rows: [lead] } = await db.query(
     `INSERT INTO crm_leads (tenant_id, title, contact_id, pipeline_id, stage_id, responsible_id, source,
                             branch_id, course_id, amount, tags, custom, created_by, closed_at, amo_id,
-                            created_at, stage_changed_at)
+                            created_at, stage_changed_at, format, language)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-             CASE WHEN $14 THEN coalesce($16, now()) END, $15, coalesce($16, now()), coalesce($16, now()))
+             CASE WHEN $14 THEN coalesce($16, now()) END, $15, coalesce($16, now()), coalesce($16, now()), $17, $18)
      RETURNING *`,
     [tenantId, title, contactId, stage.pipeline_id, stage.id, input.responsibleId || null, input.source || null,
      input.branchId || null, input.courseId || null, Number(input.amount) || 0, input.tags || [],
-     custom, authorId, stage.kind !== 'open', input.amoId || null, input.createdAt || null]
+     custom, authorId, stage.kind !== 'open', input.amoId || null, input.createdAt || null, input.format || null, input.language || null]
   )
   // The funnel report counts entries into stages from these rows.
   await addActivity(db, tenantId, {
@@ -432,9 +442,11 @@ export async function cleanFieldValues(db, tenantId, entity, values) {
 
 const LEAD_FIELDS = {
   title: 'title', responsibleId: 'responsible_id', source: 'source', branchId: 'branch_id',
-  courseId: 'course_id', amount: 'amount', tags: 'tags', custom: 'custom', lossReason: 'loss_reason',
+  courseId: 'course_id', format: 'format', language: 'language', amount: 'amount', tags: 'tags', custom: 'custom', lossReason: 'loss_reason',
   contactId: 'contact_id', studentId: 'student_id', paymentId: 'payment_id',
 }
+
+const FIELD_NAMES = { courseId: 'курс', branchId: 'филиал', format: 'формат', amount: 'сумму' }
 
 /**
  * Update a lead; a stageId change is logged and maintains closed_at.
@@ -490,6 +502,10 @@ export async function updateLead(db, tenantId, id, patch, authorId = null, { sco
     }
     if (stage.kind === 'lost' && stage.pipeline_code === 'sales' && !patch.lossReasonId && !String(patch.lossReason || '').trim()) {
       throw badRequest('Укажите причину отказа')
+    }
+    if (rules.stage_fields.enabled) {
+      const missing = missingStageFields(stage, stage.pipeline_code, { ...mapLead(lead), ...patch }, { seeMoney: !scope.hideMoney })
+      if (missing.length) throw badRequest(`Для этапа «${stage.name}» заполните: ${missing.map(f => FIELD_NAMES[f]).join(', ')}`)
     }
     if (rules.dedupe.enabled && stage.kind === 'open' && lead.contact_id) {
       const { rows: [from] } = await db.query('SELECT kind FROM crm_stages WHERE id = $1', [lead.stage_id])
@@ -555,12 +571,28 @@ export async function createTask(db, tenantId, input, authorId = null, { scope =
   return t
 }
 
-export async function updateTask(db, tenantId, id, patch, authorId = null, { scope = SYSTEM_SCOPE } = {}) {
+/**
+ * `patch.next` ({ text, dueAt, assigneeId }) — the deal's next task, created
+ * together with closing this one, so a deal is never left without a plan.
+ */
+export async function updateTask(db, tenantId, id, patch, authorId = null, { scope = SYSTEM_SCOPE, rules = null } = {}) {
   const visible = [id, tenantId]
   const { rows: [task] } = await db.query(
     `SELECT t.* FROM crm_tasks t WHERE t.id = $1 AND t.tenant_id = $2 AND ${scope.task(visible)} FOR UPDATE`, visible)
   if (!task) throw notFound('Задача не найдена')
   await assertRefs(db, tenantId, { assigneeId: patch.assigneeId })
+  if (patch.done === true && !task.done_at) {
+    if (patch.next) {
+      await createTask(db, tenantId, {
+        text: patch.next.text, dueAt: patch.next.dueAt, assigneeId: patch.next.assigneeId || task.assignee_id,
+        leadId: task.lead_id, contactId: task.contact_id,
+      }, authorId, { scope })
+    } else if (rules?.next_task.enabled) {
+      const check = [id] // someone else's deal is not mine to plan
+      const { rows: [t] } = await db.query(`SELECT ${needsNext(scope.lead(check, 'nl'))} AS needs FROM crm_tasks t WHERE t.id = $1`, check)
+      if (t.needs) throw badRequest('Поставьте следующую задачу или закройте сделку')
+    }
+  }
   const sets = []
   const params = [id]
   const set = (col, v) => { params.push(v); sets.push(`${col} = $${params.length}`) }

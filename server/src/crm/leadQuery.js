@@ -3,6 +3,8 @@
 //
 //   q             name / title, or ≥5 digits → phone
 //   responsibleId employee id | 'none'
+//   branchId      every spelling of one branch (id, slug), comma-separated; a
+//                 deal without a branch belongs to its manager's branch
 //   source        lead source
 //   status        open | won | lost
 //   stageIds      comma-separated stage ids
@@ -24,6 +26,12 @@ export function leadFilters(q, params, scope = SYSTEM_SCOPE) {
   const where = scope.all ? [] : [scope.lead(params)]
   if (q.responsibleId === 'none') where.push('l.responsible_id IS NULL')
   else if (q.responsibleId) where.push(`l.responsible_id = ${p(q.responsibleId)}`)
+  const branch = list(q.branchId)
+  if (branch.length) {
+    const b = p(branch)
+    where.push(`(l.branch_id = ANY(${b}::text[]) OR (coalesce(l.branch_id, '') = '' AND l.responsible_id IN (
+      SELECT e.id FROM employees e WHERE e.tenant_id = l.tenant_id AND e.data->>'branch' = ANY(${b}::text[]))))`)
+  }
   if (q.source) where.push(`l.source = ${p(q.source)}`)
   if (q.tag) where.push(`l.tags @> ARRAY[${p(q.tag)}]`)
   const tags = list(q.tags)

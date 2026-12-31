@@ -3,6 +3,7 @@
 //   Pipelines   GET/POST /api/crm/pipelines, PATCH /api/crm/pipelines/:id,
 //               POST /api/crm/pipelines/:id/stages, PATCH/DELETE /api/crm/stages/:id
 //   Board       GET /api/crm/board?pipelineId=&responsibleId=&q=&perStage=
+//   Today       see today.js
 //   Leads       GET/POST /api/crm/leads, GET/PATCH/DELETE /api/crm/leads/:id,
 //               POST /api/crm/leads/request-transfer
 //   Timeline    GET /api/crm/leads/:id/activities, POST /api/crm/leads/:id/notes,
@@ -17,11 +18,12 @@ import { notFound, badRequest } from '../../lib/errors.js'
 import {
   listPipelines, createPipeline, addStage, mapStage,
   mapLead, mapContact, mapActivity, mapTask, getLeadRow, createLead, updateLead, softDeleteLead,
-  addActivity, createTask, updateTask, requestTransfer,
+  addActivity, createTask, updateTask, requestTransfer, needsNext,
 } from '../../crm/service.js'
 import { redactLead, redactActivity } from '../../crm/access.js'
 import { crmGuards } from './guard.js'
 import { funnelReport, insightsReport } from '../../crm/analytics.js'
+import { FORMATS, LANGUAGES } from '../../../shared/stageFields.js'
 import { isUuid, DATE_RE, leadFilters, leadWhere, leadOrder } from '../../crm/leadQuery.js'
 
 // Body schemas: wrong types become a 400 with a message instead of a 500
@@ -32,6 +34,8 @@ const LEAD_PROPS = {
   contactId: id, pipelineId: id, stageId: id, responsibleId: id, studentId: id, paymentId: id,
   source: { type: ['string', 'null'], maxLength: 100 },
   branchId: id, courseId: id,
+  format: { type: ['string', 'null'], enum: [...FORMATS, null] },
+  language: { type: ['string', 'null'], enum: [...LANGUAGES, null] },
   amount: { type: ['number', 'string'] },
   tags: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 50 },
   custom: { type: 'object' },
@@ -67,6 +71,11 @@ const taskSchema = (required = []) => ({
       dueAt: { type: 'string', maxLength: 40 },
       done: { type: 'boolean' },
       result: { type: ['string', 'null'], maxLength: 2000 },
+      // PATCH { done: true, next }: the deal's next task, in the same step
+      next: {
+        type: 'object', required: ['text', 'dueAt'],
+        properties: { text: { type: 'string', minLength: 1, maxLength: 2000 }, dueAt: { type: 'string', maxLength: 40 }, assigneeId: id },
+      },
     },
   },
 })
@@ -161,26 +170,35 @@ export default async function crmRoutes(app, { pool }) {
     const filters = leadFilters(req.query, params, scope)
     const extra = filters.length ? `AND ${filters.join(' AND ')}` : ''
     const { rows } = await pool.query(`
-      SELECT s.*, agg.count, agg.amount, coalesce(top.leads, '[]') AS leads
+      SELECT s.*, agg.count, agg.amount, agg.with_amount, coalesce(top.leads, '[]') AS leads
         FROM crm_stages s
         LEFT JOIN LATERAL (
-          SELECT count(*)::int AS count, coalesce(sum(l.amount), 0) AS amount
+          SELECT count(*)::int AS count, coalesce(sum(l.amount), 0) AS amount,
+                 (count(*) FILTER (WHERE l.amount > 0))::int AS with_amount
             FROM crm_leads l LEFT JOIN crm_contacts c ON c.id = l.contact_id
            WHERE l.stage_id = s.id AND l.deleted_at IS NULL ${extra}
         ) agg ON true
         LEFT JOIN LATERAL (
-          SELECT json_agg(x) AS leads FROM (
+          SELECT json_agg(to_jsonb(x) || jsonb_build_object('next_task_at', n.due_at, 'next_task_text', n.text) ORDER BY x.updated_at DESC) AS leads FROM (
             SELECT l.*, c.name AS contact_name, c.phones AS contact_phones
               FROM crm_leads l LEFT JOIN crm_contacts c ON c.id = l.contact_id
              WHERE l.stage_id = s.id AND l.deleted_at IS NULL ${extra}
              ORDER BY l.updated_at DESC LIMIT ${perStage}
-          ) x
+          ) x LEFT JOIN LATERAL (
+            SELECT t.due_at, t.text FROM crm_tasks t WHERE t.lead_id = x.id AND t.done_at IS NULL ORDER BY t.due_at LIMIT 1
+          ) n ON true
         ) top ON true
        WHERE s.tenant_id = $1 AND s.pipeline_id = $2 AND s.merged_into IS NULL
        ORDER BY s.sort`, params)
+    // open deals of every funnel, for the switch above the board
+    const all = [T(req)]
+    const { rows: open } = await pool.query(`
+      SELECT l.pipeline_id AS id, count(*)::int AS n FROM crm_leads l JOIN crm_stages s ON s.id = l.stage_id
+       WHERE l.tenant_id = $1 AND l.deleted_at IS NULL AND s.kind = 'open' AND ${scope.lead(all)} GROUP BY 1`, all)
     return {
       pipelineId,
-      stages: rows.map(r => ({ ...mapStage(r), count: r.count, amount: scope.hideMoney ? null : r.amount,
+      openCounts: Object.fromEntries(open.map(r => [r.id, r.n])),
+      stages: rows.map(r => ({ ...mapStage(r), count: r.count, amount: scope.hideMoney ? null : r.amount, withAmount: scope.hideMoney ? null : r.with_amount,
         leads: r.leads.map(l => redactLead(scope, mapLead(l))) })),
     }
   })
@@ -194,8 +212,11 @@ export default async function crmRoutes(app, { pool }) {
     const offset = Math.max(Number(req.query.offset) || 0, 0)
     const { rows } = await pool.query(`
       SELECT l.*, c.name AS contact_name, c.phones AS contact_phones, count(*) OVER () AS total,
-             (SELECT min(t.due_at) FROM crm_tasks t WHERE t.lead_id = l.id AND t.done_at IS NULL) AS next_task_at
+             n.due_at AS next_task_at, n.text AS next_task_text
         FROM crm_leads l LEFT JOIN crm_contacts c ON c.id = l.contact_id
+        LEFT JOIN LATERAL (
+          SELECT t.due_at, t.text FROM crm_tasks t WHERE t.lead_id = l.id AND t.done_at IS NULL ORDER BY t.due_at LIMIT 1
+        ) n ON true
        WHERE ${where}
        ORDER BY ${leadOrder(req.query, req.crm.scope)} LIMIT ${limit} OFFSET ${offset}`, params)
     return { total: Number(rows[0]?.total || 0), items: rows.map(l => redactLead(req.crm.scope, mapLead(l))) }
@@ -306,7 +327,7 @@ export default async function crmRoutes(app, { pool }) {
       where.push(`t.lead_id = $${params.length}`)
     }
     const { rows } = await pool.query(
-      `SELECT t.*, l.id AS seen_lead, l.title AS lead_title FROM crm_tasks t LEFT JOIN crm_leads l ON l.id = t.lead_id AND ${scope.lead(params)}
+      `SELECT t.*, ${needsNext(scope.lead(params, 'nl'))} AS needs_next, l.id AS seen_lead, l.title AS lead_title FROM crm_tasks t LEFT JOIN crm_leads l ON l.id = t.lead_id AND ${scope.lead(params)}
         WHERE ${where.join(' AND ')} ORDER BY t.due_at LIMIT 500`, params
     )
     // A task may be mine while its deal is a colleague's: then without the deal

@@ -151,6 +151,7 @@ export function redactLead(scope, lead) {
   }
   if (scope.hidePhones) {
     out.title = maskPhones(out.title)
+    if (out.nextTaskText) out.nextTaskText = maskPhones(out.nextTaskText)
     out.custom = {}
     if (out.contact) out.contact = redactContact(scope, out.contact)
   }

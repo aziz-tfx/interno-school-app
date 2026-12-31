@@ -19,6 +19,7 @@ import crmRoutes from './routes/crm/index.js'
 import crmExtraRoutes from './routes/crm/extra.js'
 import crmContactRoutes from './routes/crm/contacts.js'
 import crmSettingsRoutes from './routes/crm/settings.js'
+import crmTodayRoutes from './routes/crm/today.js'
 import crmTelephonyRoutes from './routes/crm/telephony.js'
 import publicRoutes from './routes/public.js'
 import telegramRoutes from './routes/telegram.js'
@@ -100,6 +101,7 @@ export async function buildApp({ config, pool, telegram = { send: sendTelegram, 
   await app.register(crmExtraRoutes, deps)
   await app.register(crmContactRoutes, deps)
   await app.register(crmSettingsRoutes, deps)
+  await app.register(crmTodayRoutes, deps)
   await app.register(crmTelephonyRoutes, deps)
   await app.register(publicRoutes, deps)
   await app.register(telegramRoutes, deps)
