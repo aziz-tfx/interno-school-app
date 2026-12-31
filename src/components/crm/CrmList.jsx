@@ -29,12 +29,13 @@ const PHONE_SORTS = [
   ['amount:asc', 'Сумма ↑'], ['title:asc', 'Название А–Я'], ['stage:asc', 'По этапам'],
 ]
 
-export default function CrmList({ pipeline, query, me, staff, people, allStages, isManager, refreshKey, onOpenLead, onChanged }) {
+export default function CrmList({ pipeline, query, me, staff, people, allStages, can, refreshKey, onOpenLead, onChanged }) {
   const [sort, setSort] = useState({ key: 'created', direction: 'desc' })
   const [page, setPage] = useState(0)
   const [data, setData] = useState(null) // { total, items }
   const [selected, setSelected] = useState(() => new Set())
   const [allMatching, setAllMatching] = useState(false) // selection = every deal matching the filters
+  const columns = COLUMNS.filter(c => can.seeMoney || c.key !== 'amount')
   const [busy, setBusy] = useState(false)
   const [dialog, setDialog] = useState(null) // 'tag-add' | 'tag-remove' | 'task' | { lost: stage }
   const running = useRef(false) // a double click must not apply a bulk action twice
@@ -148,14 +149,14 @@ export default function CrmList({ pipeline, query, me, staff, people, allStages,
               <UserCheck size={14} />
               <select disabled={busy} value="" onChange={e => run('responsible', e.target.value === 'none' ? null : e.target.value)} className={inputCls + ' py-1.5'}>
                 <option value="">Ответственный…</option>
-                <option value="none">— снять —</option>
-                {staff.map(e => <option key={e._docId} value={e._docId}>{e.name}</option>)}
+                {can.assign && <option value="none">— снять —</option>}
+                {(can.assign ? staff : staff.filter(e => e._docId === me)).map(e => <option key={e._docId} value={e._docId}>{e.name}</option>)}
               </select>
             </label>
             <button disabled={busy} onClick={() => setDialog('tag-add')} className="px-3 py-1.5 text-xs rounded-lg bg-white border border-slate-200 hover:bg-slate-50 flex items-center gap-1"><Tag size={13} /> + тег</button>
             <button disabled={busy} onClick={() => setDialog('tag-remove')} className="px-3 py-1.5 text-xs rounded-lg bg-white border border-slate-200 hover:bg-slate-50 flex items-center gap-1"><Tag size={13} /> − тег</button>
             <button disabled={busy} onClick={() => setDialog('task')} className="px-3 py-1.5 text-xs rounded-lg bg-white border border-slate-200 hover:bg-slate-50 flex items-center gap-1"><ListPlus size={13} /> Задача</button>
-            {isManager && (
+            {can.delete && (
               <button disabled={busy} onClick={() => window.confirm(`Удалить ${count} сделок?`) && run('delete')}
                 className="px-3 py-1.5 text-xs rounded-lg text-red-600 hover:bg-red-50 flex items-center gap-1"><Trash2 size={13} /> Удалить</button>
             )}
@@ -166,7 +167,7 @@ export default function CrmList({ pipeline, query, me, staff, people, allStages,
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <div className="flex items-center gap-3">
             <label className="md:hidden flex items-center gap-1.5 text-sm text-slate-500">
-              <input type="checkbox" checked={pageAllSelected} onChange={togglePage} /> Все
+              <input type="checkbox" disabled={!can.write} checked={pageAllSelected} onChange={togglePage} /> Все
             </label>
             <p className="text-sm text-slate-500">Найдено: {total}</p>
           </div>
@@ -175,7 +176,7 @@ export default function CrmList({ pipeline, query, me, staff, people, allStages,
             className="md:hidden ml-auto bg-white/50 text-sm rounded-xl px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500">
             {PHONE_SORTS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
           </select>
-          {isManager && total > 0 && (
+          {can.export && total > 0 && (
             <button onClick={exportCsv} disabled={busy}
               className="flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900 disabled:opacity-50">
               <Download size={15} /> Excel (CSV)
@@ -189,8 +190,8 @@ export default function CrmList({ pipeline, query, me, staff, people, allStages,
         <table className="table-cards w-full text-sm">
           <thead>
             <tr className="text-left text-xs text-slate-500 border-b border-slate-100">
-              <th className="p-3 w-8"><input type="checkbox" checked={pageAllSelected} onChange={togglePage} aria-label="Выбрать страницу" /></th>
-              {COLUMNS.map(c => (
+              <th className="p-3 w-8"><input type="checkbox" disabled={!can.write} checked={pageAllSelected} onChange={togglePage} aria-label="Выбрать страницу" /></th>
+              {columns.map(c => (
                 <th key={c.key} className={`p-3 font-medium whitespace-nowrap ${c.right ? 'text-right' : ''}`}>
                   {c.sort ? (
                     <button onClick={() => sortBy(c.sort)} className="inline-flex items-center gap-1 hover:text-slate-800">
@@ -204,7 +205,7 @@ export default function CrmList({ pipeline, query, me, staff, people, allStages,
           </thead>
           <tbody>
             {items.length === 0 && (
-              <tr><td colSpan={COLUMNS.length + 1} className="p-10 text-center text-slate-400">Сделок не найдено</td></tr>
+              <tr><td colSpan={columns.length + 1} className="p-10 text-center text-slate-400">Сделок не найдено</td></tr>
             )}
             {items.map(lead => {
               const stage = allStages[lead.stageId]
@@ -213,7 +214,7 @@ export default function CrmList({ pipeline, query, me, staff, people, allStages,
               const checked = allMatching || selected.has(lead.id)
               return (
                 <tr key={lead.id} className={`border-b border-slate-50 hover:bg-white/60 ${checked ? 'bg-blue-50/50' : ''}`}>
-                  <td data-card="select" className="p-3"><input type="checkbox" checked={checked} onChange={() => toggle(lead.id)} aria-label="Выбрать сделку" /></td>
+                  <td data-card="select" className="p-3"><input type="checkbox" disabled={!can.write} checked={checked} onChange={() => toggle(lead.id)} aria-label="Выбрать сделку" /></td>
                   <td data-card="title" className="p-3 max-w-[280px]">
                     <button onClick={() => onOpenLead(lead.id)} className="block w-full min-w-0 text-left">
                       <p className="font-medium text-slate-800 hover:text-blue-700 truncate">{lead.title || lead.contact?.name || 'Без названия'}</p>
@@ -234,7 +235,7 @@ export default function CrmList({ pipeline, query, me, staff, people, allStages,
                     </span>
                   </td>
                   <td className="p-3 whitespace-nowrap text-slate-600">{people[lead.responsibleId]?.name || lead.custom?.amoResponsible || '—'}</td>
-                  <td className="p-3 whitespace-nowrap text-right font-medium text-slate-700">{lead.amount > 0 ? formatSum(lead.amount) : ''}</td>
+                  {can.seeMoney && <td className="p-3 whitespace-nowrap text-right font-medium text-slate-700">{lead.amount > 0 ? formatSum(lead.amount) : ''}</td>}
                   <td className="p-3"><span className={`text-[10px] font-medium rounded-full px-2 py-0.5 whitespace-nowrap ${src.color}`}>{src.label}</span></td>
                   <td className="p-3 whitespace-nowrap text-xs text-slate-500">{formatDateTime(lead.createdAt)}</td>
                   <td className={`p-3 whitespace-nowrap text-xs ${overdue ? 'text-red-600 font-medium' : 'text-slate-500'}`}>
@@ -264,7 +265,7 @@ export default function CrmList({ pipeline, query, me, staff, people, allStages,
       )}
       {dialog?.lost && (
         <LossReasonDialog lead={{ title: `${count} сделок` }} busy={busy} onCancel={() => setDialog(null)}
-          onConfirm={(reason) => run('stage', dialog.lost.id, { lossReason: reason })} />
+          onConfirm={(reason) => run('stage', dialog.lost.id, reason)} />
       )}
     </div>
   )

@@ -5,13 +5,13 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { Loader, Clock, AlertCircle } from 'lucide-react'
-import { crm, watchCrm, sourceMeta, formatPhone, formatSum, ago } from '../../backend/crm'
+import { crm, watchCrm, sourceMeta, formatPhone, formatSum, ago, bookingGaps } from '../../backend/crm'
 import { toast } from '../Toaster'
 
 const PAGE = 50
 const NO_RESPONSE_ALERT_MIN = 15 // a new lead nobody answered for this long gets a red mark
 
-export default function CrmBoard({ pipeline, query, people, refreshKey, onOpenLead, onMove }) {
+export default function CrmBoard({ pipeline, query, people, refreshKey, readOnly = false, onOpenLead, onMove }) {
   const [columns, setColumns] = useState(null)
   const [dragOver, setDragOver] = useState(null)
   const [loadingMore, setLoadingMore] = useState(null)
@@ -96,7 +96,7 @@ export default function CrmBoard({ pipeline, query, people, refreshKey, onOpenLe
                   <p className="text-xs text-slate-400 text-center py-6">Нет сделок</p>
                 )}
                 {stage.leads.map(lead => (
-                  <LeadCard key={lead.id} lead={lead} stage={stage} people={people} onOpen={() => onOpenLead(lead.id)} />
+                  <LeadCard key={lead.id} lead={lead} stage={stage} people={people} readOnly={readOnly} onOpen={() => onOpenLead(lead.id)} />
                 ))}
                 {stage.leads.length < stage.count && (
                   <button onClick={() => loadMore(stage)} disabled={loadingMore === stage.id}
@@ -113,7 +113,7 @@ export default function CrmBoard({ pipeline, query, people, refreshKey, onOpenLe
   )
 }
 
-function LeadCard({ lead, stage, people, onOpen }) {
+function LeadCard({ lead, stage, people, readOnly, onOpen }) {
   const src = sourceMeta(lead.source)
   const owner = people[lead.responsibleId]
   // only inbound leads (landing, channels) — not deals a manager typed in
@@ -121,9 +121,10 @@ function LeadCard({ lead, stage, people, onOpen }) {
     ? Math.round((Date.now() - Date.parse(lead.createdAt)) / 60000)
     : 0
   const phone = lead.contact?.phones?.[0]
+  const gaps = bookingGaps(lead, stage)
 
   return (
-    <div draggable
+    <div draggable={!readOnly}
       onDragStart={e => { e.dataTransfer.setData('text/lead-id', lead.id); e.dataTransfer.effectAllowed = 'move' }}
       onClick={onOpen}
       data-testid="lead-card"
@@ -146,6 +147,7 @@ function LeadCard({ lead, stage, people, onOpen }) {
           {lead.tags.length > 3 && <span className="text-[10px] text-slate-400">+{lead.tags.length - 3}</span>}
         </div>
       )}
+      {gaps.map(g => <p key={g} className="text-[11px] font-medium text-orange-700 bg-orange-50 rounded-lg px-2 py-1 mt-1.5">{g}</p>)}
       <div className="flex items-center justify-between gap-2 mt-2">
         <span className={`text-[10px] font-medium rounded-full px-2 py-0.5 ${src.color}`}>{src.label}</span>
         {lead.amount > 0 && <span className="text-xs font-semibold text-slate-700">{formatSum(lead.amount)}</span>}

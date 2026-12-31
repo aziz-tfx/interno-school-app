@@ -19,16 +19,26 @@ export const crm = {
   updateStage: (id, body) => api(`/api/crm/stages/${id}`, json('PATCH', body)),
   deleteStage: (id) => api(`/api/crm/stages/${id}`, { method: 'DELETE' }),
 
+  settings: () => api('/api/crm/settings'),
+  updateSettings: (body) => api('/api/crm/settings', json('PATCH', body)),
+  mapping: () => api('/api/crm/mapping'),
+  applyMapping: (body) => api('/api/crm/mapping', json('POST', body)),
+  lossReasons: () => api('/api/crm/loss-reasons'),
+  createLossReason: (body) => api('/api/crm/loss-reasons', json('POST', body)),
+  updateLossReason: (id, body) => api(`/api/crm/loss-reasons/${id}`, json('PATCH', body)),
+  deleteLossReason: (id) => api(`/api/crm/loss-reasons/${id}`, { method: 'DELETE' }),
+  salesCheck: (params) => api(`/api/crm/reports/sales-check${qs(params)}`),
+
   board: (params) => api(`/api/crm/board${qs(params)}`),
   leads: (params) => api(`/api/crm/leads${qs(params)}`),
   lead: (id) => api(`/api/crm/leads/${id}`),
   createLead: (body) => api('/api/crm/leads', json('POST', body)),
   updateLead: (id, body) => api(`/api/crm/leads/${id}`, json('PATCH', body)),
+  requestTransfer: (body) => api('/api/crm/leads/request-transfer', json('POST', body)),
   deleteLead: (id) => api(`/api/crm/leads/${id}`, { method: 'DELETE' }),
 
   activities: (leadId) => api(`/api/crm/leads/${leadId}/activities`),
   addNote: (leadId, body) => api(`/api/crm/leads/${leadId}/notes`, json('POST', { body })),
-  logActivity: (leadId, body) => api(`/api/crm/leads/${leadId}/activities`, json('POST', body)),
 
   contacts: (params) => api(`/api/crm/contacts${qs(params)}`),
   contact: (id) => api(`/api/crm/contacts/${id}`),
@@ -124,6 +134,16 @@ export function formatPhone(digits) {
 
 export function formatSum(n) {
   return `${Number(n || 0).toLocaleString('ru-RU').replace(/,/g, ' ')} сум`
+}
+
+/** What a booking still lacks to become a sale; [] for other deals. */
+export function bookingGaps(lead, stage) {
+  if (stage?.code !== 'booking' || !lead.saleState) return []
+  const { remaining, signed } = lead.saleState
+  return [
+    remaining > 0 && `ещё ${formatSum(remaining)} до месячной оплаты`,
+    !signed && 'договор не подписан',
+  ].filter(Boolean)
 }
 
 /** "5 мин", "3 ч", "2 дн" since an ISO date. */

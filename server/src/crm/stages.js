@@ -134,8 +134,8 @@ async function applyFunnel(db, tenantId, funnel, pipelineId, choice, summary) {
   let id = pipelineId
   if (id) {
     const { rowCount } = await db.query(
-      `UPDATE crm_pipelines SET code = $3, updated_at = now() WHERE id = $1 AND tenant_id = $2 AND NOT archived AND (code IS NULL OR code = $3)`,
-      [id, tenantId, funnel])
+      `UPDATE crm_pipelines SET name = CASE WHEN code IS NULL THEN $4 ELSE name END, code = $3, updated_at = now() WHERE id = $1 AND tenant_id = $2 AND NOT archived AND (code IS NULL OR code = $3)`,
+      [id, tenantId, funnel, template.name])
     if (!rowCount) throw badRequest('Воронка не найдена')
   } else {
     const { rows: [p] } = await db.query(

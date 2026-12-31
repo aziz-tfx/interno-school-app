@@ -71,7 +71,7 @@ test('applied: three funnels, deals keep their place, similar stages become one'
   const all = await pipes()
   assert.deepEqual(all.map(p => p.code).sort(), ['postpay', 'return', 'sales'])
   const sales = all.find(p => p.code === 'sales')
-  assert.equal(sales.isDefault, true)
+  assert.deepEqual([sales.isDefault, sales.name], [true, 'Первичная продажа'])
   assert.deepEqual(sales.stages.map(s => s.name), [
     'Неразобранное', 'Новая заявка', 'Взято в работу', 'Квалифицирован', 'Записан на урок', 'Посетил урок', 'Условия согласованы',
     'VIP-клиенты', 'Бронь', 'Успешно реализовано', 'Закрыто и не реализовано',

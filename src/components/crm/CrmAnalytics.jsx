@@ -95,7 +95,7 @@ export default function CrmAnalytics({ pipeline, people }) {
             <Stat icon={Inbox} label="Новых заявок" value={report.totals.created} />
             <Stat icon={Trophy} label="Продаж" value={report.totals.won} tone="emerald" />
             <Stat icon={Percent} label="Конверсия" value={`${report.totals.conversion}%`} tone="indigo" />
-            <Stat icon={Wallet} label="Сумма продаж" value={formatSum(report.totals.wonAmount)} tone="emerald" />
+            {report.totals.wonAmount !== null && <Stat icon={Wallet} label="Сумма продаж" value={formatSum(report.totals.wonAmount)} tone="emerald" />}
             <Stat icon={Timer} label="Медиана ответа" hint="по входящим заявкам" value={minutes(report.totals.medianResponseMin)} />
             <Stat icon={AlertCircle} label="Без ответа" hint="входящие, ещё в работе" value={report.totals.noResponse} tone={report.totals.noResponse ? 'red' : 'slate'} />
           </div>
@@ -163,7 +163,7 @@ export default function CrmAnalytics({ pipeline, people }) {
                       <td className="py-2 text-right tabular-nums">{r.created}</td>
                       <td className="py-2 text-right tabular-nums">{r.won}</td>
                       <td className="py-2 text-right tabular-nums">{r.created ? Math.round((r.won / r.created) * 1000) / 10 : 0}%</td>
-                      <td className="py-2 text-right tabular-nums">{formatSum(r.wonAmount)}</td>
+                      <td className="py-2 text-right tabular-nums">{r.wonAmount === null ? '—' : formatSum(r.wonAmount)}</td>
                       <td className="py-2 text-right tabular-nums">{minutes(r.medianResponseMin)}</td>
                     </tr>
                   ))}
@@ -196,7 +196,7 @@ export default function CrmAnalytics({ pipeline, people }) {
                             <td className="py-2 text-right tabular-nums">{r.created}</td>
                             <td className="py-2 text-right tabular-nums">{r.won}</td>
                             <td className="py-2 text-right tabular-nums">{r.conversion}%</td>
-                            <td className="py-2 text-right tabular-nums">{formatSum(r.wonAmount)}</td>
+                            <td className="py-2 text-right tabular-nums">{r.wonAmount === null ? '—' : formatSum(r.wonAmount)}</td>
                           </tr>
                         )
                       })}

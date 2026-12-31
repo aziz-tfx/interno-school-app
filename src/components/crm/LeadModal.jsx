@@ -4,12 +4,12 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
-  PhoneOutgoing, StickyNote, CheckSquare, Square,
+  StickyNote, CheckSquare, Square,
   Trash2, CreditCard, Loader, Plus, User, GraduationCap, Copy, X, Paperclip, Download, FileText,
 } from 'lucide-react'
 import Modal from '../Modal'
 import { toast } from '../Toaster'
-import { crm, watchCrm, sourceMeta, formatPhone, formatSum, formatDateTime } from '../../backend/crm'
+import { crm, watchCrm, sourceMeta, formatPhone, formatDateTime, bookingGaps } from '../../backend/crm'
 import ActivityItem from './ActivityItem'
 import { StudentSnapshot } from '../ClientCard'
 
@@ -23,7 +23,7 @@ function tomorrowAt10() {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }
 
-export default function LeadModal({ leadId, me, isManager, pipelines, allStages, staff, people, courses, fields = [], tags = [], reloadKey = 0, onClose, onOpenContact, onMove, onSale, onChanged }) {
+export default function LeadModal({ leadId, me, can, pipelines, allStages, staff, people, courses, fields = [], tags = [], reloadKey = 0, onClose, onOpenContact, onMove, onSale, onChanged }) {
   const [lead, setLead] = useState(null)
   const [activities, setActivities] = useState([])
   const [files, setFiles] = useState([])
@@ -84,13 +84,12 @@ export default function LeadModal({ leadId, me, isManager, pipelines, allStages,
     save({ [field]: value })
   }
 
-  const addNote = async (kind) => {
+  const addNote = async () => {
     const body = note.trim()
-    if (!body && kind === 'note') return
+    if (!body) return
     setPosting(true)
     try {
-      if (kind === 'note') await crm.addNote(lead.id, body)
-      else await crm.logActivity(lead.id, { type: 'call', direction: 'out', body: body || 'Исходящий звонок' })
+      await crm.addNote(lead.id, body)
       setNote('')
       await load()
       onChanged()
@@ -174,7 +173,7 @@ export default function LeadModal({ leadId, me, isManager, pipelines, allStages,
   return (
     <Modal isOpen onClose={onClose} title={title} size="xl">
       {missing ? (
-        <p className="text-sm text-slate-500 text-center py-10">Сделка не найдена или удалена.</p>
+        <p className="text-sm text-slate-500 text-center py-10">Сделка не найдена, удалена или закрыта для вас.</p>
       ) : !lead ? (
         <div className="flex items-center justify-center py-16"><Loader size={22} className="animate-spin text-slate-400" /></div>
       ) : (
@@ -190,6 +189,9 @@ export default function LeadModal({ leadId, me, isManager, pipelines, allStages,
     const stage = allStages[lead.stageId]
     const src = sourceMeta(lead.source)
     const contact = lead.contact
+    const gaps = bookingGaps(lead, stage)
+    // Without the right to hand deals out a free deal can only be taken
+    const owners = can.assign ? staff : staff.filter(e => e._docId === me || e._docId === lead.responsibleId)
 
     return (
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
@@ -199,7 +201,7 @@ export default function LeadModal({ leadId, me, isManager, pipelines, allStages,
             {pipeline?.stages.map(s => {
               const active = s.id === lead.stageId
               return (
-                <button key={s.id} onClick={() => onMove(lead, s).then(moved => moved && load())}
+                <button key={s.id} disabled={!can.write} onClick={() => onMove(lead, s).then(moved => moved && load())}
                   className={`text-xs px-2.5 py-1.5 rounded-lg border transition-colors ${
                     active ? 'text-white border-transparent' : 'bg-white/60 border-slate-200 text-slate-600 hover:bg-white'
                   }`}
@@ -209,25 +211,29 @@ export default function LeadModal({ leadId, me, isManager, pipelines, allStages,
               )
             })}
           </div>
+          {gaps.length > 0 && (
+            <p className="text-sm text-orange-700 bg-orange-50 rounded-xl px-3 py-2">До «Успешно»: {gaps.join(', ')}</p>
+          )}
           {stage?.kind === 'lost' && lead.lossReason && (
             <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">Причина отказа: {lead.lossReason}</p>
           )}
 
+          <fieldset disabled={!can.write} className="space-y-5 min-w-0">
           <div className="grid grid-cols-2 gap-3">
             <label className="col-span-2 text-xs text-slate-500">Название
               <input data-lead-draft="title" className={inputCls + ' mt-1'} value={draft.title}
                 onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} onBlur={() => saveDraftField('title')} />
             </label>
-            <label className="text-xs text-slate-500">Сумма, сум
+            {can.seeMoney && <label className="text-xs text-slate-500">Сумма, сум
               <input data-lead-draft="amount" className={inputCls + ' mt-1'} inputMode="numeric" value={draft.amount}
                 onChange={e => setDraft(d => ({ ...d, amount: e.target.value.replace(/[^\d\s]/g, '') }))}
                 onBlur={() => saveDraftField('amount')} />
-            </label>
+            </label>}
             <label className="text-xs text-slate-500">Ответственный
               <select className={inputCls + ' mt-1'} value={lead.responsibleId || ''}
                 onChange={e => save({ responsibleId: e.target.value || null })}>
-                <option value="">Не назначен</option>
-                {staff.map(e => <option key={e._docId} value={e._docId}>{e.name}</option>)}
+                {(can.assign || !lead.responsibleId) && <option value="">Не назначен</option>}
+                {owners.map(e => <option key={e._docId} value={e._docId}>{e.name}</option>)}
               </select>
             </label>
             <label className="col-span-2 text-xs text-slate-500">Курс
@@ -259,6 +265,7 @@ export default function LeadModal({ leadId, me, isManager, pipelines, allStages,
               {fields.map(renderField)}
             </div>
           )}
+          </fieldset>
 
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <span className={`font-medium rounded-full px-2 py-0.5 ${src.color}`}>{src.label}</span>
@@ -302,7 +309,7 @@ export default function LeadModal({ leadId, me, isManager, pipelines, allStages,
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <p className="text-sm font-semibold text-slate-800">Задачи</p>
-              {!taskForm && (
+              {!taskForm && can.write && (
                 <button onClick={() => setTaskForm({ text: '', dueAt: tomorrowAt10(), assigneeId: lead.responsibleId || me })}
                   className="text-xs text-blue-600 hover:text-blue-700 flex items-center gap-1"><Plus size={14} /> Задача</button>
               )}
@@ -350,10 +357,12 @@ export default function LeadModal({ leadId, me, isManager, pipelines, allStages,
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <p className="text-sm font-semibold text-slate-800">Файлы</p>
-              <button onClick={() => fileInput.current?.click()} disabled={uploading}
-                className="text-xs text-blue-600 hover:text-blue-700 flex items-center gap-1 disabled:opacity-50">
-                {uploading ? <Loader size={14} className="animate-spin" /> : <Paperclip size={14} />} Прикрепить
-              </button>
+              {can.write && (
+                <button onClick={() => fileInput.current?.click()} disabled={uploading}
+                  className="text-xs text-blue-600 hover:text-blue-700 flex items-center gap-1 disabled:opacity-50">
+                  {uploading ? <Loader size={14} className="animate-spin" /> : <Paperclip size={14} />} Прикрепить
+                </button>
+              )}
               <input ref={fileInput} type="file" multiple hidden onChange={e => upload([...e.target.files])} />
             </div>
             {files.length === 0 && <p className="text-xs text-slate-400">Файлов нет (до 25 МБ каждый)</p>}
@@ -364,7 +373,7 @@ export default function LeadModal({ leadId, me, isManager, pipelines, allStages,
                   className="flex-1 min-w-0 text-left truncate text-blue-600 hover:underline">{f.name}</button>
                 <span className="text-xs text-slate-400 flex-shrink-0">{f.size > 1048576 ? `${(f.size / 1048576).toFixed(1)} МБ` : `${Math.max(1, Math.round(f.size / 1024))} КБ`}</span>
                 <button onClick={() => crm.downloadFile(f).catch(err => toast(err.message, 'error'))} aria-label="Скачать" className="p-1.5 -m-1 text-slate-400 hover:text-slate-700 flex-shrink-0"><Download size={14} /></button>
-                {(isManager || f.uploadedBy === me) && (
+                {(can.delete || (can.write && f.uploadedBy === me)) && (
                   <button onClick={() => removeFile(f)} aria-label="Удалить файл" className="p-1.5 -m-1 text-slate-400 hover:text-red-600 flex-shrink-0"><Trash2 size={14} /></button>
                 )}
               </div>
@@ -372,11 +381,13 @@ export default function LeadModal({ leadId, me, isManager, pipelines, allStages,
           </div>
 
           <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
-            <button onClick={() => onSale({ ...lead })}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-emerald-600 text-white hover:bg-emerald-700">
-              <CreditCard size={16} /> Оформить оплату
-            </button>
-            {isManager && (
+            {can.write && (
+              <button onClick={() => onSale({ ...lead })}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-emerald-600 text-white hover:bg-emerald-700">
+                <CreditCard size={16} /> Оформить оплату
+              </button>
+            )}
+            {can.delete && (
               <button onClick={remove} className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm text-red-600 hover:bg-red-50 ml-auto">
                 <Trash2 size={15} /> Удалить
               </button>
@@ -386,24 +397,20 @@ export default function LeadModal({ leadId, me, isManager, pipelines, allStages,
 
         {/* ── Right: timeline ────────────────────────────────────── */}
         <div className="space-y-3 min-w-0">
-          <div className="rounded-2xl bg-white/60 border border-slate-100 p-3 space-y-2">
+          {can.write && <div className="rounded-2xl bg-white/60 border border-slate-100 p-3 space-y-2">
             <textarea value={note} onChange={e => setNote(e.target.value)} rows={3} maxLength={5000}
               placeholder="Примечание: о чём договорились, что важно клиенту…"
               className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm resize-y focus:outline-none focus:ring-2 focus:ring-blue-500" />
             <div className="flex gap-2 justify-end">
-              <button onClick={() => addNote('call')} disabled={posting} title="Записать исходящий звонок (текст — итог разговора)"
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-50">
-                <PhoneOutgoing size={14} /> Звонок
-              </button>
-              <button onClick={() => addNote('note')} disabled={posting || !note.trim()}
+              <button onClick={addNote} disabled={posting || !note.trim()}
                 className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40">
                 <StickyNote size={14} /> Примечание
               </button>
             </div>
-          </div>
+          </div>}
           {/* own scroll only beside the deal on wide screens — on phones the sheet scrolls */}
           <div className="space-y-3 lg:max-h-[55vh] lg:overflow-y-auto lg:pr-1">
-            {activities.length === 0 && <p className="text-xs text-slate-400">Пока пусто — добавьте примечание или звонок</p>}
+            {activities.length === 0 && <p className="text-xs text-slate-400">Пока пусто. Звонки появятся здесь сами</p>}
             {activities.map(renderActivity)}
           </div>
         </div>

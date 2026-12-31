@@ -29,6 +29,12 @@ import { LossReasonDialog, WonDialog } from '../components/crm/StageDialogs'
 // Same lists as the server (server/src/crm/service.js).
 export const CRM_ROLES = ['owner', 'admin', 'branch_director', 'branch_admin', 'rop', 'sales', 'smm']
 const MANAGER_ROLES = ['owner', 'admin', 'branch_director', 'rop']
+// What a person may do; the server decides (GET /api/crm/settings), this is
+// only what to show until it answers
+const rolePermissions = (role) => {
+  const manager = MANAGER_ROLES.includes(role)
+  return { write: true, assign: true, configure: manager, editReasons: manager, export: manager, delete: manager, seeMoney: true }
+}
 const PIPELINE_KEY = 'interno_crm_pipeline'
 const VIEW_KEY = 'interno_crm_view'
 
@@ -59,6 +65,7 @@ export default function Crm() {
   })
   const [filters, setFilters] = useState(EMPTY_FILTERS)
   const [fields, setFields] = useState([])
+  const [settings, setSettings] = useState(null) // switches and permissions
   const [tags, setTags] = useState([])
   // Stage moves that need a question first (lost → reason, won → payment?)
   const [pendingMove, setPendingMove] = useState(null) // { lead, stage }
@@ -71,6 +78,8 @@ export default function Crm() {
 
   const me = user?._docId
   const isManager = MANAGER_ROLES.includes(user?.role)
+  const can = settings?.can || rolePermissions(user?.role)
+  const isOwner = user?.role === 'owner' || user?.role === 'admin'
 
   // People who can own deals, and a lookup for names by employee doc id
   const staff = useMemo(
@@ -90,6 +99,9 @@ export default function Crm() {
   }, [])
 
   useEffect(() => { loadPipelines() }, [loadPipelines])
+
+  const loadSettings = useCallback(() => crm.settings().then(setSettings).catch(() => {}), [])
+  useEffect(() => { loadSettings() }, [loadSettings])
 
   const loadFields = useCallback(() => crm.fields().then(setFields).catch(() => {}), [])
   useEffect(() => { loadFields() }, [loadFields])
@@ -115,7 +127,7 @@ export default function Crm() {
   }, [pipelines, pipelineId])
 
   const allStages = useMemo(
-    () => Object.fromEntries((pipelines || []).flatMap(p => p.stages.map(s => [s.id, s]))),
+    () => Object.fromEntries((pipelines || []).flatMap(p => [...(p.mergedStages || []), ...p.stages].map(s => [s.id, s]))),
     [pipelines]
   )
 
@@ -155,22 +167,29 @@ export default function Crm() {
     }
   }
 
+  // «Бронь» and «Успешно» of the sales funnel are set by the server from payments
+  const isAuto = (lead) => !!settings?.autoStages && pipelines?.find(p => p.id === lead.pipelineId)?.code === 'sales'
+
   /** Returns true if the move happened right away (no dialog). */
   const moveLead = async (lead, stage) => {
     if (!stage || stage.id === lead.stageId) return false
-    if (stage.kind === 'lost' || stage.kind === 'won') {
+    if (stage.kind === 'lost' || stage.kind === 'won' || (stage.code === 'booking' && isAuto(lead))) {
       setPendingMove({ lead, stage })
       return false
     }
     return applyMove(lead, stage)
   }
 
-  // After a payment made from a deal: close the deal as won and link the
-  // payment and the student to it (and the contact to the student).
+  // After a payment made from a deal: link the payment and the student to it
+  // (and the contact to the student). The stage then follows by itself, or —
+  // without automatic stages — the deal is closed as won here.
   const onSaleSaved = async ({ paymentId, studentId }) => {
     const { lead, stage } = saleFor || {}
     if (!lead) return
-    const target = stage || Object.values(allStages).find(s => s.pipelineId === lead.pipelineId && s.kind === 'won')
+    const auto = isAuto(lead)
+    const code = pipelines.find(p => p.id === lead.pipelineId)?.code
+    const target = auto || (code && code !== 'sales') ? null
+      : stage || Object.values(allStages).find(s => s.pipelineId === lead.pipelineId && s.kind === 'won')
     try {
       await crm.updateLead(lead.id, {
         ...(target && { stageId: target.id }),
@@ -179,7 +198,8 @@ export default function Crm() {
       if (studentId && lead.contactId && !lead.contact?.studentId) {
         await crm.updateContact(lead.contactId, { studentId }).catch(() => {})
       }
-      toast('Оплата проведена, сделка закрыта как успешная', 'success')
+      toast(target ? 'Оплата проведена, сделка закрыта как успешная'
+        : auto ? 'Оплата проведена. Этап сделки обновится сам через несколько секунд' : 'Оплата проведена и привязана к сделке', 'success')
       setRefreshKey(k => k + 1)
       setLeadReloadKey(k => k + 1)
     } catch (err) {
@@ -209,22 +229,24 @@ export default function Crm() {
               {pipelines.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           )}
-          {isManager && (
+          {can.configure && (
             <button onClick={() => setFieldsOpen(true)} title="Поля карточки"
               className="p-2.5 rounded-xl bg-white/70 border border-slate-200 text-slate-600 hover:bg-white transition-colors">
               <SlidersHorizontal size={18} />
             </button>
           )}
-          {isManager && (
+          {(can.configure || can.editReasons) && (
             <button onClick={() => setSettingsOpen(true)} title="Настроить воронку"
               className="p-2.5 rounded-xl bg-white/70 border border-slate-200 text-slate-600 hover:bg-white transition-colors">
               <Settings2 size={18} />
             </button>
           )}
-          <button onClick={() => setNewLeadOpen(true)} disabled={!pipeline}
-            className="bg-blue-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-blue-700 transition-colors shadow-lg shadow-blue-500/25 flex items-center gap-2 disabled:opacity-50">
-            <Plus size={16} /> Новая сделка
-          </button>
+          {can.write && (
+            <button onClick={() => setNewLeadOpen(true)} disabled={!pipeline}
+              className="bg-blue-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-blue-700 transition-colors shadow-lg shadow-blue-500/25 flex items-center gap-2 disabled:opacity-50">
+              <Plus size={16} /> Новая сделка
+            </button>
+          )}
         </div>
       </div>
 
@@ -242,7 +264,7 @@ export default function Crm() {
       {!pipeline ? (
         <div className="glass-card rounded-2xl p-10 text-center text-slate-500">Воронок пока нет.</div>
       ) : tab === 'contacts' ? (
-        <CrmContacts staff={staff} people={people} onOpenContact={openContact} />
+        <CrmContacts staff={staff} people={people} can={can} onOpenContact={openContact} />
       ) : tab === 'tasks' ? (
         <CrmTasks me={me} isManager={isManager} people={people} onOpenLead={openLead} />
       ) : tab === 'analytics' ? (
@@ -263,13 +285,13 @@ export default function Crm() {
           {view === 'list' ? (
             <CrmList
               pipeline={pipeline} query={query} me={me} staff={staff} people={people} allStages={allStages}
-              isManager={isManager} refreshKey={refreshKey} onOpenLead={openLead}
+              can={can} refreshKey={refreshKey} onOpenLead={openLead}
               onChanged={() => setRefreshKey(k => k + 1)}
             />
           ) : (
             <CrmBoard
               pipeline={pipeline} query={query} people={people}
-              refreshKey={refreshKey} onOpenLead={openLead} onMove={moveLead}
+              refreshKey={refreshKey} readOnly={!can.write} onOpenLead={openLead} onMove={moveLead}
             />
           )}
         </div>
@@ -277,7 +299,7 @@ export default function Crm() {
 
       {openContactId && (
         <ContactModal
-          contactId={openContactId} isManager={isManager}
+          contactId={openContactId} can={can} me={me}
           pipelines={pipelines} allStages={allStages} staff={staff} people={people}
           fields={fields.filter(f => f.entity === 'contact')}
           onClose={() => setParam('contact', '')}
@@ -288,7 +310,7 @@ export default function Crm() {
 
       {openLeadId && (
         <LeadModal
-          leadId={openLeadId} me={me} isManager={isManager}
+          leadId={openLeadId} me={me} can={can}
           pipelines={pipelines} allStages={allStages} staff={staff} people={people} courses={courses}
           fields={fields.filter(f => f.entity === 'lead')} tags={tags} reloadKey={leadReloadKey}
           onClose={() => setParam('lead', '')}
@@ -301,7 +323,7 @@ export default function Crm() {
 
       <Modal isOpen={newLeadOpen} onClose={() => setNewLeadOpen(false)} title="Новая сделка">
         <NewLeadForm
-          pipeline={pipeline} me={me} staff={staff} courses={courses}
+          pipeline={pipeline} me={me} staff={staff} courses={courses} can={can}
           onCancel={() => setNewLeadOpen(false)}
           onCreated={(lead) => { setNewLeadOpen(false); setRefreshKey(k => k + 1); openLead(lead.id) }}
         />
@@ -313,9 +335,12 @@ export default function Crm() {
 
       {settingsOpen && pipeline && (
         <PipelineSettings
-          pipeline={pipeline} pipelines={pipelines}
+          pipeline={pipeline} pipelines={pipelines} can={can} isOwner={isOwner} settings={settings}
           onClose={() => setSettingsOpen(false)}
           onChanged={loadPipelines}
+          onSettings={setSettings}
+          onMapped={() => { loadPipelines(); setRefreshKey(k => k + 1) }}
+          onOpenLead={(id) => { setSettingsOpen(false); openLead(id) }}
           onSelect={selectPipeline}
         />
       )}
@@ -327,14 +352,14 @@ export default function Crm() {
           onConfirm={async (reason) => {
             const { lead, stage } = pendingMove
             setPendingMove(null)
-            await applyMove(lead, stage, { lossReason: reason })
+            await applyMove(lead, stage, reason)
           }}
         />
       )}
 
-      {pendingMove?.stage.kind === 'won' && (
+      {pendingMove && pendingMove.stage.kind !== 'lost' && (
         <WonDialog
-          lead={pendingMove.lead}
+          lead={pendingMove.lead} auto={isAuto(pendingMove.lead)}
           onCancel={() => { setPendingMove(null); setRefreshKey(k => k + 1) }}
           onJustMove={async () => {
             const { lead, stage } = pendingMove

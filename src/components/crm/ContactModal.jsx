@@ -12,7 +12,7 @@ import { StudentSnapshot } from '../ClientCard'
 
 const inputCls = 'w-full px-3 py-2 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 
-export default function ContactModal({ contactId, isManager, pipelines, allStages, staff, people, fields = [], onClose, onOpenLead, onOpenContact }) {
+export default function ContactModal({ contactId, can, me, pipelines, allStages, staff, people, fields = [], onClose, onOpenLead, onOpenContact }) {
   const [contact, setContact] = useState(null)
   const [activities, setActivities] = useState([])
   const [missing, setMissing] = useState(false)
@@ -73,6 +73,7 @@ export default function ContactModal({ contactId, isManager, pipelines, allStage
     setCreatingLead(true)
     try {
       const lead = await crm.createLead({ contactId: contact.id, title: contact.name || 'Новая сделка' })
+      if (lead.existing) toast('У клиента уже есть открытая сделка — открываю её', 'info')
       onOpenLead(lead.id)
     } catch (err) {
       toast(err.message, 'error')
@@ -138,7 +139,7 @@ export default function ContactModal({ contactId, isManager, pipelines, allStage
               <label className="text-xs text-slate-500">Ответственный
                 <select className={inputCls + ' mt-1'} value={contact.responsibleId || ''} onChange={e => save({ responsibleId: e.target.value || null })}>
                   <option value="">Не назначен</option>
-                  {staff.map(e => <option key={e._docId} value={e._docId}>{e.name}</option>)}
+                  {(can.assign ? staff : staff.filter(e => e._docId === me || e._docId === contact.responsibleId)).map(e => <option key={e._docId} value={e._docId}>{e.name}</option>)}
                 </select>
               </label>
               {fields.map(f => renderField(f))}
@@ -147,7 +148,7 @@ export default function ContactModal({ contactId, isManager, pipelines, allStage
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <p className="text-sm font-semibold text-slate-800">Сделки</p>
-                <button onClick={newLead} disabled={creatingLead} className="text-xs text-blue-600 hover:text-blue-700 flex items-center gap-1 disabled:opacity-50">{creatingLead ? <Loader size={14} className="animate-spin" /> : <Plus size={14} />} Сделка</button>
+                {can.write && <button onClick={newLead} disabled={creatingLead} className="text-xs text-blue-600 hover:text-blue-700 flex items-center gap-1 disabled:opacity-50">{creatingLead ? <Loader size={14} className="animate-spin" /> : <Plus size={14} />} Сделка</button>}
               </div>
               {contact.leads.length === 0 && <p className="text-xs text-slate-400">Сделок нет</p>}
               {contact.leads.map(l => {
@@ -168,7 +169,7 @@ export default function ContactModal({ contactId, isManager, pipelines, allStage
               })}
             </div>
 
-            {isManager && contact.leads.length === 0 && (
+            {can.delete && contact.leads.length === 0 && (
               <button onClick={remove} className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm text-red-600 hover:bg-red-50">
                 <Trash2 size={15} /> Удалить контакт
               </button>

@@ -11,7 +11,7 @@ const PAGE = 50
 const inputCls = 'px-3 py-2 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 const selectCls = 'bg-white/50 text-sm rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500'
 
-export default function CrmContacts({ staff, people, onOpenContact }) {
+export default function CrmContacts({ staff, people, can, onOpenContact }) {
   const [q, setQ] = useState('')
   const [search, setSearch] = useState('')
   const [responsibleId, setResponsibleId] = useState('')
@@ -88,9 +88,9 @@ export default function CrmContacts({ staff, people, onOpenContact }) {
             <CopyIcon size={15} /> Дубли: {dupCount}
           </button>
         )}
-        <button onClick={() => setNewOpen(true)} className="px-3 py-2 rounded-xl text-sm bg-white/70 border border-slate-200 hover:bg-white flex items-center gap-1.5">
+        {can.write && <button onClick={() => setNewOpen(true)} className="px-3 py-2 rounded-xl text-sm bg-white/70 border border-slate-200 hover:bg-white flex items-center gap-1.5">
           <UserPlus size={15} /> Контакт
-        </button>
+        </button>}
       </div>
 
       {data === null ? (

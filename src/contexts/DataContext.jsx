@@ -216,7 +216,8 @@ export function DataProvider({ children, currentUser }) {
             activeUnsubs.set(legacyKey, legacyUnsub)
           }
         } else {
-          setter({})
+          // a new school has no doc yet; attendance is a list, salesPlans a map
+          setter(loadKey === 'attendance' ? [] : {})
         }
         markLoaded(loadKey)
       }, (err) => {
