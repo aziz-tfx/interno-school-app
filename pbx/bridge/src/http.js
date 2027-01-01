@@ -44,7 +44,8 @@ export function createHttp({ cfg, log, crm, agents, plan, calls, recordings, sou
       const ip = String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()
       const wrong = strikes(ip)
       const pass = new URL(req.headers['x-forwarded-uri'] || '/', 'http://x').searchParams.get('pass')
-      if (wrong.length < MAX_BAD && agents.opens(pass)) return res.writeHead(204).end()
+      // a good pass always opens: a whole office shares one address, and one forgotten tab must not lock it out
+      if (agents.opens(pass)) return res.writeHead(204).end()
       if (bad.size > 5000) bad.clear()
       bad.set(ip, [...wrong, Date.now()].slice(-MAX_BAD))
       return res.writeHead(wrong.length >= MAX_BAD ? 429 : 403).end()

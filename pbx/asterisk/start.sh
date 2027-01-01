@@ -15,7 +15,8 @@ END
 [ -z "${LOCAL_IP:-}" ] || printf 'ice_deny = 0.0.0.0/0\nice_deny = ::/0\nice_permit = %s/32\n' "$LOCAL_IP"
 # behind NAT: the browser is told the outside address
 if [ -n "${EXTERNAL_IP:-}" ] && [ -n "${LOCAL_IP:-}" ] && [ "$EXTERNAL_IP" != "$LOCAL_IP" ]; then
-  printf '[ice_host_candidates]\n%s => %s\n' "$LOCAL_IP" "$EXTERNAL_IP"
+  # the inner one too: coturn lives on the same server and may not see the outside address
+  printf '[ice_host_candidates]\n%s => %s,include_local_address\n' "$LOCAL_IP" "$EXTERNAL_IP"
 fi; } > /etc/asterisk/rtp.conf
 
 cat > /etc/asterisk/manager.conf <<END
@@ -67,7 +68,9 @@ END
     if [ -n "${TRUNK_USER:-}" ]; then
       printf '\n[trunk]\ntype = auth\nauth_type = userpass\nusername = %s\npassword = %s\n' "$(esc "$TRUNK_USER")" "$(esc "${TRUNK_PASSWORD:-}")"
       if [ "${TRUNK_REGISTER:-yes}" = yes ]; then
-        printf '\n[trunk]\ntype = registration\ntransport = udp\noutbound_auth = trunk\nserver_uri = sip:%s:%s\nclient_uri = sip:%s@%s\ncontact_user = %s\nretry_interval = 30\nforbidden_retry_interval = 300\nexpiration = 600\nendpoint = trunk\nline = yes\n' \
+        # no "line": its random mark makes a new address at each start, and operators
+        # that allow one connection refuse it until the old one expires
+        printf '\n[trunk]\ntype = registration\ntransport = udp\noutbound_auth = trunk\nserver_uri = sip:%s:%s\nclient_uri = sip:%s@%s\ncontact_user = %s\nretry_interval = 30\nforbidden_retry_interval = 300\nexpiration = 600\n' \
           "$TRUNK_HOST" "${TRUNK_PORT:-5060}" "$(esc "$TRUNK_USER")" "$TRUNK_HOST" "$(esc "$TRUNK_USER")"
       fi
     fi

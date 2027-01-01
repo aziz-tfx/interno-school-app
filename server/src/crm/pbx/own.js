@@ -28,8 +28,8 @@ let box = { jwtSecret: '', allowPrivate: false }
 /** Called once at startup: the key secrets are sealed with. */
 export const initOwnPbx = (config) => { box = { jwtSecret: config.jwtSecret, allowPrivate: config.pbxAllowPrivate } }
 export const sealSecret = (secret) => seal(KEY + box.jwtSecret, secret)
-/** What the owner pastes into the installer: where the CRM is and how to sign. */
-export const connectionCode = (publicUrl, tenantId, secret) => Buffer.from(JSON.stringify({ url: publicUrl, school: tenantId, secret })).toString('base64url')
+/** What the owner pastes into the installer: where the CRM is, how to sign, and the address of the PBX itself. */
+export const connectionCode = (publicUrl, tenantId, secret, pbxUrl) => Buffer.from(JSON.stringify({ url: publicUrl, school: tenantId, secret, pbx: new URL(pbxUrl).hostname })).toString('base64url')
 
 /** { url, secret, config, seenAt } or null — not set up. */
 export async function ownPbx(db, tenantId) {

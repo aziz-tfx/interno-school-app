@@ -62,7 +62,7 @@ export default async function crmPhoneSetupRoutes(app, { pool, config }) {
          ON CONFLICT (id) DO UPDATE SET url = EXCLUDED.url, secret = EXCLUDED.secret, seen_at = NULL, updated_at = now()`, [T(req), url.origin, sealSecret(secret)])
       await audit(db, T(req), req.user, { action: 'update', collection: 'crm_pbx', documentId: T(req), after: { url: url.origin }, description: `Своя АТС: создан код подключения для ${url.hostname}` })
     })
-    return reply.header('Cache-Control', 'no-store').send({ url: url.origin, code: connectionCode(config.publicUrl, T(req), secret) })
+    return reply.header('Cache-Control', 'no-store').send({ url: url.origin, code: connectionCode(config.publicUrl, T(req), secret, url.origin) })
   })
 
   app.patch('/api/crm/phone/setup', { ...owner, schema: { body: { type: 'object' } } }, async (req) => tx(pool, async (db) => {

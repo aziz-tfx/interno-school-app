@@ -1,6 +1,6 @@
 // Asterisk Manager Interface: events of calls, queue members, reloads.
 //
-//   ami.on(event, fn)           'BridgeEnter', 'Hangup' …; 'ready' — logged in
+//   ami.on(event, fn)           'BridgeEnter', 'Hangup' …; 'ready' — logged in and all modules are loaded
 //   await ami.action({ Action, … })          the answer; throws on an error
 //   await ami.list({ Action, … }, 'Entry')   the events that follow the answer
 
@@ -36,6 +36,8 @@ export function createAmi({ host = '127.0.0.1', port = 5038, user = 'bridge', se
       return
     }
     if (!msg.Event) return
+    // comes after each login, but not before the queues and phones are loaded
+    if (msg.Event === 'FullyBooted' && !ami.connected) { ami.connected = true; ami.emit('ready') }
     if (w?.list) {
       if (msg.Event === w.list) w.items.push(msg)
       else if (msg.EventList === 'Complete') { done(msg.ActionID); w.resolve(w.items) }
@@ -74,7 +76,7 @@ export function createAmi({ host = '127.0.0.1', port = 5038, user = 'bridge', se
         buf = buf.slice(i + 2)
         greeted = true
         send({ Action: 'Login', Username: user, Secret: secret, Events: 'on' }).then(
-          () => { ami.connected = true; ami.emit('ready') },
+          () => {},
           (err) => { log.error(`Asterisk не принял вход: ${err.message}`); s.destroy() })
       }
       for (let i; (i = buf.indexOf('\r\n\r\n')) >= 0;) {

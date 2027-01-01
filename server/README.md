@@ -333,6 +333,14 @@ API (`src/backend/serverStore.js`, живые обновления по SSE).
   - Записи — `GET /api/crm/calls/:id/recording`: права (`scope.record` в `src/crm/access.js`), журнал, звук через сервер.
   - Звонок по команде — `POST /api/crm/calls/dial` (параметр `dial`), только узбекские номера.
   - Тесты — `test/crm-telephony.test.js`, наружу ничего не уходит.
+- **Своя АТС** (миграция 017, правило `own_pbx`) — второй провайдер, `src/crm/pbx/own.js`. Сам сервер телефонии отдельный:
+  папка [`pbx/`](../pbx/README.md), там же инструкция установки.
+  - Мост ходит к нам по `GET /config`, `POST /route`, `POST /events` под `/api/pbx/own/:tenantId` (`src/routes/ownPbx.js`), мы к нему —
+    через `callPbx`. В обе стороны запросы подписаны общим ключом из кода подключения (`sign.js`).
+  - Ключ лежит в базе зашифрованным ключом из `JWT_SECRET`: после его смены нужен новый код подключения.
+  - Настройки, номера, люди, пределы — `routes/crm/phoneSetup.js`; телефон в браузере, прослушивание, итог звонка — `routes/crm/phone.js`.
+  - В браузере: `src/phone/` (JsSIP, звонит одна вкладка) и `src/components/phone/`.
+  - Тесты — `test/own-pbx.test.js`, у моста — `cd pbx/bridge && npm test`.
 - Всё обновляется вживую: изменения коллег видны без перезагрузки.
 
 ## Учёт рабочего времени (терминалы Hikvision Face ID)

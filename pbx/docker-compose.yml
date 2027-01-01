@@ -35,8 +35,6 @@ services:
       TRUNK_REGISTER: ${TRUNK_REGISTER:-yes}
     volumes:
       - ./data/shared:/shared
-      - ./data/asterisk:/var/lib/asterisk
-    ulimits: { nofile: 65536 }
 
   bridge:
     <<: *common
@@ -95,7 +93,6 @@ services:
     image: caddy:2-alpine
     environment:
       PBX_DOMAIN: ${PBX_DOMAIN:?}
-      ACME_EMAIL: ${ACME_EMAIL:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./data/caddy:/data

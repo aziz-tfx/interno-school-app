@@ -1,7 +1,7 @@
 # HTTPS with a free certificate that renews itself. Two things are visible
 # outside: the browsers' door to Asterisk and the bridge's signed requests.
 {
-	email {$ACME_EMAIL}
+	admin off
 }
 
 {$PBX_DOMAIN} {
