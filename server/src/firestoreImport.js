@@ -11,6 +11,8 @@
 import bcrypt from 'bcryptjs'
 import { COLLECTIONS } from './collections.js'
 import { hashPassword } from './auth.js'
+import { dropPasswords } from './documents.js'
+import { erasedRefs } from './crm/erase.js'
 
 export const DEFAULT_TENANT_ID = 'default'
 
@@ -73,12 +75,13 @@ export async function importFromFirestore({ pool, source, only, dryRun = false, 
     if (!col) throw new Error(`Unknown collection ${name}`)
     const s = { read: 0, written: 0, unchanged: 0, skipped: 0, failed: 0, pruned: 0 }
     const seen = new Set()
+    const erased = await erasedRefs(pool, col.table) // people who asked to be forgotten stay forgotten
 
     for await (const { id, data: raw } of source.docs(name)) {
       s.read++
       seen.add(id)
-      if (SKIP[name]?.has(id)) { s.skipped++; continue }
-      const data = toJson(raw) || {}
+      if (SKIP[name]?.has(id) || erased.has(id)) { s.skipped++; continue }
+      const data = dropPasswords(col.table, toJson(raw) || {})
       const tenantId = tenantOf(name, id, data)
       data.tenantId = tenantId
       if (dryRun) continue

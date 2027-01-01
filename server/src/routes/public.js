@@ -246,8 +246,7 @@ export default async function publicRoutes(app, { pool, config }) {
         name, phone, course: course.data.name, group: group?.data.name || '', groupId: group?.id || '',
         branch, learningFormat: 'Онлайн', status: 'active', balance: 0, totalCoursePrice: 0,
         lmsAccess: true, freeAccess: true, source: 'landing', startDate: new Date().toISOString().slice(0, 10),
-        // staff look these up to tell the student their credentials, as before
-        lmsLogin: login, lmsPassword: password, tenantId,
+        lmsLogin: login, tenantId,
       }])
       const emp = await insertEmployee(c, tenantId, {
         login, name, role: 'student', branch, phone, studentId, status: 'active',

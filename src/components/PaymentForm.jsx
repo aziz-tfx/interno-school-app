@@ -1369,14 +1369,18 @@ export default function PaymentForm({ onClose, preselectedStudentId, mode = 'new
                 <Monitor size={16} className="text-blue-600" />
                 <p className="text-sm font-bold text-blue-800">{t('paymentForm.lms_credentials_title')}</p>
               </div>
-              <p className="text-xs text-blue-600 mb-3">{t('paymentForm.lms_credentials_note')}</p>
+              {savedPayment.lmsCredentials.password && <p className="text-xs text-blue-600 mb-3">{t('paymentForm.lms_credentials_note')}</p>}
               <div className="grid grid-cols-2 gap-2 bg-white rounded-lg p-3 border border-blue-200">
                 <div className="text-slate-500 text-sm">{t('paymentForm.lms_login')}</div>
                 <div className="font-bold text-slate-900 text-sm font-mono">{savedPayment.lmsCredentials.login}</div>
-                <div className="text-slate-500 text-sm">{t('paymentForm.lms_password')}</div>
-                <div className="font-bold text-slate-900 text-sm font-mono">{savedPayment.lmsCredentials.password}</div>
+                {savedPayment.lmsCredentials.password && <>
+                  <div className="text-slate-500 text-sm">{t('paymentForm.lms_password')}</div>
+                  <div className="font-bold text-slate-900 text-sm font-mono">{savedPayment.lmsCredentials.password}</div>
+                </>}
               </div>
-              <p className="text-[10px] text-blue-400 mt-2">{t('paymentForm.lms_student_note')}</p>
+              <p className="text-xs text-blue-600 mt-2">
+                {t(savedPayment.lmsCredentials.password ? 'lmsAccount.shown_once' : 'lmsAccount.has_password')}
+              </p>
             </div>
           )}
 

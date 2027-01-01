@@ -132,6 +132,10 @@ const ERRORS = compile([
   ['Эта запись уже закрыта', 'Bu yozuv yopilgan'], ['Неизвестный статус', "Noma'lum holat"],
   ['Клиентов, которые просили не беспокоить, возвращать нельзя', "Bezovta qilmaslikni so'raganlarni qaytarib bo'lmaydi"],
   ['Укажите дату, когда вернуться к клиенту', 'Mijozga qaytish sanasini kiriting'],
+  // erasing a person's data
+  ['Введите не меньше трёх букв имени или пяти цифр телефона', 'Ismning kamida uchta harfini yoki telefonning beshta raqamini kiriting'],
+  ['Часть карточек уже удалена. Найдите человека заново', "Kartalarning bir qismi allaqachon o'chirilgan. Odamni qaytadan toping"],
+  ['Сначала завершите обучение: есть открытый доступ к урокам или незакрытый график доплат', "Avval o'qishni yakunlang: darslarga kirish ochiq yoki to'lov jadvali yopilmagan"],
   // payment schedules
   ['Графики доплат выключены', "To'lov jadvallari o'chirilgan"], ['Суммы видит менеджер или руководитель', "Summalarni menejer yoki rahbar ko'radi"],
   ['Ученик не найден', "O'quvchi topilmadi"], ['Запрос не найден', "So'rov topilmadi"], ['У ученика нет графика доплат', "O'quvchining to'lov jadvali yo'q"],

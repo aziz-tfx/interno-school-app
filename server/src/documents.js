@@ -68,6 +68,23 @@ function restoreSlimmed(table, before, after) {
   }
 }
 
+/**
+ * Readable passwords have no place in documents: a student's card used to
+ * keep the LMS one, and the audit trail copied it. Pages opened before the
+ * update still send them.
+ */
+export function dropPasswords(table, data) {
+  if (table === 'students') delete data.lmsPassword
+  if (table === 'audit_log') {
+    for (const copy of [data.before, data.after]) {
+      if (!copy || typeof copy !== 'object') continue
+      delete copy.lmsPassword
+      delete copy.password
+    }
+  }
+  return data
+}
+
 export function resolveCollection(name, user, mode) {
   const col = getCollection(name)
   if (!col) throw notFound(`Неизвестная коллекция ${name}`)
@@ -338,6 +355,7 @@ export async function writeDoc(client, user, name, id, body, mode) {
   else after = prepareDoc(body)
   after.tenantId = user.tenantId
   restoreSlimmed(col.table, before, after)
+  dropPasswords(col.table, after)
 
   if (!ownsDoc(col, user, id, after) || (before && !ownsDoc(col, user, id, before))) throw forbidden()
 

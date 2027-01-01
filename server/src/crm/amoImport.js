@@ -17,6 +17,7 @@
 // (it lives in amojo). The AI agent's conversations come over with the
 // Firestore import (aiAgentConversations).
 
+import { erasedRefs } from './erase.js'
 import { normalizePhones } from '../lib/phone.js'
 import { loadRules } from './rules.js'
 import { strictAnswer } from './touch.js'
@@ -124,6 +125,8 @@ export async function importFromAmo({ pool, tenantId, amo, eventsSince, since, l
   // ─── Contacts ─────────────────────────────────────────────────────────
   // Rows imported earlier are known up front: notes and tasks of a lead
   // that didn't change since the last run still find their lead/contact.
+  // Erased on the person's request (erase.js): never imported again
+  const [erasedContacts, erasedLeads] = [await erasedRefs(pool, 'amo_contact', tenantId), await erasedRefs(pool, 'amo_lead', tenantId)]
   const contactMap = new Map() // amo contact id → uuid
   const leadMap = new Map()    // amo lead id → { id, contactId, created, stageId }
   for (const r of (await pool.query('SELECT amo_id, id FROM crm_contacts WHERE tenant_id = $1 AND amo_id IS NOT NULL', [tenantId])).rows) {
@@ -138,6 +141,7 @@ export async function importFromAmo({ pool, tenantId, amo, eventsSince, since, l
 
   for await (const batch of pages(amo, changed('/api/v4/contacts'), 'contacts')) {
     for (const c of batch) {
+      if (erasedContacts.has(String(c.id))) continue
       const phones = normalizePhones(customField(c, 'PHONE'))
       const email = customField(c, 'EMAIL')[0] || null
       const { rows: [row] } = await pool.query(
@@ -172,6 +176,7 @@ export async function importFromAmo({ pool, tenantId, amo, eventsSince, since, l
       const stage = stageMap.get(`${l.pipeline_id}:${l.status_id}`)
       if (!stage) continue // lead in a deleted pipeline/status
       const main = (l._embedded?.contacts || []).find(c => c.is_main) || l._embedded?.contacts?.[0]
+      if (erasedLeads.has(String(l.id)) || erasedContacts.has(String(main?.id))) continue
       const tags = (l._embedded?.tags || []).map(t => t.name).filter(Boolean)
       const lossReason = l._embedded?.loss_reason?.[0]?.name || null
       const responsible = employeeFor(l.responsible_user_id)
@@ -276,6 +281,7 @@ export async function importFromAmo({ pool, tenantId, amo, eventsSince, since, l
   // ─── Tasks ────────────────────────────────────────────────────────────
   for await (const batch of pages(amo, changed('/api/v4/tasks'), 'tasks')) {
     for (const t of batch) {
+      if ((t.entity_type === 'contacts' ? erasedContacts : erasedLeads).has(String(t.entity_id))) continue
       const lead = t.entity_type === 'leads' ? leadMap.get(t.entity_id) : null
       const contactId = t.entity_type === 'contacts' ? contactMap.get(t.entity_id) || null : lead?.contactId || null
       const due = toDate(t.complete_till) || new Date()

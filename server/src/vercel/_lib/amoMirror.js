@@ -59,7 +59,11 @@ async function upsert(pool, tenantId, kind, items) {
   }
   await pool.query(
     `INSERT INTO amo_mirror (tenant_id, kind, id, created_at, updated_at, closed_at, type, entity, data)
-     SELECT $1, $2, u.* FROM unnest($3::text[], $4::bigint[], $5::bigint[], $6::bigint[], $7::text[], $8::text[], $9::jsonb[]) AS u
+     SELECT $1, $2, u.* FROM unnest($3::text[], $4::bigint[], $5::bigint[], $6::bigint[], $7::text[], $8::text[], $9::jsonb[])
+              AS u(id, created_at, updated_at, closed_at, type, entity, data)
+      -- deals erased on the client's request (crm/erase.js) don't come back
+      WHERE NOT EXISTS (SELECT 1 FROM erased_refs e WHERE e.tenant_id = $1 AND e.kind = 'amo_lead'
+                           AND e.ref = CASE WHEN $2 = 'lead' THEN u.id ELSE u.data->>'entity_id' END)
      ON CONFLICT (tenant_id, kind, id) DO UPDATE SET
        created_at = EXCLUDED.created_at, updated_at = EXCLUDED.updated_at, closed_at = EXCLUDED.closed_at,
        type = EXCLUDED.type, entity = EXCLUDED.entity, data = EXCLUDED.data`,

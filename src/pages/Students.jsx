@@ -232,6 +232,7 @@ export default function Students() {
 
   const orphanPayments = useMemo(() => payments.filter(p => {
     if (p.type !== 'income' || !p.student) return false
+    if (p.studentErased) return false // erased on the person's request (CRM → «Удаление данных»)
     // No studentId at all, or studentId doesn't match any student
     if (!p.studentId) return true
     return !getStudentById(p.studentId)

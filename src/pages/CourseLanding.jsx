@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import Logo from '../components/Logo'
 import { toast } from '../components/Toaster'
+import { newPassword } from '../utils/password'
 
 const STORAGE_KEY = 'interno_lead'
 
@@ -155,7 +156,7 @@ export default function CourseLanding() {
       const tenantId = course?.tenantId || 'default'
       const phoneDigits = regForm.phone.replace(/\D/g, '')
       const login = phoneDigits
-      const password = String(100000 + Math.floor(Math.random() * 900000))
+      const password = newPassword()
 
       // Reuse account if this phone already registered
       let finalLogin = login, finalPassword = password
@@ -184,7 +185,6 @@ export default function CourseLanding() {
           source: 'landing',
           startDate: new Date().toISOString().split('T')[0],
           lmsLogin: finalLogin,
-          lmsPassword: finalPassword,
           tenantId,
         }
         const studentRef = await addDoc(collection(db, 'students'), studentData)

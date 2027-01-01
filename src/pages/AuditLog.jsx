@@ -20,6 +20,7 @@ const ACTION_ICONS = {
 }
 
 const COLLECTION_LABELS = {
+  erased_people: 'Удаление данных',
   students: 'Студенты',
   teachers: 'Преподаватели',
   courses: 'Курсы',

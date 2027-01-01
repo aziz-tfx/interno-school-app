@@ -166,7 +166,7 @@ test('no guessing: two open deals on one phone, or a deal opened after the payme
 })
 
 test('CRM sales equal «Финансы» for deals linked to a student, month by month', async () => {
-  const months = ['2027-01-10', '2027-01-31', '2027-02-01', '2027-02-14']
+  const months = ['2031-01-10', '2031-01-31', '2031-02-01', '2031-02-14']
   for (const [i, date] of months.entries()) {
     await student(`st-m${i}`, `+998 90 222 00 0${i}`)
     await deal(`М${i}`, `90222000${i}`)
@@ -175,7 +175,7 @@ test('CRM sales equal «Финансы» for deals linked to a student, month by
   await settle()
   const pays = (await ctx.pool.query(`SELECT id, data FROM payments WHERE tenant_id = 'school-a'`)).rows.map(r => ({ ...r.data, id: r.id }))
   const counted = computeCountedSaleIds(pays)
-  for (const [from, to, expected] of [['2027-01-01', '2027-01-31', 2], ['2027-02-01', '2027-02-28', 0]]) {
+  for (const [from, to, expected] of [['2031-01-01', '2031-01-31', 2], ['2031-02-01', '2031-02-28', 0]]) {
     const finance = pays.filter(p => counted.has(p.id) && p.date >= from && p.date <= to).length
     const r = (await owner().get(`/api/crm/reports/sales-check?from=${from}&to=${to}`)).json()
     assert.deepEqual([finance, r.financeSales, r.crmSales, r.matched, r.items.length], [expected, expected, expected, expected, 0])
@@ -184,7 +184,7 @@ test('CRM sales equal «Финансы» for deals linked to a student, month by
 
 test('a failing event is retried later and does not block the rest', async () => {
   await ctx.pool.query(`INSERT INTO outbox_events (tenant_id, topic, entity_id) VALUES ('school-a', 'nope', 'x')`)
-  await pay('m9', 'st-m3', 2400000, { date: '2027-02-15', contractSigned: true })
+  await pay('m9', 'st-m3', 2400000, { date: '2031-02-15', contractSigned: true })
   const errors = []
   await drainOutbox(ctx.pool, { error: (e) => errors.push(e) })
   assert.equal(errors.length, 1)

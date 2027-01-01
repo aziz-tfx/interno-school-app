@@ -1,5 +1,6 @@
 // CRM settings, one tab each: stages, fields, loss reasons and — for the
-// owner — funnel mapping, the switches and the sales check.
+// owner — funnel mapping, the switches, the sales check and erasing a
+// person's data.
 
 import { Link, Navigate, useLocation } from 'react-router-dom'
 import { tr as t } from '../../i18n'
@@ -8,6 +9,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import AutomationRules from './AutomationRules'
 import StageEditor from './StageEditor'
 import FieldSettings from './FieldSettings'
+import EraseData from './EraseData'
 import { FunnelMapping, CrmRules, LossReasons, SalesCheck } from './CrmSetup'
 
 export default function CrmSettings({ tab, pipeline, onSettings, onChanged, onFields, onMapped, onOpenLead, onSelect }) {
@@ -16,7 +18,7 @@ export default function CrmSettings({ tab, pipeline, onSettings, onChanged, onFi
   const { user } = useAuth()
   const tabs = [
     can.configure && 'stages', can.configure && 'fields', can.editReasons && 'reasons',
-    isOwner && 'mapping', (isOwner || (user?.role === 'rop' && settings?.automation)) && 'rules', isOwner && 'check',
+    isOwner && 'mapping', (isOwner || (user?.role === 'rop' && settings?.automation)) && 'rules', isOwner && 'check', isOwner && 'erase',
   ].filter(Boolean)
   // what a person may set is known only with the settings
   if (!settings && !tabs.includes(tab)) return <Spinner />
@@ -37,6 +39,7 @@ export default function CrmSettings({ tab, pipeline, onSettings, onChanged, onFi
       {tab === 'reasons' && <LossReasons />}
       {tab === 'mapping' && <FunnelMapping onApplied={onMapped} />}
       {tab === 'rules' && (isOwner ? <CrmRules settings={settings} onSettings={onSettings} /> : <AutomationRules settings={settings} onSettings={onSettings} />)}
+      {tab === 'erase' && <EraseData />}
       {tab === 'check' && <SalesCheck onOpenLead={onOpenLead} />}
     </div>
   )

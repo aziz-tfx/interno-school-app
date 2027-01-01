@@ -42,6 +42,10 @@ export const crm = {
   createLossReason: (body) => api('/api/crm/loss-reasons', json('POST', body)),
   updateLossReason: (id, body) => api(`/api/crm/loss-reasons/${id}`, json('PATCH', body)),
   deleteLossReason: (id) => api(`/api/crm/loss-reasons/${id}`, { method: 'DELETE' }),
+  // Erasing a person's data on their request — see server/src/crm/erase.js
+  eraseSearch: (q) => api(`/api/crm/erase/search${qs({ q })}`),
+  erasePreview: (cards) => api('/api/crm/erase/preview', json('POST', { cards: cards.map(({ kind, id }) => ({ kind, id })) })),
+  erase: (cards) => api('/api/crm/erase', json('POST', { confirm: true, cards: cards.map(({ kind, id }) => ({ kind, id })) })),
   salesCheck: (params) => api(`/api/crm/reports/sales-check${qs(params)}`),
 
   board: (params) => api(`/api/crm/board${qs(params)}`),

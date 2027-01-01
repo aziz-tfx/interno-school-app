@@ -15,6 +15,7 @@ import { useLanguage } from '../contexts/LanguageContext'
 // The contract builder pulls in the .docx library — loaded on first use
 const generateContract = (data) => import('../utils/generateContract').then(m => m.generateContract(data))
 import { toast } from './Toaster'
+import { newPassword } from '../utils/password'
 import { ClientCrmHistory, ClientAttendance, ClientLearning, useClientTabs } from './ClientCard'
 import { fileSrc, hasFile, isContractSigned, resolveFileSrc, withSignature, openPaymentFile } from '../utils/paymentFiles'
 import { tr } from '../i18n'
@@ -59,6 +60,7 @@ export default function StudentProfile({ student, onClose }) {
   const [editingPrice, setEditingPrice] = useState(false)
   const [coursePrice, setCoursePrice] = useState(student.totalCoursePrice || '')
   const [resettingPwd, setResettingPwd] = useState(false)
+  const [issued, setIssued] = useState(null) // the new LMS password, until the card is closed
   const [savingPrice, setSavingPrice] = useState(false)
 
   // The client card: money and contracts (as before), plus the CRM history,
@@ -93,7 +95,7 @@ export default function StudentProfile({ student, onClose }) {
     setResettingPwd(true)
     try {
       const phoneDigits = (student.phone || '').replace(/\D/g, '')
-      const newPassword = String(100000 + Math.floor(Math.random() * 900000))
+      const password = newPassword()
       // Login = existing or phone digits
       const login = student.lmsLogin || phoneDigits
       if (!login) {
@@ -112,12 +114,12 @@ export default function StudentProfile({ student, onClose }) {
       )
 
       if (acct) {
-        await updateEmployee(acct.id, { password: newPassword, login, deleted: false })
+        await updateEmployee(acct.id, { password, login, deleted: false })
       } else {
         // No account yet — create one
         await addEmployee({
           login,
-          password: newPassword,
+          password,
           name: student.name,
           role: 'student',
           branch: student.branch || 'tashkent',
@@ -127,14 +129,14 @@ export default function StudentProfile({ student, onClose }) {
         })
       }
 
-      // Mirror credentials onto the student record + ensure access
+      // The login goes onto the student's card; the password is only shown
       await updateStudent(student.id, {
         lmsLogin: login,
-        lmsPassword: newPassword,
         lmsAccess: true,
       })
 
-      toast.success(`Пароль обновлён! Логин: ${login} · Пароль: ${newPassword}`, 'success', 8000)
+      setIssued(password)
+      toast.success(t('lmsAccount.issued'))
     } catch (err) {
       console.error('reset credentials failed:', err)
       toast.error('Не удалось сбросить пароль. Попробуйте ещё раз.')
@@ -287,7 +289,7 @@ export default function StudentProfile({ student, onClose }) {
             {canEditStudents && (
               <button onClick={handleResetCredentials} disabled={resettingPwd}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white text-blue-700 text-xs font-medium rounded-lg border border-blue-200 hover:bg-blue-100 disabled:opacity-50 transition-colors">
-                <RefreshCw size={12} className={resettingPwd ? 'animate-spin' : ''} /> Сбросить пароль
+                <RefreshCw size={12} className={resettingPwd ? 'animate-spin' : ''} /> {t('lmsAccount.issue')}
               </button>
             )}
           </div>
@@ -299,12 +301,15 @@ export default function StudentProfile({ student, onClose }) {
                 className="p-2 -m-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-100/60"><Copy size={14} /></button>
             </span>
             <span className="text-slate-500">{t('studentProfile.lms_password')}</span>
-            <span className="font-mono font-bold text-slate-900 flex items-center gap-1.5">
-              {student.lmsPassword}
-              <button onClick={() => copyText(student.lmsPassword, 'Пароль скопирован')} aria-label="Скопировать пароль"
-                className="p-2 -m-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-100/60"><Copy size={14} /></button>
-            </span>
+            {issued ? (
+              <span className="font-mono font-bold text-slate-900 flex items-center gap-1.5">
+                {issued}
+                <button onClick={() => copyText(issued, t('lmsAccount.copied'))} aria-label={t('lmsAccount.copy')}
+                  className="p-2 -m-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-100/60"><Copy size={14} /></button>
+              </span>
+            ) : <span className="text-slate-500">{t('lmsAccount.hidden')}</span>}
           </div>
+          <p className="text-xs text-blue-700 mt-2">{t(issued ? 'lmsAccount.shown_once' : 'lmsAccount.forgot')}</p>
         </div>
       ) : canEditStudents && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-center justify-between">

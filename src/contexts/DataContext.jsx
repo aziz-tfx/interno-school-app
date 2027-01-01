@@ -16,6 +16,7 @@ import {
   limit,
 } from '../backend/firestore'
 import { logAudit } from '../utils/auditLog'
+import { newPassword } from '../utils/password'
 import { DEFAULT_TENANT_ID } from '../utils/tenancy'
 import { USE_SERVER, api } from '../backend/api'
 import { plansStatus } from '../backend/paymentPlans'
@@ -466,8 +467,8 @@ export function DataProvider({ children, currentUser }) {
     return { ...newStudent, id: docRef.id }
   }
 
-  // Fields written by internal bookkeeping (LMS access flags, credentials
-  // generated on first payment, extended expiry on every payment). Not
+  // Fields written by internal bookkeeping (LMS access flags, the login
+  // created on first payment, extended expiry on every payment). Not
   // interesting for the audit trail.
   const SILENT_STUDENT_KEYS = new Set([
     'balance',
@@ -475,7 +476,6 @@ export function DataProvider({ children, currentUser }) {
     'lmsAccessGrantedAt',
     'lmsExpiresAt',
     'lmsLogin',
-    'lmsPassword',
     'nextPaymentDate',
   ])
   const isSilentStudentUpdate = (updates) => {
@@ -619,8 +619,7 @@ export function DataProvider({ children, currentUser }) {
             // rather than trip the rule (the sale is what matters).
             const login = studentPhone.replace(/[^0-9]/g, '')
             if (!existing && login.length >= 3) {
-              // Generate 6-digit password
-              const password = String(100000 + Math.floor(Math.random() * 900000))
+              const password = newPassword()
               const newId = Date.now()
               const studentAccount = {
                 id: newId,
@@ -635,17 +634,16 @@ export function DataProvider({ children, currentUser }) {
                 tenantId,
               }
               await setDoc(doc(employeesRef, String(newId)), studentAccount)
-              // Save credentials on student record for receipt display
               await updateDoc(doc(db, 'students', String(payment.studentId)), {
                 lmsLogin: login,
-                lmsPassword: password,
                 lmsAccess: true,
                 lmsAccessGrantedAt: new Date().toISOString(),
               })
+              // The password is shown once, in the receipt; it is not stored anywhere
               return { ...newPayment, id: docRef.id, lmsCredentials: { login, password } }
             } else if (existing) {
-              // Account exists — return existing credentials
-              return { ...newPayment, id: docRef.id, lmsCredentials: { login: existing.login, password: existing.password } }
+              // Account exists: the student already has a password
+              return { ...newPayment, id: docRef.id, lmsCredentials: { login: existing.login } }
             }
             // else: login too short to create an account — skip silently
           } catch (err) {
@@ -654,7 +652,7 @@ export function DataProvider({ children, currentUser }) {
         }
         // If student already has lmsLogin, return it
         if (student.lmsLogin) {
-          return { ...newPayment, id: docRef.id, lmsCredentials: { login: student.lmsLogin, password: student.lmsPassword } }
+          return { ...newPayment, id: docRef.id, lmsCredentials: { login: student.lmsLogin } }
         }
       }
     }
