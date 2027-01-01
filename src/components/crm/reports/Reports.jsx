@@ -10,7 +10,7 @@ import { branchKey } from '../../../utils/branchMatch'
 import { tr as t } from '../../../i18n'
 import Modal from '../../Modal'
 import { useLive } from '../useLive'
-import { useCrm, NavTabs, Spinner, Failed, Stale, inputCls, primaryBtn, quietBtn } from '../common'
+import { useCrm, NavTabs, Spinner, Failed, Stale, PageHead, inputCls, primaryBtn, quietBtn } from '../common'
 import { ListContext } from './ui'
 import Details from './Details'
 import Reconcile from './Reconcile'
@@ -35,7 +35,7 @@ function rangeOf(period, from, to) {
   if (period === 'custom' && from && to) return [from, to]
   return [now.slice(0, 8) + '01', now]
 }
-const selectCls = 'h-9 min-w-0 max-w-[180px] bg-white/70 border border-slate-200 text-sm rounded-xl px-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500'
+const selectCls = 'h-9 min-w-0 max-w-[180px] bg-white border border-slate-200 text-sm rounded-xl px-3 hover:border-slate-400'
 
 export default function Reports({ tab, params, onParams, onOpenLead }) {
   const { data: access, error, reload } = useLive(crm.reports, 'reports', ['crm_rules'], { delay: 1000 })
@@ -71,11 +71,12 @@ function Report({ name, access, params, onParams, onOpenLead }) {
   const View = VIEWS[name]
   return (
     <ListContext.Provider value={current ? open : nothing}>
-      <div className="space-y-3 rep" data-testid="crm-reports">
-        <Tabs names={access.reports} now={name} />
+      <div className="space-y-4 rep" data-testid="crm-reports">
+        <PageHead title={t('crm.nav.analytics')} />
+        <div className="tabline !-mt-1 flex"><Tabs names={access.reports} now={name} /></div>
         {check && (
           <input type="month" value={month} max={today().slice(0, 7)} aria-label={t('rep.rec.month')} onChange={e => e.target.value && onParams({ month: e.target.value })}
-            className="h-9 bg-white/70 border border-slate-200 text-sm rounded-xl px-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            className="h-9 bg-white border border-slate-200 text-sm rounded-xl px-3 hover:border-slate-400" />
         )}
         {!check && <Filters access={access} period={period} range={[from, to]} value={filters} onParams={onParams} />}
         {access.scope === 'own' && <p className="text-xs text-slate-500">{t('rep.mine')}</p>}
@@ -101,7 +102,7 @@ function Tabs({ names, now }) {
     <NavTabs role="navigation" aria-label={t('crm.nav.analytics')}>
       {names.map(id => (
         <Link key={id} to={`/crm/analytics/${id}${tail}`} replace aria-current={id === now ? 'page' : undefined}
-          className={`shrink-0 px-3 py-2 text-sm rounded-xl whitespace-nowrap ${id === now ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'}`}>
+          className="tab">
           {t(`rep.tab.${id}`)}
         </Link>
       ))}

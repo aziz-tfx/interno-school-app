@@ -8,572 +8,413 @@
   box-sizing: border-box;
 }
 
-body {
-  font-family: 'Poppins', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  color: #333333;
-  /* Cloud canvas with soft pastel ambience — gives the frosted glass
-     surfaces something to refract. Fixed so it doesn't scroll-shift. */
-  background:
-    radial-gradient(640px 640px at 8% -5%, rgba(188, 254, 144, 0.4), transparent 60%),
-    radial-gradient(720px 720px at 100% 0%, rgba(171, 240, 255, 0.45), transparent 60%),
-    radial-gradient(640px 640px at 85% 100%, rgba(237, 223, 247, 0.7), transparent 60%),
-    radial-gradient(560px 560px at 0% 90%, rgba(231, 236, 255, 0.8), transparent 60%),
-    #f5f6f8;
-  background-attachment: fixed;
-  min-height: 100vh;
-  letter-spacing: -0.01em;
+/* ────────────────────────────────────────────────────────────────────────
+   Design language: the school's site internoedu.uz as a quiet working tool —
+   ink, warm paper, one violet accent, Oswald capitals. Lime is a marker: the
+   place you are in and the one figure that matters (.tape), nothing else.
+   Palette, fonts and radii — tailwind.config.js.
+   ──────────────────────────────────────────────────────────────────────── */
+:root {
+  --paper: #eee9e1;
+  --surface: #fffdfa;
+  --surface-soft: #f6f2ec;
+  --line: rgba(10, 9, 13, 0.12);
+  --line-soft: rgba(10, 9, 13, 0.07);
+  --line-strong: #a69f94;
+  --ink: #0a090d;
+  --accent: #5b2be0;
+  --rail: #0a090d;
+  --lime: #d6f23b;
+}
+html.dark {
+  --paper: #0a090d;
+  --surface: #121117;
+  --surface-soft: #17161d;
+  --line: rgba(255, 255, 255, 0.1);
+  --line-soft: rgba(255, 255, 255, 0.06);
+  --line-strong: #4b4656;
+  --ink: #f3eee6;
+  --accent: #b9a2ff;
+  --rail: #0a090d;
 }
 
-html.dark body {
-  color: #e2e8f0;
-  background: linear-gradient(145deg, #05000a 0%, #0a0614 20%, #0d0b1a 40%, #0c0a18 60%, #080510 80%, #030008 100%);
-  background-attachment: fixed;
+body {
+  font-family: 'Manrope Variable', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
+/* the grain of the site's paper sections */
+html:not(.dark) .app-shell {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .03 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+table, time, .tabular { font-variant-numeric: tabular-nums; }
+
+/* coloured glows of the older buttons and badges */
+[class*="shadow-"][class*="-500/"] { --tw-shadow: 0 0 #0000; --tw-shadow-colored: 0 0 #0000; }
+
+/* Headings and figures */
+.display {
+  font-family: 'Oswald Variable', 'Manrope Variable', 'Arial Narrow', sans-serif;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.005em;
+  text-transform: uppercase;
+}
+/* wide tabular figures leave holes at this size */
+.display, .display * { font-variant-numeric: lining-nums proportional-nums; }
+/* a figure with its unit: the unit stays small letters */
+.figure { text-transform: none; }
+.display.truncate { line-height: 1.3; }
+/* Titles of the pages that are plain h1/h2 */
+.app-main :is(h1, h2):is(.text-xl, .text-2xl, [class*="md:text-2xl"]) {
+  font-family: 'Oswald Variable', 'Manrope Variable', 'Arial Narrow', sans-serif;
+  font-size: 1.75rem;
+  line-height: 1.25;
+  letter-spacing: -0.005em;
+  text-transform: uppercase;
+}
+@media (min-width: 768px) {
+  .app-main :is(h1, h2):is(.text-xl, .text-2xl, [class*="md:text-2xl"]) { font-size: 2.25rem; }
+}
+/* Headline figures of the older pages: same narrow face, a step larger */
+.app-main p:is(.text-2xl, .text-3xl).font-bold {
+  font-family: 'Oswald Variable', 'Manrope Variable', 'Arial Narrow', sans-serif;
+  font-size: 1.75rem;
+  line-height: 1.1;
+  font-variant-numeric: lining-nums proportional-nums;
+}
+
+/* The lime marker with torn edges, as on the site. One on a screen. */
+.tape { position: relative; display: inline-block; z-index: 0; color: #0a090d; padding: 0 0.2em 0.06em; white-space: nowrap; }
+.tape::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0.02em -0.04em -0.04em -0.06em;
+  background: var(--lime);
+  transform: rotate(-1.4deg);
+  clip-path: polygon(0 8%, 3% 0, 22% 5%, 41% 1%, 63% 6%, 84% 0, 100% 4%, 99% 40%, 100% 92%, 82% 100%, 61% 95%, 38% 100%, 17% 96%, 2% 100%, 1% 55%);
+  transform-origin: left;
+  animation: tapeOn 420ms cubic-bezier(0.22, 1, 0.36, 1) 120ms backwards;
+}
+@keyframes tapeOn { from { transform: rotate(-1.4deg) scaleX(0); } }
+/* The violet label stuck on slightly askew */
+.sticker { display: inline-block; background: #5b2be0; color: #fff; font-size: 0.71875rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; padding: 6px 12px; transform: rotate(-2deg); }
+
+/* A rule that is drawn from left to right: a stage's column on the board */
+.rule { display: block; height: 3px; background: currentColor; animation: ruleDraw 620ms cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: calc(var(--i, 0) * 45ms); transform-origin: left; }
+@keyframes ruleDraw { from { transform: scaleX(0); } }
+
+/* A deal's way along its stages: what is behind it, where it is, what is left */
+.step { --step: var(--line-strong); }
+.step-line { display: block; height: 3px; margin: 0 -0.75rem 8px 0; background: var(--step); opacity: 0.45; }
+.step.is-passed { --step: var(--ink); }
+.step.is-passed .step-line, .step[aria-current] .step-line { opacity: 1; }
+.step:not(:disabled):hover { color: var(--accent); --step: var(--accent); }
+.step:not(:disabled):hover .step-line { opacity: 1; }
+.step:last-child .step-line { margin-right: 0; }
+
+/* Things that arrive one after another: set --i on each */
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.rise { animation: rise 380ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards; animation-delay: calc(var(--i, 0) * 40ms); }
 
 /* Charts of the CRM reports: three series checked for colour blindness and
    contrast on both themes (components/crm/reports/ui.jsx). */
-:root { --rep-1: #257de0; --rep-2: #f47230; --rep-3: #00b894; --rep-ink: #64748b; --rep-grid: #e2e8f0; --rep-hover: rgba(100, 116, 139, 0.08); --rep-surface: #ffffff; }
-html.dark { --rep-1: #338ced; --rep-2: #e76624; --rep-3: #00a888; --rep-ink: #94a3b8; --rep-grid: rgba(255, 255, 255, 0.1); --rep-hover: rgba(255, 255, 255, 0.05); --rep-surface: #14151f; }
+:root { --rep-1: #5b2be0; --rep-2: #e8622a; --rep-3: #00a383; --rep-ink: #66615a; --rep-grid: #e9e4db; --rep-hover: rgba(10, 9, 13, 0.05); --rep-surface: #fffdfa; }
+html.dark { --rep-1: #8a63f5; --rep-2: #e76624; --rep-3: #00a888; --rep-ink: #a5a1b0; --rep-grid: #24212c; --rep-hover: rgba(255, 255, 255, 0.05); --rep-surface: #121117; }
 
-/* Surface utility classes.
-   Liquid glass — the exact recipe from the interno-architecture landing:
-   translucent luminosity-blended surface + backdrop blur, an inset top
-   highlight, and a gradient edge drawn by ::before (bright at top/bottom,
-   fading mid) via mask-composite.
-   Light theme = monday palette; dark theme re-tints further down. */
-:root {
-  --glass-bg: rgba(255, 255, 255, 0.55);
-  --glass-blur: 16px;
-  --glass-shadow-inset: rgba(255, 255, 255, 0.95);
-  --glass-border-bright: rgba(255, 255, 255, 0.95);
-  --glass-border-dim: rgba(255, 255, 255, 0.4);
-  --glass-border-width: 1.4px;
-}
-html.dark {
-  --glass-bg: rgba(255, 255, 255, 0.04);
-  --glass-blur: 14px;
-  --glass-shadow-inset: rgba(255, 255, 255, 0.1);
-  --glass-border-bright: rgba(255, 255, 255, 0.45);
-  --glass-border-dim: rgba(255, 255, 255, 0.14);
-}
-
-/* The gradient edge (::before) needs a positioned box. Kept in the base
-   layer at zero specificity so `fixed` / `sticky` / `absolute` utilities
-   on the same element win — as a utility it silently turned the mobile
-   sidebar (fixed + glass-dark) back into an in-flow 288px column. */
+/* Surface utility classes. The names are older than the look: nothing here is
+   glass any more — a surface is a sheet of paper with a hairline round it. */
 @layer base {
+  /* zero specificity: `fixed` / `sticky` on the same element win */
   :where(.glass, .glass-strong, .glass-card, .glass-btn, .glass-dark) { position: relative; }
 }
-
 @layer utilities {
-  .glass, .glass-strong, .glass-card, .glass-btn, .glass-dark {
-    background: var(--glass-bg);
-    background-blend-mode: luminosity;
-    backdrop-filter: blur(var(--glass-blur));
-    -webkit-backdrop-filter: blur(var(--glass-blur));
-    border: none;
-    box-shadow: inset 0 1px 1px var(--glass-shadow-inset);
+  .glass, .glass-card, .glass-strong {
+    background-color: var(--surface);
+    border: 1px solid var(--line);
   }
-
-  /* Gradient edge — bright at the top/bottom rims, dissolving mid-way */
-  .glass::before, .glass-strong::before, .glass-card::before,
-  .glass-btn::before, .glass-dark::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    padding: var(--glass-border-width);
-    background: linear-gradient(180deg,
-      var(--glass-border-bright) 0%,
-      var(--glass-border-dim) 20%,
-      transparent 40%,
-      transparent 60%,
-      var(--glass-border-dim) 80%,
-      var(--glass-border-bright) 100%);
-    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-    -webkit-mask-composite: xor;
-    mask-composite: exclude;
-    pointer-events: none;
-    z-index: 1;
+  .glass-card { border-radius: 14px; }
+  .glass-btn, .glass-input {
+    background-color: var(--surface);
+    border: 1px solid var(--line);
   }
-
-  /* Per-surface tuning on top of the shared recipe */
-  .glass-strong {
-    background: rgba(255, 255, 255, 0.72);
-    box-shadow:
-      inset 0 1px 1px var(--glass-shadow-inset),
-      rgba(205, 208, 223, 0.4) 0px 2px 40px 0px;
-  }
-  .glass-card {
-    box-shadow:
-      inset 0 1px 1px var(--glass-shadow-inset),
-      rgba(205, 208, 223, 0.4) 0px 2px 48px 0px;
-  }
-  .glass-dark {
-    background: rgba(255, 255, 255, 0.6);
-  }
-
-  .glass-input {
-    background: rgba(255, 255, 255, 0.65);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    border: 1px solid rgba(221, 223, 235, 0.9);
-  }
-
-  .glass-hover:hover {
-    background: rgba(255, 255, 255, 0.8);
-    box-shadow:
-      inset 0 1px 1px var(--glass-shadow-inset),
-      rgba(0, 0, 0, 0.12) 0px 4px 40px 0px;
-  }
-
-  .glass-btn:hover {
-    background: rgba(255, 255, 255, 0.85);
-  }
+  .glass-hover:hover { border-color: var(--line-strong); }
+  .glass-btn:hover { border-color: var(--line-strong); }
+  .glass-dark { background-color: var(--rail); }
 }
-
-::-webkit-scrollbar {
-  width: 6px;
+/* one ruled sheet instead of a row of cards: cells share hairlines */
+.sheet {
+  display: grid;
+  gap: 1px;
+  background-color: color-mix(in srgb, var(--ink) 13%, var(--surface));
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
 }
+.sheet > * { background-color: var(--surface); }
 
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
+::selection { background: #d6f23b; color: #0a090d; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.4);
-  border-radius: 3px;
+  background: color-mix(in srgb, var(--line-strong) 70%, transparent);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
 }
+::-webkit-scrollbar-thumb:hover { background-color: var(--line-strong); }
 
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.6);
+/* Interactive elements */
+button, a, input, select, textarea {
+  transition: color 140ms, background-color 140ms, border-color 140ms, box-shadow 140ms, opacity 140ms, transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+button:not(:disabled):active, a.btn:active { transform: translateY(1px); }
+:is(button, a, summary, [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+[tabindex="-1"]:focus { outline: none; }
+:where(input:focus, select:focus, textarea:focus) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  outline: none;
+}
+input, select, textarea { color: var(--ink); }
+input[type="checkbox"], input[type="radio"] { accent-color: #5b2be0; }
 
-/* Smooth transitions for all interactive elements */
-button, a, input, select {
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+/* One look for native lists in every browser */
+select:not([multiple]):not([size]) {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%237f7970' stroke-width='1.5'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  padding-right: 1.75rem;
+  text-overflow: ellipsis;
 }
 
 @keyframes scaleIn {
-  from { opacity: 0; transform: scale(0.92) translateY(8px); }
-  to   { opacity: 1; transform: scale(1)    translateY(0);    }
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: none; }
 }
-
 @keyframes toastIn {
-  from { opacity: 0; transform: translateY(16px) scale(0.96); }
-  to   { opacity: 1; transform: translateY(0)    scale(1);    }
+  from { opacity: 0; transform: translateY(16px); }
+  to   { opacity: 1; transform: none; }
 }
-
 @keyframes pageIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to   { opacity: 1; transform: translateY(0);   }
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
 }
-
 /* Smooth page transition on route change (applied in Layout) */
-.page-transition {
-  animation: pageIn 240ms cubic-bezier(0.21, 1.02, 0.73, 1);
-}
+.page-transition { animation: pageIn 260ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 
-/* Skeleton shimmer for loading states */
-@keyframes shimmer {
-  0%   { background-position: -400px 0; }
-  100% { background-position: 400px 0;  }
-}
+/* Skeletons: the shape of what is being loaded */
+@keyframes breathe { 50% { opacity: 0.45; } }
 .skeleton {
-  background: linear-gradient(90deg, rgba(148,163,184,0.12) 25%, rgba(148,163,184,0.24) 50%, rgba(148,163,184,0.12) 75%);
-  background-size: 800px 100%;
-  animation: shimmer 1.4s infinite linear;
-  border-radius: 0.75rem;
-}
-
-/* Card hover lift — opt-in via .hover-lift */
-.hover-lift {
-  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.hover-lift:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.08);
-}
-
-/* ────────────────────────────────────────────────────────────────────────
-   Light theme — monday.com-style re-skin
-   Same technique as the dark-mode block below: instead of editing thousands
-   of utility call sites, the most-used neutral/brand utilities are remapped
-   globally. Violet #6161ff is the single action color; neutrals move to the
-   ink/slate/cloud family; buttons become pills, cards get 24px radii and a
-   single soft lavender shadow.
-   ──────────────────────────────────────────────────────────────────────── */
-
-/* ─── Brand: blue actions → monday violet ─────────────────────────────── */
-html:not(.dark) :where(.bg-blue-600) { background-color: #6161ff; }
-html:not(.dark) :where(.hover\:bg-blue-700:hover) { background-color: #4f4fe6; }
-html:not(.dark) :where(.bg-blue-500) { background-color: #6161ff; }
-html:not(.dark) :where(.text-blue-600) { color: #5a5af5; }
-html:not(.dark) :where(.text-blue-700, .hover\:text-blue-700:hover) { color: #4747d1; }
-html:not(.dark) :where(.text-blue-500) { color: #6161ff; }
-html:not(.dark) :where(.bg-blue-50) { background-color: #e7ecff; }
-html:not(.dark) :where(.bg-blue-100) { background-color: #dbdbff; }
-html:not(.dark) :where(.border-blue-200) { border-color: #c9c9ff; }
-html:not(.dark) :where(.border-blue-500, .border-blue-600) { border-color: #6161ff; }
-html:not(.dark) :where(.bg-blue-500\/10) { background-color: rgba(97, 97, 255, 0.1); }
-html:not(.dark) :where(.shadow-blue-500\/25, .shadow-blue-500\/30) { --tw-shadow-color: rgba(97, 97, 255, 0.3); }
-
-/* Indigo/violet utilities collapse into the same violet family */
-html:not(.dark) :where(.bg-indigo-600, .bg-violet-600) { background-color: #6161ff; }
-html:not(.dark) :where(.hover\:bg-indigo-700:hover, .hover\:bg-violet-700:hover) { background-color: #4f4fe6; }
-
-/* ─── Neutrals: slate → ink/slate/iron warm-gray family ───────────────── */
-html:not(.dark) :where(.text-slate-900, .text-slate-800) { color: #333333; }
-html:not(.dark) :where(.text-slate-700) { color: #43465a; }
-html:not(.dark) :where(.text-slate-600, .text-slate-500) { color: #535768; }
-html:not(.dark) :where(.text-slate-400) { color: #808080; }
-html:not(.dark) :where(.bg-slate-50) { background-color: #f5f6f8; }
-html:not(.dark) :where(.bg-slate-100) { background-color: #eef0f5; }
-html:not(.dark) :where(.bg-slate-200) { background-color: #e3e5ee; }
-html:not(.dark) :where(.border-slate-100) { border-color: #eceef4; }
-html:not(.dark) :where(.border-slate-200) { border-color: #dddfeb; }
-html:not(.dark) :where(.border-slate-300) { border-color: #d0d4e4; }
-
-/* ─── Shape: cards 24px, buttons pill, inputs 6px ─────────────────────── */
-html:not(.dark) :where(.rounded-2xl) { border-radius: 20px; }
-html:not(.dark) :where(.rounded-3xl) { border-radius: 24px; }
-html:not(.dark) .glass-card { border-radius: 20px; }
-
-/* Pill buttons — the monday signature. Element+class beats the utility.
-   A link that looks like a button (tel:, Telegram) takes the class `btn`. */
-html:not(.dark) :is(button, a.btn):where(.rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl) {
-  border-radius: 9999px;
-}
-
-/* Inputs stay compact and squared-off (6px) per the reference */
-html:not(.dark) input:where(.rounded-xl, .rounded-lg, .rounded-2xl),
-html:not(.dark) select:where(.rounded-xl, .rounded-lg, .rounded-2xl),
-html:not(.dark) textarea:where(.rounded-xl, .rounded-lg, .rounded-2xl) {
+  background: color-mix(in srgb, var(--line-strong) 26%, transparent);
+  animation: breathe 1.5s ease-in-out infinite;
   border-radius: 6px;
 }
 
-/* Focus — violet ring on form controls */
-html:not(.dark) :where(input:focus, select:focus, textarea:focus) {
-  border-color: #8181ff;
-  box-shadow: 0 0 0 3px rgba(97, 97, 255, 0.15);
-  outline: none;
+/* Card hover lift — opt-in via .hover-lift */
+.hover-lift { transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.hover-lift:hover { transform: translateY(-2px); box-shadow: 0 12px 32px -10px rgba(10, 9, 13, 0.18); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
 }
 
-/* ─── Shadows: single soft lavender-tinted lift ───────────────────────── */
-/* No :where here — the rules must out-rank the Tailwind utilities that set
-   the same custom properties. */
-html:not(.dark) .shadow-sm, html:not(.dark) .shadow, html:not(.dark) .shadow-md {
-  --tw-shadow: rgba(205, 208, 223, 0.4) 0px 2px 24px 0px;
-  --tw-shadow-colored: rgba(205, 208, 223, 0.4) 0px 2px 24px 0px;
+.app-header { background-color: color-mix(in srgb, var(--paper) 92%, transparent); border-bottom: 1px solid var(--line); }
+
+/* Ink on paper, turned over: the chosen chip, the main step on a card */
+.inked { background-color: var(--ink); color: var(--surface); }
+
+.tabline { border-bottom: 1px solid var(--line); }
+.tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 0.4rem;
+  height: 42px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: #66615a;
 }
-html:not(.dark) .shadow-lg, html:not(.dark) .shadow-xl, html:not(.dark) .shadow-2xl {
-  --tw-shadow: rgba(205, 208, 223, 0.5) 0px 2px 48px 0px;
-  --tw-shadow-colored: rgba(205, 208, 223, 0.5) 0px 2px 48px 0px;
+html.dark .tab { color: #9c99a6; }
+.tab:hover, .tab:is([aria-current], [aria-selected="true"]) { color: var(--ink) !important; }
+.tab::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 3px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-html:not(.dark) .hover-lift:hover {
-  box-shadow: rgba(0, 0, 0, 0.15) 0px 5px 45px 0px;
+.tab:is([aria-current], [aria-selected="true"])::after { transform: scaleX(1); }
+
+/* Sections of the settings: a list at the side on a wide screen */
+@media (min-width: 1024px) {
+  .set-nav .tab { height: 36px; border-bottom: 1px solid var(--line-soft); }
+  .set-nav .tab::after { inset: auto 0 -1px 0; }
 }
 
-/* ─── Sidebar: dark navy panel → white workshop rail ──────────────────── */
-/* Sidebar markup uses on-dark classes (text-white, bg-white/15). Re-skin
-   them inside .glass-dark so the JSX (shared with dark mode) stays intact. */
-html:not(.dark) .glass-dark {
-  color: #333333;
-}
-html:not(.dark) .glass-dark :where(.text-white) { color: #333333; }
-html:not(.dark) .glass-dark :where(.text-slate-300, .text-slate-400) { color: #535768; }
-html:not(.dark) .glass-dark :where(.text-slate-500) { color: #9095a5; }
-html:not(.dark) .glass-dark :where(.border-white\/10) { border-color: #eceef4; }
-html:not(.dark) .glass-dark [class*="hover:bg-white/8"]:hover,
-html:not(.dark) .glass-dark [class*="hover:bg-white/10"]:hover {
-  background-color: #f5f6f8;
-  color: #333333;
-}
-/* Active nav item — violet wash + violet label */
-html:not(.dark) .glass-dark .bg-white\/15,
-html:not(.dark) .glass-dark .bg-white\/10 {
-  background-color: rgba(97, 97, 255, 0.1);
-  color: #5151f0;
-  box-shadow: none;
-}
-/* Keep the avatar tile's white initial readable on its colored chip */
-html:not(.dark) .glass-dark [class*="-600"][class*="bg-"] {
-  color: #ffffff;
+/* A few choices, one of them on: a ruled strip with an ink cell */
+.seg { display: flex; width: fit-content; max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 2px; gap: 2px; scrollbar-width: none; }
+.seg > button { flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: 0.4rem; height: 30px; padding: 0 0.7rem; border-radius: 4px; font-size: 0.8125rem; font-weight: 600; white-space: nowrap; color: #66615a; }
+html.dark .seg > button { color: #9c99a6; }
+.seg > button:hover { color: var(--ink); }
+.seg > button:is([aria-pressed="true"], [aria-selected="true"]) { background: var(--ink); color: var(--surface) !important; }
+
+/* A figure that opens its list: a thin rule under it that turns cobalt */
+.num { background: linear-gradient(var(--line-strong), var(--line-strong)) 0 100% / 100% 1px no-repeat; padding-bottom: 1px; }
+.num:hover { background-image: linear-gradient(var(--accent), var(--accent)); }
+.bar-track { background: linear-gradient(var(--line), var(--line)) 0 50% / 100% 1px no-repeat; }
+
+/* The rail: ink in both themes, icons only until the pointer or the focus is
+   on it. The place you are in is lime. */
+.glass-dark { border-right: 1px solid rgba(255, 255, 255, 0.08); }
+.rail-avatar { color: #0a090d; background-color: #f3eee6; }
+.rail-item { color: #9c99a6; white-space: nowrap; font-weight: 600; }
+.rail-item:hover, .rail-item.is-hovered { color: #f3eee6; background-color: rgba(255, 255, 255, 0.07); }
+.rail-item.is-active { color: #0a090d; background-color: var(--lime); }
+.rail-item.is-active p { color: #0a090d !important; }
+.rail-flyout { background-color: #17161d; border: 1px solid rgba(255, 255, 255, 0.1); }
+:is(.rail.rail.rail, .rail-flyout.rail-flyout.rail-flyout) :focus-visible { outline-color: #d6f23b; }
+@media (min-width: 768px) and (hover: hover) {
+  .rail-slot.rail-slot { width: 68px; }
+  .rail.rail { position: absolute; width: 68px; overflow: hidden; transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .rail.rail:not(.is-shut):is(:hover, :has(:focus-visible), .is-open) { width: 244px; box-shadow: 12px 0 40px -12px rgba(10, 9, 13, 0.28); transition-delay: 200ms; }
+  .rail :is(.rail-label, .rail-more) { opacity: 0; transition: opacity 160ms; }
+  .rail:not(.is-shut):is(:hover, :has(:focus-visible), .is-open) :is(.rail-label, .rail-more) { opacity: 1; transition-delay: 240ms; }
+  .rail-logo { transform: scale(0.393); transform-origin: 0 50%; transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .rail:not(.is-shut):is(:hover, :has(:focus-visible), .is-open) .rail-logo { transform: translateX(12px); transition-delay: 200ms; }
 }
 
-/* Hover flyout panel (rendered into body, dark navy by default) —
-   frosted glass; the element already carries backdrop-blur-xl */
-html:not(.dark) .bg-slate-900\/95 {
-  background-color: rgba(255, 255, 255, 0.75);
-  border-color: rgba(255, 255, 255, 0.8);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    rgba(205, 208, 223, 0.7) 0px 8px 48px 0px;
-}
-html:not(.dark) .bg-slate-900\/95 :where(.text-slate-300) { color: #535768; }
-html:not(.dark) .bg-slate-900\/95 [class*="hover:bg-white/10"]:hover {
-  background-color: #f5f6f8;
-  color: #333333;
-}
-html:not(.dark) .bg-slate-900\/95 [class*="hover:text-white"]:hover { color: #333333; }
-html:not(.dark) .bg-slate-900\/95 .bg-white\/15 {
-  background-color: rgba(97, 97, 255, 0.1);
-  color: #5151f0;
+/* The evening room behind the login: ink on the side of the form */
+.auth-room::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10, 9, 13, 0.5), rgba(10, 9, 13, 0) 32%, rgba(10, 9, 13, 0) 45%, #0a090d 97%); }
+@media (min-width: 1024px) {
+  .auth-room::after { background: linear-gradient(90deg, rgba(10, 9, 13, 0.92) 8%, rgba(10, 9, 13, 0.55) 34%, rgba(10, 9, 13, 0) 58%), linear-gradient(0deg, rgba(10, 9, 13, 0.55), rgba(10, 9, 13, 0) 30%); }
 }
 
-/* Theme-aware logo: the source SVG is white — invert it to ink on light */
-html:not(.dark) .logo-auto { filter: invert(1) brightness(0.75); }
-
-/* ─── Misc ────────────────────────────────────────────────────────────── */
-html:not(.dark) ::-webkit-scrollbar-thumb {
-  background: rgba(97, 97, 255, 0.25);
-}
-html:not(.dark) ::-webkit-scrollbar-thumb:hover {
-  background: rgba(97, 97, 255, 0.4);
-}
-/* Pressed feedback on all buttons */
-html:not(.dark) button:active { transform: scale(0.98); }
+/* Theme-aware logo: the source SVG is white — ink on light surfaces */
+html:not(.dark) .logo-auto { filter: invert(1); }
 
 /* ────────────────────────────────────────────────────────────────────────
-   Dark mode overrides
-   We can't realistically retrofit `dark:` variants on every Tailwind
-   utility used across the app (thousands of call sites). Instead we
-   re-skin the most-used neutral utilities globally when html.dark is
-   active. Brand-coloured utilities (blue/red/emerald/etc.) stay as-is so
-   accents and statuses still pop.
-   :where() keeps specificity at 0 so component-level overrides still win.
+   Dark theme
+   We can't realistically retrofit `dark:` variants on every Tailwind utility
+   used across the app (thousands of call sites), so the most-used ones are
+   re-mapped here. :where() keeps specificity low, so component-level
+   overrides still win.
    ──────────────────────────────────────────────────────────────────────── */
-html.dark {
-  color-scheme: dark;
-}
+html.dark { color-scheme: dark; }
 
-/* ─── Blueprint grid backdrop (from the interno-architecture landing) ───
-   Фиксированная «миллиметровка» на весь вьюпорт: мелкая сетка 24px +
-   крупные деления 120px, затухает радиально сверху, чтобы не спорить с
-   контентом. Линии затонированы фиолетовым акцентом тёмной темы. */
-html.dark body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  --bp-line: rgba(139, 92, 246, 0.05);
-  --bp-line-strong: rgba(139, 92, 246, 0.1);
-  background-image:
-    linear-gradient(var(--bp-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--bp-line) 1px, transparent 1px),
-    linear-gradient(var(--bp-line-strong) 1px, transparent 1px),
-    linear-gradient(90deg, var(--bp-line-strong) 1px, transparent 1px);
-  background-size: 24px 24px, 24px 24px, 120px 120px, 120px 120px;
-  mask-image: radial-gradient(120% 90% at 50% 0%, #000 30%, transparent 100%);
-  -webkit-mask-image: radial-gradient(120% 90% at 50% 0%, #000 30%, transparent 100%);
-}
-
-/* Контент приложения — над сеткой (как header/section z-1 на лендинге) */
-html.dark #root {
-  position: relative;
-  z-index: 1;
-}
-
-/* Glass surfaces — neo-bank purple-tinted */
-html.dark :where(.glass) {
-  background: rgba(15, 10, 30, 0.7);
-  border-color: rgba(139, 92, 246, 0.1);
-}
-html.dark :where(.glass-strong) {
-  background: rgba(15, 10, 30, 0.88);
-  border-color: rgba(139, 92, 246, 0.15);
-}
-html.dark :where(.glass-card) {
-  background: rgba(20, 15, 40, 0.6);
-  border-color: rgba(139, 92, 246, 0.1);
-  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.4), 0 0 80px rgba(139, 92, 246, 0.03);
-}
-html.dark :where(.glass-input) {
-  background: rgba(20, 15, 40, 0.5);
-  border-color: rgba(139, 92, 246, 0.15);
-}
-html.dark :where(.glass-hover):hover {
-  background: rgba(30, 20, 55, 0.8);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4), 0 0 20px rgba(139, 92, 246, 0.06);
-}
-html.dark :where(.glass-btn) {
-  background: rgba(25, 18, 50, 0.65);
-  border-color: rgba(139, 92, 246, 0.15);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-}
-html.dark :where(.glass-btn):hover {
-  background: rgba(40, 28, 70, 0.8);
-  box-shadow: 0 4px 16px rgba(139, 92, 246, 0.12);
-}
-
-/* Surfaces — deep purple-black tones */
-html.dark :where(.bg-white) { background-color: #110d20; }
-html.dark :where(.bg-slate-50) { background-color: #0e0a1c; }
-html.dark :where(.bg-slate-100) { background-color: #140f28; }
-html.dark :where(.bg-slate-200) { background-color: #1e1538; }
+/* Surfaces */
+html.dark :where(.bg-white) { background-color: var(--surface); }
+html.dark :where(.bg-slate-50) { background-color: #17161d; }
+html.dark :where(.bg-slate-100) { background-color: #1e1c25; }
+html.dark :where(.bg-slate-200) { background-color: #2a2733; }
+html.dark :where(.bg-slate-300) { background-color: #3a3645; }
 html.dark :where(.bg-slate-800),
-html.dark :where(.bg-slate-900) { background-color: #06040e; }
+html.dark :where(.bg-slate-900) { background-color: #060509; }
+html.dark :where([class^="bg-white/5"], [class*=" bg-white/5"], [class^="bg-white/6"], [class*=" bg-white/6"], [class^="bg-white/7"], [class*=" bg-white/7"], [class^="bg-white/8"], [class*=" bg-white/8"], [class^="bg-white/9"], [class*=" bg-white/9"], [class^="bg-white/4"], [class*=" bg-white/4"]) { background-color: #17161d; }
+html.dark :where([class^="bg-slate-50/"], [class*=" bg-slate-50/"]) { background-color: rgba(255, 255, 255, 0.03); }
 
-/* Translucent backgrounds — purple-tinted alpha */
-html.dark :where(.bg-white\/50, .bg-white\/60, .bg-white\/70, .bg-white\/80, .bg-white\/90) {
-  background-color: rgba(20, 15, 40, 0.7);
-}
-html.dark :where(.bg-slate-50\/50, .bg-slate-50\/60, .bg-slate-50\/70) {
-  background-color: rgba(20, 15, 40, 0.5);
-}
+/* Text */
+html.dark :where(.text-slate-900) { color: #f3eee6; }
+html.dark :where(.text-slate-800) { color: #e4dfd8; }
+html.dark :where(.text-slate-700) { color: #cfcad2; }
+html.dark :where(.text-slate-600) { color: #b6b1bd; }
+html.dark :where(.text-slate-500) { color: #9c99a6; }
+html.dark :where(.text-slate-400) { color: #85818f; }
+html.dark :where([class*="hover:text-slate-9"]:hover, [class*="hover:text-slate-8"]:hover, [class*="hover:text-slate-7"]:hover) { color: #f3eee6; }
 
-/* Text — purple-tinted neutrals */
-html.dark :where(.text-slate-900) { color: #ede9f6; }
-html.dark :where(.text-slate-800) { color: #d4cde6; }
-html.dark :where(.text-slate-700) { color: #c4bbd8; }
-html.dark :where(.text-slate-600) { color: #9b8fba; }
-html.dark :where(.text-slate-500) { color: #8578a0; }
-html.dark :where(.text-slate-400) { color: #6b5d8a; }
-html.dark :where(.text-white) { color: #f8f6fc; }
+/* Coloured text carries meaning (overdue, today, done) and the 600–800 shades
+   are unreadable on ink. */
+html.dark :is(.text-red-800, .text-red-900, .text-red-500, .text-red-600, .text-red-700, .text-rose-600) { color: #ff8f85; }
+html.dark :is(.text-amber-900, .text-orange-700, .text-yellow-700, .text-yellow-800, .text-amber-600, .text-amber-700, .text-amber-800, .text-orange-600) { color: #f2b95a; }
+html.dark :is(.text-blue-900, .text-indigo-700, .text-indigo-800, .text-blue-500, .text-blue-600, .text-blue-700, .text-blue-800, .text-indigo-600) { color: #b9a2ff; }
+html.dark :is(.text-emerald-800, .text-emerald-900, .text-green-700, .text-green-800, .text-emerald-500, .text-emerald-600, .text-emerald-700, .text-green-600) { color: #5fd3a6; }
+html.dark :is(.text-violet-800, .text-purple-800, .text-fuchsia-700, .text-pink-600, .text-pink-700, .text-violet-600, .text-purple-600, .text-purple-700, .text-violet-700) { color: #b9a7f5; }
+html.dark :is(.text-cyan-700, .text-teal-700, .text-cyan-600, .text-sky-600, .text-sky-700, .text-teal-600) { color: #7cc7dc; }
 
-/* CRM: coloured text carries meaning there (overdue, today, done), and the
-   600–700 shades are unreadable on near-black. Chips keep their light bg-*-100. */
-html.dark :is(.crm, body:has(.crm) .modal-body) :is(.text-red-600, .text-red-700):not([class*="-100 "]) { color: #f98080; }
-html.dark :is(.crm, body:has(.crm) .modal-body) :is(.text-amber-700, .text-amber-800):not([class*="-100 "]) { color: #fbbf4d; }
-html.dark :is(.crm, body:has(.crm) .modal-body) :is(.text-blue-600, .text-blue-700):not([class*="-100 "]) { color: #93b1ff; }
-html.dark :is(.crm, body:has(.crm) .modal-body) :is(.text-emerald-600, .text-emerald-700):not([class*="-100 "]) { color: #45d6a0; }
-/* …and the light hover surfaces: the :where() remaps below lose to Tailwind */
-html.dark :is(.crm, body:has(.crm) .modal-body) :is(
-  .hover\:bg-white, .hover\:bg-slate-50, .hover\:bg-slate-100, .hover\:bg-red-50, .hover\:bg-blue-100,
-  .hover\:bg-emerald-100, .hover\:bg-amber-100, [class*="hover:bg-white/"]
-):hover { background-color: rgba(139, 92, 246, 0.14); }
-
-/* Borders — purple-tinted */
-html.dark :where(.border-slate-50, .border-slate-100) { border-color: rgba(139, 92, 246, 0.08); }
-html.dark :where(.border-slate-200) { border-color: rgba(139, 92, 246, 0.12); }
-html.dark :where(.border-slate-300) { border-color: rgba(139, 92, 246, 0.18); }
-html.dark :where(.border-white) { border-color: rgba(139, 92, 246, 0.12); }
+/* Borders */
+html.dark :where(.border-slate-50, .border-slate-100) { border-color: var(--line-soft); }
+html.dark :where(.border-slate-200) { border-color: var(--line); }
+html.dark :where(.border-slate-300) { border-color: #3a3645; }
+html.dark :where(.border-white, [class^="border-white/"], [class*=" border-white/"]) { border-color: var(--line); }
+html.dark :where([class^="border-blue-1"], [class*=" border-blue-1"], [class^="border-blue-2"], [class*=" border-blue-2"], [class^="border-blue-3"], [class*=" border-blue-3"]) { border-color: rgba(185, 162, 255, 0.35); }
+html.dark :where([class^="border-amber-1"], [class*=" border-amber-1"], [class^="border-amber-2"], [class*=" border-amber-2"], [class^="border-amber-3"], [class*=" border-amber-3"]) { border-color: rgba(242, 185, 90, 0.35); }
+html.dark :where([class^="border-red-1"], [class*=" border-red-1"], [class^="border-red-2"], [class*=" border-red-2"], [class^="border-red-3"], [class*=" border-red-3"]) { border-color: rgba(255, 143, 133, 0.35); }
+html.dark :where([class^="border-emerald-1"], [class*=" border-emerald-1"], [class^="border-emerald-2"], [class*=" border-emerald-2"], [class^="border-emerald-3"], [class*=" border-emerald-3"]) { border-color: rgba(95, 211, 166, 0.35); }
 /* !important: Tailwind's own divide-* selector is more specific than :where() */
-html.dark :where(.divide-slate-100 > * + *) { border-color: rgba(139, 92, 246, 0.08) !important; }
-html.dark :where(.divide-slate-200 > * + *) { border-color: rgba(139, 92, 246, 0.12) !important; }
+html.dark :where(.divide-slate-100 > * + *) { border-color: var(--line-soft) !important; }
+html.dark :where(.divide-slate-200 > * + *) { border-color: var(--line) !important; }
 
-/* Soft brand-tinted backgrounds — semi-transparent on dark purple */
-html.dark :where(
-  .bg-blue-50, .bg-emerald-50, .bg-red-50, .bg-amber-50, .bg-yellow-50,
-  .bg-purple-50, .bg-violet-50, .bg-cyan-50, .bg-pink-50, .bg-orange-50,
-  .bg-teal-50, .bg-indigo-50, .bg-rose-50, .bg-lime-50, .bg-sky-50
-) {
-  background-color: rgba(20, 15, 40, 0.65);
-}
+/* Soft tints: the hue of the meaning over ink */
+html.dark :where(.bg-blue-50, .bg-indigo-50, [class^="bg-blue-50/"], [class*=" bg-blue-50/"], [class^="bg-indigo-50/"], [class*=" bg-indigo-50/"]) { background-color: rgba(124, 82, 245, 0.16); }
+html.dark :where(.bg-emerald-50, .bg-green-50, .bg-teal-50, .bg-lime-50, [class^="bg-emerald-50/"], [class*=" bg-emerald-50/"]) { background-color: rgba(38, 190, 135, 0.13); }
+html.dark :where(.bg-red-50, .bg-rose-50, .bg-pink-50, [class^="bg-red-50/"], [class*=" bg-red-50/"], [class^="bg-pink-50/"], [class*=" bg-pink-50/"], [class^="bg-rose-50/"], [class*=" bg-rose-50/"]) { background-color: rgba(255, 100, 88, 0.13); }
+html.dark :where(.bg-amber-50, .bg-yellow-50, .bg-orange-50, [class^="bg-amber-50/"], [class*=" bg-amber-50/"], [class^="bg-yellow-50/"], [class*=" bg-yellow-50/"], [class^="bg-orange-50/"], [class*=" bg-orange-50/"]) { background-color: rgba(242, 170, 60, 0.13); }
+html.dark :where(.bg-purple-50, .bg-violet-50, [class^="bg-purple-50/"], [class*=" bg-purple-50/"], [class^="bg-violet-50/"], [class*=" bg-violet-50/"]) { background-color: rgba(150, 125, 240, 0.14); }
+html.dark :where(.bg-cyan-50, .bg-sky-50, [class^="bg-cyan-50/"], [class*=" bg-cyan-50/"], [class^="bg-sky-50/"], [class*=" bg-sky-50/"]) { background-color: rgba(80, 180, 210, 0.13); }
 
-/* Same surfaces with alpha modifier (e.g. bg-emerald-50/60). Tailwind
-   generates these as separate classes containing a `/`, so the plain
-   selectors above don't match them. */
-html.dark :where(
-  [class*="bg-blue-50/"], [class*="bg-emerald-50/"], [class*="bg-red-50/"],
-  [class*="bg-amber-50/"], [class*="bg-yellow-50/"], [class*="bg-purple-50/"],
-  [class*="bg-violet-50/"], [class*="bg-cyan-50/"], [class*="bg-pink-50/"],
-  [class*="bg-orange-50/"], [class*="bg-teal-50/"], [class*="bg-indigo-50/"],
-  [class*="bg-rose-50/"], [class*="bg-lime-50/"], [class*="bg-sky-50/"],
-  [class*="bg-slate-50/"], [class*="bg-white/"]
-) {
-  background-color: rgba(20, 15, 40, 0.5);
-}
+/* Actions: a lighter cobalt, white stays readable on it */
+html.dark :where(.bg-blue-600, .bg-indigo-600) { background-color: #6a3cf0; }
+html.dark :where(.hover\:bg-blue-700:hover, .hover\:bg-indigo-700:hover) { background-color: #7a50f5; }
+html.dark :where(.border-blue-500, .border-blue-600) { border-color: #8f6cf0; }
 
 /* Hover surfaces */
-html.dark :where(.hover\:bg-white:hover) { background-color: #1e1538; }
-html.dark :where(.hover\:bg-slate-50:hover) { background-color: #180f30; }
-html.dark :where(.hover\:bg-slate-100:hover) { background-color: #1e1538; }
-html.dark :where(.hover\:bg-slate-200:hover) { background-color: #2a1e4a; }
-html.dark :where(.hover\:border-slate-300:hover) { border-color: rgba(139, 92, 246, 0.25); }
+html.dark :where(.hover\:bg-white:hover, .hover\:bg-slate-50:hover, .hover\:bg-slate-100:hover, [class*="hover:bg-white/"]:hover) { background-color: #24212c; }
+html.dark :where(.hover\:bg-slate-200:hover) { background-color: #332f3d; }
+html.dark :where(.bg-red-100, .bg-rose-100) { background-color: rgba(255, 100, 88, 0.2); }
+html.dark :where(.bg-amber-100, .bg-orange-100, .bg-yellow-100) { background-color: rgba(242, 170, 60, 0.2); }
+html.dark :where(.bg-blue-100, .bg-indigo-100) { background-color: rgba(124, 82, 245, 0.24); }
+html.dark :where(.bg-emerald-100, .bg-green-100) { background-color: rgba(38, 190, 135, 0.2); }
+html.dark :where(.bg-violet-100, .bg-purple-100, .bg-fuchsia-100, .bg-pink-100) { background-color: rgba(160, 130, 240, 0.22); }
+html.dark :where(.bg-cyan-100, .bg-sky-100, .bg-teal-100) { background-color: rgba(90, 190, 220, 0.2); }
+html.dark :where(.hover\:bg-blue-50:hover, .hover\:bg-blue-100:hover, [class*="hover:bg-blue-50/"]:hover) { background-color: rgba(124, 82, 245, 0.24); }
+html.dark :where(.hover\:bg-emerald-50:hover, .hover\:bg-emerald-100:hover) { background-color: rgba(38, 190, 135, 0.22); }
+html.dark :where(.hover\:bg-red-50:hover, .hover\:bg-red-100:hover) { background-color: rgba(255, 100, 88, 0.22); }
+html.dark :where(.hover\:bg-amber-50:hover, .hover\:bg-amber-100:hover) { background-color: rgba(242, 170, 60, 0.22); }
+html.dark :where(.hover\:border-slate-300:hover) { border-color: var(--line-strong); }
 
 /* Form controls */
-html.dark :where(input, select, textarea) {
-  color-scheme: dark;
-}
+html.dark :where(input, select, textarea) { color-scheme: dark; }
 html.dark :where(input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"])),
 html.dark :where(select),
 html.dark :where(textarea) {
-  background-color: rgba(15, 10, 30, 0.6);
-  color: #e2e8f0;
-  border-color: rgba(139, 92, 246, 0.12);
+  background-color: #17161d;
+  color: #e4dfd8;
+  border-color: #34303d;
 }
-html.dark :where(input::placeholder, textarea::placeholder) {
-  color: #4c3a6e;
-}
-html.dark :where(input:focus, select:focus, textarea:focus) {
-  border-color: rgba(139, 92, 246, 0.4);
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
-}
-
-/* Scrollbar */
-html.dark ::-webkit-scrollbar-thumb {
-  background: rgba(139, 92, 246, 0.2);
-}
-html.dark ::-webkit-scrollbar-thumb:hover {
-  background: rgba(139, 92, 246, 0.35);
-}
-
-/* Purple glow on primary buttons */
-html.dark :where(.bg-blue-600, .bg-emerald-600, .bg-purple-600, .bg-violet-600) {
-  box-shadow: 0 4px 15px rgba(139, 92, 246, 0.25);
-}
-
-/* Sidebar in dark mode — deeper black with purple tint */
-html.dark :where(.glass-dark) {
-  background: rgba(8, 5, 18, 0.92);
-  border-color: rgba(139, 92, 246, 0.08);
-}
-
-/* Table row hover */
-html.dark :where(.hover\:bg-blue-50\/30:hover) {
-  background-color: rgba(139, 92, 246, 0.06) !important;
-}
-
-/* White/10 and white/15 used in sidebar nav */
-html.dark :where(.bg-white\/15) { background-color: rgba(139, 92, 246, 0.15); }
-html.dark :where(.bg-white\/8, [class*="bg-white/8"]) { background-color: rgba(139, 92, 246, 0.08); }
-html.dark :where(.hover\:bg-white\/8:hover, [class*="hover:bg-white/8"]:hover) { background-color: rgba(139, 92, 246, 0.12); }
+html.dark :where(input::placeholder, textarea::placeholder) { color: #7f7b8a; }
 
 /* Modal overlay */
-html.dark :where(.bg-black\/40) { background-color: rgba(5, 0, 15, 0.7); }
+html.dark :where(.bg-black\/40, .bg-black\/30) { background-color: rgba(0, 0, 0, 0.66); }
 
 /* ─── Recharts in dark mode ─────────────────────────────────────────── */
 /* Tooltips ship inline white backgrounds — override them */
 html.dark .recharts-default-tooltip {
-  background-color: rgba(15, 10, 30, 0.95) !important;
-  border: 1px solid rgba(139, 92, 246, 0.25) !important;
-  border-radius: 12px !important;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5) !important;
+  background-color: #17161d !important;
+  border: 1px solid #34303d !important;
+  border-radius: 8px !important;
 }
 html.dark .recharts-tooltip-label,
 html.dark .recharts-tooltip-item-name,
-html.dark .recharts-tooltip-item-separator {
-  color: #c4bbd8 !important;
-}
-/* Grid and axes — soften for dark background */
-html.dark .recharts-cartesian-grid line {
-  stroke: rgba(139, 92, 246, 0.1) !important;
-}
-html.dark .recharts-cartesian-axis-tick-value {
-  fill: #8578a0 !important;
-}
-html.dark .recharts-legend-item-text {
-  color: #9b8fba !important;
-}
+html.dark .recharts-tooltip-item-separator { color: #cfcad2 !important; }
+html.dark .recharts-cartesian-grid line { stroke: #2a2733 !important; }
+html.dark .recharts-cartesian-axis-tick-value { fill: #9c99a6 !important; }
+html.dark .recharts-legend-item-text { color: #b6b1bd !important; }
 
-/* Toast cards in dark mode */
-html.dark .pointer-events-auto.bg-white {
-  background-color: #181226;
-  border-color: rgba(139, 92, 246, 0.18);
-}
-
-/* Skeleton in dark mode */
-html.dark .skeleton {
-  background: linear-gradient(90deg, rgba(139,92,246,0.06) 25%, rgba(139,92,246,0.14) 50%, rgba(139,92,246,0.06) 75%);
-  background-size: 800px 100%;
-}
-
-/* Hover-lift shadow in dark mode */
-html.dark .hover-lift:hover {
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), 0 0 20px rgba(139, 92, 246, 0.08);
-}
+html.dark .hover-lift:hover { box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.7); }
 
 /* ────────────────────────────────────────────────────────────────────────
    Mobile & Telegram Mini App
@@ -626,13 +467,6 @@ html:not(.has-tabbar) .bottom-safe { bottom: calc(env(safe-area-inset-bottom) + 
   }
   /* Wide tables scroll inside their own box, never the whole page */
   .overflow-x-auto { -webkit-overflow-scrolling: touch; }
-  /* Thinner glass on phones: backdrop blur is expensive on mid-range Android */
-  :root { --glass-blur: 10px; }
-}
-
-/* Fixed backgrounds repaint on every scroll frame in mobile webviews */
-@media (max-width: 767px) {
-  body, html.dark body { background-attachment: scroll; }
 }
 
 /* Floating AI chat (AIChat mode="floating"): above its round button */
@@ -659,14 +493,14 @@ html:not(.has-tabbar) .ai-chat-float { bottom: calc(env(safe-area-inset-bottom) 
    cell roles via data-card="title|select|actions|wide|hide".
    ──────────────────────────────────────────────────────────────────────── */
 :root {
-  --tcard-bg: rgba(255, 255, 255, 0.78);
-  --tcard-border: rgba(148, 163, 184, 0.22);
-  --tcard-label: #94a3b8;
+  --tcard-bg: #ffffff;
+  --tcard-border: #dddfda;
+  --tcard-label: #727771;
 }
 html.dark {
-  --tcard-bg: rgba(255, 255, 255, 0.045);
-  --tcard-border: rgba(255, 255, 255, 0.09);
-  --tcard-label: #7c7f9a;
+  --tcard-bg: #17161d;
+  --tcard-border: #2a2733;
+  --tcard-label: #85818f;
 }
 
 @media (max-width: 767px) {
@@ -681,7 +515,7 @@ html.dark {
     gap: 0.625rem 0.875rem;
     position: relative;
     padding: 0.875rem;
-    border-radius: 1rem;
+    border-radius: 10px;
     border: 1px solid var(--tcard-border) !important;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   }
@@ -707,6 +541,7 @@ html.dark {
   }
   table.table-cards > tbody > tr > td::before {
     content: attr(data-label);
+    font-family: 'Manrope Variable', sans-serif;
     font-size: 0.6875rem;
     line-height: 1rem;
     font-weight: 500;
@@ -770,7 +605,7 @@ html.dark {
     -webkit-backdrop-filter: blur(12px);
     backdrop-filter: blur(12px);
   }
-  html.dark .modal-body .form-sticky-footer { background: rgba(17, 13, 32, 0.92); }
+  html.dark .modal-body .form-sticky-footer { background: rgba(23, 25, 23, 0.94); }
 }
 
 /* Reports: the two sticky columns of the daily matrix (manager, metric).

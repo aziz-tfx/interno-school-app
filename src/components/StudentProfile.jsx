@@ -196,7 +196,7 @@ export default function StudentProfile({ student, onClose }) {
     <div className="space-y-6">
       {/* Student Header */}
       <div className="flex items-start gap-4">
-        <div className="w-14 h-14 bg-gradient-to-br from-blue-500 to-blue-700 rounded-xl flex items-center justify-center text-white text-xl font-bold flex-shrink-0">
+        <div className="w-14 h-14 bg-blue-600 rounded-xl flex items-center justify-center text-white text-xl font-bold flex-shrink-0">
           {(student.name || '?').charAt(0)}
         </div>
         <div className="flex-1 min-w-0">
@@ -227,7 +227,7 @@ export default function StudentProfile({ student, onClose }) {
           {tabs.map(x => (
             <button key={x.id} type="button" role="tab" aria-selected={tab === x.id} onClick={() => setTab(x.id)}
               className={`shrink-0 sm:shrink sm:flex-1 px-3 py-2 text-sm font-medium rounded-lg transition-all whitespace-nowrap ${
-                tab === x.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                tab === x.id ? 'inked' : 'text-slate-500 hover:text-slate-700'
               }`}>
               {x.label}
             </button>

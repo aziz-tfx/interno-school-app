@@ -56,9 +56,9 @@ function TelegramSignIn() {
 }
 
 const AVATAR_COLORS = [
-  'bg-blue-600', 'bg-rose-600', 'bg-emerald-600', 'bg-purple-600',
-  'bg-amber-600', 'bg-teal-600', 'bg-indigo-600', 'bg-cyan-600',
-  'bg-pink-600', 'bg-orange-600', 'bg-violet-600', 'bg-red-600',
+  'bg-blue-600', 'bg-rose-600', 'bg-emerald-600', 'bg-slate-700',
+  'bg-amber-600', 'bg-teal-600', 'bg-yellow-700', 'bg-cyan-600',
+  'bg-pink-600', 'bg-orange-600', 'bg-sky-600', 'bg-red-600',
 ]
 
 export default function Profile() {
@@ -283,7 +283,7 @@ export default function Profile() {
           <button key={tab.id} onClick={() => setActiveTab(tab.id)}
             className={`flex-1 flex items-center justify-center gap-1 md:gap-2 py-2.5 rounded-lg text-xs md:text-sm font-medium transition-all whitespace-nowrap ${
               activeTab === tab.id
-                ? 'bg-white text-slate-900 shadow-sm'
+                ? 'inked'
                 : 'text-slate-500 hover:text-slate-700'
             }`}>
             <tab.icon size={16} />

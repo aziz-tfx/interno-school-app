@@ -9,7 +9,7 @@ import { toast } from '../Toaster'
 
 const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'select', 'multiselect', 'checkbox', 'url']
 const hasOptions = (type) => type === 'select' || type === 'multiselect'
-const inputCls = 'px-3 py-2 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
+const inputCls = 'px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 const splitOptions = (text) => text.split('\n').map(s => s.trim()).filter(Boolean)
 
 export default function FieldSettings({ fields, onChanged }) {
@@ -43,7 +43,7 @@ export default function FieldSettings({ fields, onChanged }) {
         <div className="flex gap-1 bg-white/50 rounded-xl p-1 w-fit">
           {[['lead', t('crm.deal')], ['contact', t('crm.contact')]].map(([k, label]) => (
             <button key={k} onClick={() => setEntity(k)}
-              className={`px-4 py-1.5 text-sm rounded-lg ${entity === k ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500'}`}>{label}</button>
+              className={`px-4 py-1.5 text-sm rounded-lg ${entity === k ? 'inked' : 'text-slate-500'}`}>{label}</button>
           ))}
         </div>
 

@@ -38,7 +38,7 @@ export default function Layout() {
   useEffect(() => { setSidebarOpen(false) }, [location.pathname, location.search])
 
   return (
-    <div className="app-shell flex overflow-hidden">
+    <div className="app-shell relative flex overflow-hidden">
       <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
         <Header />

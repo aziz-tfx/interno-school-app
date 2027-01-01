@@ -47,7 +47,7 @@ const ruPlural = (n, one, few, many) => {
 
 const pct = (a, b) => b > 0 ? Math.round((a / b) * 100) : 0
 
-const CHART_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4', '#ec4899', '#84cc16']
+const CHART_COLORS = ['#7a50f5', '#10b981', '#f59e0b', '#0ea5e9', '#ef4444', '#06b6d4', '#ec4899', '#84cc16']
 const STATUS_COLORS = { active: '#10b981', debtor: '#ef4444', frozen: '#94a3b8' }
 
 // TABS and TIME_PERIODS are now inside the component to use t()
@@ -109,18 +109,12 @@ function formatPeriodLabel(periodId, customFrom, customTo, timePeriods) {
 
 // ─── Mini KPI Card ────────────────────────────────────────────────────────────
 function KpiCard({ title, value, subtitle, icon: Icon, color, trend, trendLabel }) {
-  const bg = {
-    blue: 'from-blue-500 to-blue-600', green: 'from-emerald-500 to-emerald-600',
-    purple: 'from-purple-500 to-purple-600', orange: 'from-orange-500 to-orange-600',
-    red: 'from-red-500 to-red-600', cyan: 'from-cyan-500 to-cyan-600',
-    teal: 'from-teal-500 to-teal-600', pink: 'from-pink-500 to-pink-600',
-  }
   return (
     <div className="glass-card rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
       <div className="p-5">
         <div className="flex items-start justify-between mb-3">
-          <div className={`p-2.5 rounded-xl bg-gradient-to-br ${bg[color] || bg.blue} text-white shadow-lg`}>
-            <Icon size={20} />
+          <div className="text-slate-400">
+            <Icon size={20} strokeWidth={1.75} />
           </div>
           {trend !== undefined && (
             <div className={`flex items-center gap-1 text-xs font-semibold px-2 py-1 rounded-full ${
@@ -557,7 +551,7 @@ export default function Dashboard() {
           <button key={tab.id} onClick={() => { setActiveTab(tab.id); setShowTimePicker(false) }}
             className={`flex-1 px-4 py-2.5 text-sm font-medium rounded-lg transition-all ${
               activeTab === tab.id
-                ? 'bg-white text-slate-900 shadow-sm'
+                ? 'inked'
                 : 'text-slate-500 hover:text-slate-700'
             }`}>
             {tab.label}
@@ -621,7 +615,7 @@ export default function Dashboard() {
                   <Tooltip content={<ChartTooltip />} />
                   <Bar dataKey="incomeM" fill="#10b981" name={t('dashboard.chart_income')} radius={[4, 4, 0, 0]} barSize={24} fillOpacity={0.85} />
                   {canFullPnL && <Bar dataKey="expenseM" fill="#fca5a5" name={t('dashboard.chart_expense')} radius={[4, 4, 0, 0]} barSize={24} fillOpacity={0.7} />}
-                  {canFullPnL && <Line type="monotone" dataKey="profitM" stroke="#3b82f6" strokeWidth={2.5} dot={{ r: 4, fill: '#3b82f6' }} name={t('dashboard.chart_profit')} />}
+                  {canFullPnL && <Line type="monotone" dataKey="profitM" stroke="var(--rep-1)" strokeWidth={2.5} dot={{ r: 4, fill: 'var(--rep-1)' }} name={t('dashboard.chart_profit')} />}
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
@@ -907,7 +901,7 @@ export default function Dashboard() {
                       </div>
                       <div className="w-full bg-slate-100 rounded-full h-4 overflow-hidden">
                         <div className={`h-4 rounded-full transition-all flex items-center justify-end pr-2 ${
-                          occ > 85 ? 'bg-gradient-to-r from-red-400 to-red-500' : occ > 60 ? 'bg-gradient-to-r from-amber-400 to-amber-500' : 'bg-gradient-to-r from-emerald-400 to-emerald-500'
+                          occ > 85 ? 'bg-red-500' : occ > 60 ? 'bg-amber-500' : 'bg-emerald-500'
                         }`} style={{ width: `${Math.min(occ, 100)}%` }}>
                           {occ > 20 && <span className="text-[10px] text-white font-bold">{occ}%</span>}
                         </div>
@@ -939,7 +933,7 @@ export default function Dashboard() {
                   <Legend />
                   <Bar dataKey="income" fill="#10b981" name={t('dashboard.chart_income')} radius={[4, 4, 0, 0]} barSize={28} />
                   <Bar dataKey="expense" fill="#fca5a5" name={t('dashboard.chart_expense')} radius={[4, 4, 0, 0]} barSize={28} />
-                  <Bar dataKey="profit" fill="#3b82f6" name={t('dashboard.chart_profit')} radius={[4, 4, 0, 0]} barSize={28} />
+                  <Bar dataKey="profit" fill="var(--rep-1)" name={t('dashboard.chart_profit')} radius={[4, 4, 0, 0]} barSize={28} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

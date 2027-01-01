@@ -95,7 +95,7 @@ export default function AiAgentLog({ tenantId, amoSubdomain }) {
 
   return (
     <div className="glass rounded-2xl overflow-hidden">
-      <div className="bg-gradient-to-r from-pink-500 to-rose-500 p-5 flex items-center justify-between gap-3 flex-wrap">
+      <div className="bg-[#0a090d] dark:bg-[#24212c] p-5 flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3">
           <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
             <MessagesSquare size={24} className="text-white" />

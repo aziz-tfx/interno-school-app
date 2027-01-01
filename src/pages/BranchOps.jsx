@@ -375,7 +375,7 @@ export default function BranchOps() {
                   <div key={r.id} className="flex items-center gap-3">
                     <span className="w-24 sm:w-36 text-xs text-slate-600 text-right truncate flex-shrink-0">{r.name}</span>
                     <div className="flex-1 h-5 bg-slate-100 rounded-lg overflow-hidden">
-                      <div className="h-full rounded-lg bg-gradient-to-r from-cyan-400 to-blue-500"
+                      <div className="h-full rounded-lg bg-blue-500"
                         style={{ width: `${Math.max(4, (r.hours / maxH) * 100)}%` }} />
                     </div>
                     <span className="w-20 text-xs font-semibold text-slate-700 tabular-nums flex-shrink-0 text-right">

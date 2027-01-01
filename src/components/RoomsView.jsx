@@ -284,7 +284,7 @@ export default function RoomsView() {
               return (
                 <button key={b.id} role="tab" aria-selected={active} onClick={() => setBlockId(b.id)}
                   className={`relative px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-colors ${
-                    active ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
+                    active ? 'inked' : 'text-slate-500 hover:text-slate-800'}`}>
                   {b.label}
                   {b.days.includes(todayKey) && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-blue-500" title="Сегодня" />}
                 </button>

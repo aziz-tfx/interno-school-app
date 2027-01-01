@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useState, useCallback } from 'react'
+import { createContext, useContext, useLayoutEffect, useState, useCallback } from 'react'
 
-const ThemeContext = createContext({ theme: 'light', toggleTheme: () => {}, setTheme: () => {} })
+const ThemeContext = createContext({ theme: 'light', toggleTheme: () => {}, setTheme: () => {}, setForced: () => {} })
 
 const STORAGE_KEY = 'interno_theme'
 
@@ -17,19 +17,22 @@ function readInitialTheme() {
 
 export function ThemeProvider({ children }) {
   const [theme, setThemeState] = useState(readInitialTheme)
+  // A page may need one theme whatever the person chose (the login room)
+  const [forced, setForced] = useState(null)
+  const shown = forced || theme
 
   // Apply theme to <html> as a class, so Tailwind's `dark:` variant
   // and our index.css overrides activate together.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement
-    root.classList.toggle('dark', theme === 'dark')
-    root.dataset.theme = theme
+    root.classList.toggle('dark', shown === 'dark')
+    root.dataset.theme = shown
     // Browser / PWA chrome follows the app theme, not just the OS one
     document.querySelectorAll('meta[name="theme-color"]').forEach(m => {
-      m.setAttribute('content', theme === 'dark' ? '#0a0614' : '#f5f6f8')
+      m.setAttribute('content', shown === 'dark' ? '#0a090d' : '#eee9e1')
     })
     try { localStorage.setItem(STORAGE_KEY, theme) } catch (_e) { /* ignore */ }
-  }, [theme])
+  }, [theme, shown])
 
   const setTheme = useCallback((t) => {
     if (t === 'light' || t === 'dark') setThemeState(t)
@@ -40,7 +43,7 @@ export function ThemeProvider({ children }) {
   }, [])
 
   return (
-    <ThemeContext.Provider value={{ theme, toggleTheme, setTheme }}>
+    <ThemeContext.Provider value={{ theme, toggleTheme, setTheme, setForced }}>
       {children}
     </ThemeContext.Provider>
   )
@@ -48,4 +51,13 @@ export function ThemeProvider({ children }) {
 
 export function useTheme() {
   return useContext(ThemeContext)
+}
+
+/** Keeps the app in one theme while the calling page is open; the choice stays. */
+export function useForcedTheme(theme) {
+  const { setForced } = useTheme()
+  useLayoutEffect(() => {
+    setForced(theme)
+    return () => setForced(null)
+  }, [theme, setForced])
 }

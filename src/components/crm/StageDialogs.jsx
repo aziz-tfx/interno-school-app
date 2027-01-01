@@ -145,7 +145,7 @@ export function WonDialog({ lead, auto = false, onCancel, onJustMove, onPayment 
           </button>
           {!auto && (
             <button type="button" onClick={onJustMove}
-              className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm text-slate-700 bg-white/70 border border-slate-200 hover:bg-white">
+              className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm text-slate-700 bg-white border border-slate-200 hover:bg-white">
               <ArrowRight size={16} /> {t('crm.won.just_move')}
             </button>
           )}

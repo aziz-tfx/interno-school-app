@@ -39,7 +39,6 @@ import { useAuth } from '../contexts/AuthContext'
 import { useCrmAllowed } from '../backend/paymentPlans'
 import { useLanguage } from '../contexts/LanguageContext'
 import { useTheme } from '../contexts/ThemeContext'
-import Logo from './Logo'
 import { USE_SERVER } from '../backend/api'
 
 export default function Sidebar({ open, onClose }) {
@@ -222,7 +221,7 @@ export default function Sidebar({ open, onClose }) {
       groupId: item.group,
       item,
       top: Math.max(8, rect.top),
-      left: rect.right + 8,
+      left: Math.max(rect.right, 232) + 8, // the rail may still be opening
     })
   }
   const scheduleHideFlyout = () => {
@@ -236,26 +235,12 @@ export default function Sidebar({ open, onClose }) {
   // Close flyout on route change
   useEffect(() => { setFlyout(null) }, [location.pathname])
 
-  const roleColors = {
-    owner: 'bg-rose-600',
-    admin: 'bg-blue-600',
-    branch_director: 'bg-indigo-600',
-    rop: 'bg-teal-600',
-    sales: 'bg-emerald-600',
-    accountant: 'bg-amber-600',
-    financier: 'bg-orange-600',
-    hr: 'bg-pink-600',
-    smm: 'bg-cyan-600',
-    teacher: 'bg-purple-600',
-    student: 'bg-slate-600',
-  }
+  // A link was followed with the mouse: the rail folds at once and stays folded
+  // until the pointer leaves it, so that it does not cover the new page
+  const [shut, setShut] = useState(false)
 
   const linkClass = (isActive, indent = false) =>
-    `flex items-center gap-3 ${indent ? 'pl-10 pr-4' : 'px-4'} py-2.5 rounded-xl text-sm font-medium transition-all ${
-      isActive
-        ? 'bg-white/15 text-white shadow-lg shadow-blue-500/10 backdrop-blur-sm'
-        : 'text-slate-400 hover:bg-white/8 hover:text-white'
-    }`
+    `rail-item flex items-center gap-3 ${indent ? 'pl-10 pr-3' : 'px-3'} py-2 rounded-lg text-sm ${isActive ? 'is-active font-medium' : ''}`
 
   return (
     <>
@@ -264,10 +249,15 @@ export default function Sidebar({ open, onClose }) {
         <div className="fixed inset-0 bg-black/30 backdrop-blur-sm z-40 md:hidden" onClick={onClose} />
       )}
 
-      <aside className={`
+      {/* On a desktop the rail opens over the page, so the page never moves */}
+      <div className="rail-slot hidden md:block md:w-60 shrink-0" aria-hidden="true" />
+      <aside
+        onClick={(e) => { if (e.detail > 0 && e.target.closest('a')) setShut(true) }}
+        onMouseLeave={() => setShut(false)}
+        className={`rail ${shut ? 'is-shut' : flyout ? 'is-open' : ''}
         fixed inset-y-0 left-0 z-50 w-72 glass-dark text-white flex flex-col shrink-0
-        transform transition-transform duration-300 ease-in-out
-        md:relative md:translate-x-0 md:w-64
+        max-md:transform max-md:transition-transform max-md:duration-300 ease-in-out
+        md:absolute md:translate-x-0 md:w-60
         pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:pt-0 md:pb-0
         ${open ? 'translate-x-0' : '-translate-x-full'}
       `}>
@@ -278,10 +268,10 @@ export default function Sidebar({ open, onClose }) {
           </button>
         </div>
 
-        <div className="px-6 pb-4 md:p-6 border-b border-white/10">
-          <Logo size="md" variant="auto" className="[&_img]:w-28 md:[&_img]:w-40" />
+        <div className="px-6 pb-5 md:px-3 md:pt-5 md:pb-6">
+          <img src="/interno.svg" alt="INTERNO" width="247" height="79" className="rail-logo w-[112px] h-auto max-w-none" />
         </div>
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+        <nav className="flex-1 px-3 pb-3 space-y-0.5 overflow-y-auto">
           {navItems.map((item, idx) => {
             if (item.divider) return <div key={`div-${idx}`} className="my-2 border-t border-white/10" />
 
@@ -301,15 +291,11 @@ export default function Sidebar({ open, onClose }) {
                   <button
                     type="button"
                     onClick={() => { if (!canHover) toggleGroup(item.group) }}
-                    className={`flex items-center gap-3 w-full px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${
-                      hasActiveChild || isHovered
-                        ? 'bg-white/10 text-white'
-                        : 'text-slate-300 hover:bg-white/8 hover:text-white'
-                    }`}
+                    className={`rail-item flex items-center gap-3 w-full px-3 py-2 rounded-lg text-sm ${hasActiveChild ? 'is-active font-medium' : isHovered ? 'is-hovered' : ''}`}
                   >
-                    <Icon size={18} />
-                    <span className="flex-1 text-left">{item.label}</span>
-                    <Chev size={16} className="text-slate-500" />
+                    <Icon size={18} strokeWidth={1.75} className="shrink-0" />
+                    <span className="rail-label flex-1 text-left">{item.label}</span>
+                    <Chev size={14} className="rail-more opacity-50" />
                   </button>
                   {/* Inline expansion only on touch devices */}
                   {!canHover && isExpanded && (
@@ -325,7 +311,7 @@ export default function Sidebar({ open, onClose }) {
                             end
                             className={linkClass(active, true)}
                           >
-                            <ChildIcon size={16} />
+                            <ChildIcon size={15} strokeWidth={1.75} />
                             {child.label}
                           </NavLink>
                         )
@@ -359,8 +345,8 @@ export default function Sidebar({ open, onClose }) {
                   end
                   className={linkClass(isActive)}
                 >
-                  <Icon size={18} />
-                  {label}
+                  <Icon size={18} strokeWidth={1.75} className="shrink-0" />
+                  <span className="rail-label">{label}</span>
                 </NavLink>
               )
             }
@@ -373,44 +359,40 @@ export default function Sidebar({ open, onClose }) {
                 // Staff land on «/», which renders the same Dashboard
                 className={({ isActive }) => linkClass(isActive || (to === '/dashboard' && location.pathname === '/' && user?.role !== 'teacher'))}
               >
-                <Icon size={18} />
-                {label}
+                <Icon size={18} strokeWidth={1.75} className="shrink-0" />
+                <span className="rail-label">{label}</span>
               </NavLink>
             )
           })}
         </nav>
-        <div className="p-3 border-t border-white/10">
+        <div className="p-3 border-t border-white/10 space-y-0.5">
           <button
             onClick={() => { navigate('/profile'); onClose(); }}
-            className={`flex items-center gap-3 w-full px-4 py-2.5 mb-1 rounded-xl transition-all ${
-              location.pathname === '/profile'
-                ? 'bg-white/15 text-white'
-                : 'hover:bg-white/8'
-            }`}
+            className={`rail-item flex items-center gap-3 w-full px-3 md:px-1.5 py-2 rounded-lg ${location.pathname === '/profile' ? 'is-active' : ''}`}
           >
-            <div className={`w-9 h-9 ${roleColors[user?.role] || 'bg-blue-600'} rounded-xl flex items-center justify-center text-sm font-bold shadow-lg`}>
+            <div className="w-8 h-8 shrink-0 rail-avatar rounded-md flex items-center justify-center text-xs font-semibold">
               {user?.avatar}
             </div>
-            <div className="flex-1 min-w-0 text-left">
-              <p className="text-sm font-medium truncate">{user?.name}</p>
-              <p className="text-xs text-slate-400">{user?.role ? t(`role.${user.role}`) : ''}</p>
+            <div className="rail-label flex-1 min-w-0 text-left">
+              <p className="text-sm font-medium text-white truncate">{user?.name}</p>
+              <p className="text-xs opacity-80 truncate">{user?.role ? t(`role.${user.role}`) : ''}</p>
             </div>
-            <Settings size={14} className="text-slate-500" />
+            <Settings size={14} className="rail-more opacity-50" />
           </button>
           <button
             onClick={toggleTheme}
             title={t(theme === 'dark' ? 'shell.light' : 'shell.dark')}
-            className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-slate-400 hover:text-white hover:bg-white/8 rounded-xl transition-all"
+            className="rail-item flex items-center gap-3 w-full px-3 py-2 text-sm rounded-lg"
           >
-            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-            {t(theme === 'dark' ? 'shell.light' : 'shell.dark')}
+            {theme === 'dark' ? <Sun size={18} strokeWidth={1.75} className="shrink-0" /> : <Moon size={18} strokeWidth={1.75} className="shrink-0" />}
+            <span className="rail-label">{t(theme === 'dark' ? 'shell.light' : 'shell.dark')}</span>
           </button>
           <button
             onClick={logout}
-            className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-slate-400 hover:text-white hover:bg-white/8 rounded-xl transition-all"
+            className="rail-item flex items-center gap-3 w-full px-3 py-2 text-sm rounded-lg"
           >
-            <LogOut size={16} />
-            {t('sidebar.logout')}
+            <LogOut size={18} strokeWidth={1.75} className="shrink-0" />
+            <span className="rail-label">{t('sidebar.logout')}</span>
           </button>
         </div>
       </aside>
@@ -423,10 +405,10 @@ export default function Sidebar({ open, onClose }) {
           onMouseEnter={cancelHideFlyout}
           onMouseLeave={scheduleHideFlyout}
           style={{ top: flyout.top, left: flyout.left }}
-          className="fixed z-[60] min-w-[220px] rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-white/10 shadow-2xl shadow-black/40 p-2 animate-[flyoutIn_120ms_ease-out]"
+          className="rail-flyout fixed z-[60] min-w-[220px] rounded-xl text-white shadow-xl p-1.5 animate-[flyoutIn_140ms_ease-out]"
         >
-          <div className="px-3 pt-2 pb-1 flex items-center gap-2 text-[11px] uppercase tracking-wide text-slate-500 font-semibold">
-            <HeaderIcon size={12} />
+          <div className="px-3 pt-1.5 pb-2 flex items-center gap-2 text-xs text-white/60">
+            <HeaderIcon size={13} strokeWidth={1.75} />
             {flyout.item.label}
           </div>
           <div className="space-y-0.5">
@@ -440,14 +422,10 @@ export default function Sidebar({ open, onClose }) {
                   end
                   onClick={() => { setFlyout(null); onClose() }}
                   className={
-                    `flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition-all ${
-                      active
-                        ? 'bg-white/15 text-white shadow-inner'
-                        : 'text-slate-300 hover:bg-white/10 hover:text-white'
-                    }`
+                    `rail-item flex items-center gap-3 px-3 py-2 rounded-lg text-sm ${active ? 'is-active font-medium' : ''}`
                   }
                 >
-                  <ChildIcon size={15} />
+                  <ChildIcon size={15} strokeWidth={1.75} />
                   {child.label}
                 </NavLink>
               )

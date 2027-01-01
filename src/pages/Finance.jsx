@@ -965,7 +965,7 @@ export default function Finance() {
             <p className="text-xs text-slate-400">{t('finance.sum')}</p>
           </div>
           <div onClick={() => setShowRevenueDetail(true)}
-            className="glass-card rounded-2xl p-4 ring-2 ring-emerald-200 bg-gradient-to-br from-emerald-50/60 to-transparent relative overflow-hidden cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition-all">
+            className="glass-card rounded-2xl p-4 relative overflow-hidden cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition-all">
             <div className="flex items-center gap-2 mb-2">
               <div className="p-1.5 bg-emerald-100 rounded-lg"><TrendingUp size={16} className="text-emerald-600" /></div>
               <span className="text-xs font-medium text-emerald-700">{t('finance.fact_revenue')}</span>
@@ -982,7 +982,7 @@ export default function Finance() {
                 {teamTotals.planRevenue > 0 ? `${Math.round(realRevenueData.revenue / teamTotals.planRevenue * 100)}%` : '—'}
               </span>
             </div>
-            <p className="text-[10px] text-emerald-500/70 mt-1">нажмите для деталей</p>
+            <p className="text-[10px] text-emerald-600 mt-1">нажмите для деталей</p>
           </div>
           <div onClick={() => setShowRevenueDetail(true)}
             className="glass-card rounded-2xl p-4 cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition-all">
@@ -999,7 +999,7 @@ export default function Finance() {
               <span className="text-xs text-slate-500">{isSales ? 'Мои ожидаемые доплаты' : t('finance.expected_doplata')}</span>
             </div>
             <p className="text-lg font-bold text-amber-600">{formatRevenue(pendingDoplataList.reduce((s, d) => s + d.debt, 0))}</p>
-            <p className="text-[10px] text-amber-500 mt-0.5">{pendingDoplataList.length} {isSales ? 'ваших учеников' : 'учеников'} · нажмите для подробностей</p>
+            <p className="text-[10px] text-amber-700 mt-0.5">{pendingDoplataList.length} {isSales ? 'ваших учеников' : 'учеников'} · нажмите для подробностей</p>
           </div>
           <div className="glass-card rounded-2xl p-4">
             <div className="flex items-center gap-2 mb-2">
@@ -1069,7 +1069,7 @@ export default function Finance() {
                   <div key={mk} className="flex items-center gap-3">
                     <span className="w-12 md:w-16 text-xs text-slate-500 text-right flex-shrink-0">{monthLabel(mk)}</span>
                     <div className="flex-1 h-6 bg-slate-100 rounded-lg overflow-hidden">
-                      <div className="h-full bg-gradient-to-r from-cyan-400 to-blue-500 rounded-lg transition-all"
+                      <div className="h-full bg-blue-500 rounded-lg transition-all"
                         style={{ width: `${Math.max(3, (val / maxBucket) * 100)}%` }} />
                     </div>
                     <span className="w-16 md:w-24 text-xs font-semibold text-slate-700 tabular-nums flex-shrink-0">{formatRevenue(val)}</span>
@@ -1321,7 +1321,7 @@ export default function Finance() {
                 {/* Phones: «method · sum · %» on top, the bar full-width below */}
                 <span className="md:w-40 text-sm text-slate-600 md:text-right flex-shrink-0 truncate min-w-0">{method}</span>
                 <div className="col-span-3 order-last md:order-none md:flex-1 h-2.5 md:h-6 bg-slate-100 rounded-full md:rounded-lg overflow-hidden">
-                  <div className="h-full bg-gradient-to-r from-emerald-400 to-teal-500 rounded-full md:rounded-lg"
+                  <div className="h-full bg-emerald-500 rounded-full md:rounded-lg"
                     style={{ width: `${Math.max(4, (v.sum / methodStats.max) * 100)}%` }} />
                 </div>
                 <span className="md:w-28 text-sm font-semibold text-slate-700 tabular-nums text-right flex-shrink-0 whitespace-nowrap">
@@ -1521,7 +1521,7 @@ export default function Finance() {
                       <div key={method} className="flex items-center gap-3">
                         <span className="w-32 text-xs text-slate-600 text-right flex-shrink-0 truncate">{method}</span>
                         <div className="flex-1 h-6 bg-slate-100 rounded-lg overflow-hidden">
-                          <div className="h-full bg-gradient-to-r from-emerald-400 to-teal-500 rounded-lg"
+                          <div className="h-full bg-emerald-500 rounded-lg"
                             style={{ width: `${Math.max(4, (v.sum / maxMethod) * 100)}%` }} />
                         </div>
                         <span className="w-24 text-xs font-semibold text-slate-700 tabular-nums flex-shrink-0">{formatRevenue(v.sum)}</span>
@@ -1901,7 +1901,7 @@ export default function Finance() {
                 onClick={() => setMgrTab('sales')}
                 className={`flex-1 px-4 py-2 text-sm font-medium rounded-md transition-all flex items-center justify-center gap-1.5 ${
                   mgrTab === 'sales'
-                    ? 'bg-white text-slate-900 shadow-sm'
+                    ? 'inked'
                     : 'text-slate-500 hover:text-slate-700'
                 }`}
               >
@@ -1920,7 +1920,7 @@ export default function Finance() {
                   onClick={() => setMgrTab('kpi')}
                   className={`flex-1 px-4 py-2 text-sm font-medium rounded-md transition-all flex items-center justify-center gap-1.5 ${
                     mgrTab === 'kpi'
-                      ? 'bg-white text-slate-900 shadow-sm'
+                      ? 'inked'
                       : 'text-slate-500 hover:text-slate-700'
                   }`}
                 >

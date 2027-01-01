@@ -7,7 +7,7 @@ import {
   Eye, EyeOff, UserPlus, ArrowLeft, User, Phone, Lock, Briefcase,
   Building2, BookOpen, DollarSign, CheckCircle2, AlertCircle, Clock,
 } from 'lucide-react'
-import Logo from '../components/Logo'
+import AuthShell from '../components/AuthShell'
 import { USE_SERVER, api } from '../backend/api'
 import { DEFAULT_TENANT_ID } from '../utils/tenancy'
 
@@ -24,17 +24,6 @@ const ROLE_ICONS = {
   hr: User,
   smm: Briefcase,
   teacher: BookOpen,
-}
-
-const ROLE_COLORS = {
-  branch_director: 'from-indigo-500 to-blue-500',
-  rop: 'from-teal-500 to-emerald-500',
-  sales: 'from-emerald-500 to-green-500',
-  accountant: 'from-amber-500 to-orange-500',
-  financier: 'from-orange-500 to-red-500',
-  hr: 'from-pink-500 to-rose-500',
-  smm: 'from-cyan-500 to-blue-500',
-  teacher: 'from-purple-500 to-violet-500',
 }
 
 const COMPANY_WIDE_ROLES = ['accountant', 'financier', 'hr', 'smm']
@@ -171,22 +160,14 @@ export default function Register() {
   // ─── Success screen ──────────────────────────────────────────────
   if (success) {
     return (
-      <div className="min-h-[100dvh] bg-[#f5f6f8] flex items-center justify-center p-4 relative overflow-hidden">
-        <div className="absolute top-[-20%] left-[-10%] w-[500px] h-[500px] bg-[#bcfe90]/50 rounded-full blur-3xl" />
-        <div className="absolute bottom-[-20%] right-[-10%] w-[500px] h-[500px] bg-[#abf0ff]/50 rounded-full blur-3xl" />
-
-        <div className="w-full max-w-md relative z-10">
-          <div className="text-center mb-8">
-            <Logo size="xl" variant="dark" />
-          </div>
-
-          <div className="glass-strong rounded-3xl shadow-2xl shadow-black/20 p-8 text-center space-y-6">
-            <div className="w-20 h-20 bg-gradient-to-br from-amber-400 to-orange-500 rounded-full flex items-center justify-center mx-auto shadow-lg shadow-amber-500/30">
-              <Clock size={40} className="text-white" />
+      <AuthShell>
+          <div className="space-y-6">
+            <div className="w-14 h-14 bg-amber-500 rounded-xl flex items-center justify-center">
+              <Clock size={28} className="text-white" />
             </div>
 
             <div>
-              <h2 className="text-xl font-bold text-slate-900">Заявка отправлена!</h2>
+              <h2 className="display text-3xl lg:text-4xl !leading-[1.1] text-slate-900">Заявка отправлена</h2>
               <p className="text-sm text-slate-500 mt-2">
                 Заявка на регистрацию <b>{form.name}</b> отправлена администратору на рассмотрение.<br />
                 Вы получите доступ после одобрения.
@@ -210,13 +191,12 @@ export default function Register() {
 
             <button
               onClick={() => navigate('/login')}
-              className="w-full bg-[#6161ff] text-white py-3 rounded-full font-medium hover:bg-[#4f4fe6] transition-all"
+              className="w-full bg-blue-600 text-white py-3 rounded-xl font-medium hover:bg-blue-700 transition-all"
             >
               Вернуться ко входу
             </button>
           </div>
-        </div>
-      </div>
+      </AuthShell>
     )
   }
 
@@ -228,17 +208,8 @@ export default function Register() {
   ]
 
   return (
-    <div className="min-h-[100dvh] bg-[#f5f6f8] flex items-center justify-center p-4 relative overflow-hidden">
-      <div className="absolute top-[-20%] left-[-10%] w-[500px] h-[500px] bg-[#abf0ff]/60 rounded-full blur-3xl" />
-      <div className="absolute bottom-[-20%] right-[-10%] w-[500px] h-[500px] bg-[#eddff7]/80 rounded-full blur-3xl" />
-      <div className="absolute top-[30%] right-[20%] w-[300px] h-[300px] bg-[#d1faff]/70 rounded-full blur-3xl" />
-
-      <div className="w-full max-w-md relative z-10">
-        <div className="text-center mb-6">
-          <Logo size="xl" variant="dark" />
-        </div>
-
-        <div className="glass-strong rounded-3xl shadow-2xl shadow-black/20 p-8">
+    <AuthShell>
+          <div>
           {/* Header */}
           <div className="flex items-center gap-3 mb-6">
             {step > 1 && (
@@ -247,15 +218,15 @@ export default function Register() {
               </button>
             )}
             <div className="flex-1">
-              <h2 className="text-lg font-bold text-slate-900">Регистрация сотрудника</h2>
-              <p className="text-xs text-slate-500">Шаг {step} из 3 · {steps[step - 1].label}</p>
+              <h2 className="display text-3xl lg:text-4xl !leading-[1.1] text-slate-900">Регистрация сотрудника</h2>
+              <p className="text-sm text-slate-500 mt-2">Шаг {step} из 3 · {steps[step - 1].label}</p>
             </div>
           </div>
 
           {/* Progress bar */}
           <div className="flex gap-2 mb-6">
             {steps.map(s => (
-              <div key={s.num} className={`flex-1 h-1.5 rounded-full transition-all duration-300 ${s.num <= step ? 'bg-[#6161ff]' : 'bg-slate-200'}`} />
+              <div key={s.num} className={`flex-1 h-1 rounded-sm transition-all duration-300 ${s.num <= step ? 'bg-blue-600' : 'bg-slate-300'}`} />
             ))}
           </div>
 
@@ -278,7 +249,7 @@ export default function Register() {
                     <input
                       type="text" value={form.name} onChange={e => set('name', e.target.value)}
                       placeholder="Иванов Иван Иванович"
-                      className="w-full pl-10 pr-4 py-3 glass-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400"
+                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-300 hover:border-slate-400 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400"
                       autoFocus
                     />
                   </div>
@@ -291,13 +262,13 @@ export default function Register() {
                     <input
                       type="tel" value={form.phone} onChange={e => set('phone', e.target.value)}
                       placeholder="+998 90 123 45 67"
-                      className="w-full pl-10 pr-4 py-3 glass-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400"
+                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-300 hover:border-slate-400 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400"
                     />
                   </div>
                 </div>
 
                 <button type="button" onClick={handleNext}
-                  className="w-full bg-[#6161ff] text-white py-3 rounded-full font-medium hover:bg-[#4f4fe6] transition-all mt-2">
+                  className="w-full bg-blue-600 text-white py-3 rounded-xl font-medium hover:bg-blue-700 transition-all mt-2">
                   Далее
                 </button>
               </div>
@@ -322,12 +293,12 @@ export default function Register() {
                           }}
                           className={`flex items-center gap-2.5 p-3 rounded-xl border-2 text-left transition-all text-sm ${
                             isSelected
-                              ? 'border-blue-500 bg-blue-50 shadow-md shadow-blue-500/10'
+                              ? 'border-blue-500 bg-blue-50'
                               : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
                           }`}
                         >
                           <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                            isSelected ? `bg-gradient-to-br ${ROLE_COLORS[role]} text-white shadow-sm` : 'bg-slate-100 text-slate-500'
+                            isSelected ? `bg-blue-600 text-white` : 'bg-slate-100 text-slate-500'
                           }`}>
                             <Icon size={15} />
                           </div>
@@ -347,7 +318,7 @@ export default function Register() {
                     <div className="relative">
                       <Building2 size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                       <select value={form.branch} onChange={e => set('branch', e.target.value)}
-                        className="w-full pl-10 pr-4 py-3 glass-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 appearance-none">
+                        className="w-full pl-10 pr-4 py-3 bg-white border border-slate-300 hover:border-slate-400 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 appearance-none">
                         {branches.map(b => (
                           <option key={b.id} value={b.id}>{b.name}</option>
                         ))}
@@ -363,19 +334,19 @@ export default function Register() {
                       <label className="block text-sm font-medium text-slate-700 mb-1.5">Предмет</label>
                       <input type="text" value={form.subject} onChange={e => set('subject', e.target.value)}
                         placeholder="Напр. Математика"
-                        className="w-full px-4 py-3 glass-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400" />
+                        className="w-full px-4 py-3 bg-white border border-slate-300 hover:border-slate-400 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400" />
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-slate-700 mb-1.5">Зарплата</label>
                       <input type="number" value={form.salary} onChange={e => set('salary', e.target.value)}
                         placeholder="0" min="0"
-                        className="w-full px-4 py-3 glass-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400" />
+                        className="w-full px-4 py-3 bg-white border border-slate-300 hover:border-slate-400 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400" />
                     </div>
                   </div>
                 )}
 
                 <button type="button" onClick={handleNext} disabled={!form.role}
-                  className="w-full bg-[#6161ff] text-white py-3 rounded-full font-medium hover:bg-[#4f4fe6] transition-all disabled:opacity-50 disabled:cursor-not-allowed mt-2">
+                  className="w-full bg-blue-600 text-white py-3 rounded-xl font-medium hover:bg-blue-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed mt-2">
                   Далее
                 </button>
               </div>
@@ -385,8 +356,8 @@ export default function Register() {
             {step === 3 && (
               <div className="space-y-4">
                 {/* Summary card */}
-                <div className="bg-gradient-to-r from-slate-50 to-blue-50 rounded-xl p-4 flex items-center gap-3 border border-slate-200/60">
-                  <div className={`w-11 h-11 rounded-xl bg-gradient-to-br ${ROLE_COLORS[form.role] || 'from-blue-500 to-violet-500'} text-white flex items-center justify-center font-bold text-lg shadow-lg`}>
+                <div className="bg-white rounded-xl p-4 flex items-center gap-3 border border-slate-200/60">
+                  <div className={`w-11 h-11 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold text-lg shadow-lg`}>
                     {form.name.charAt(0).toUpperCase()}
                   </div>
                   <div className="flex-1 min-w-0">
@@ -402,7 +373,7 @@ export default function Register() {
                     <input
                       type="text" value={form.login} onChange={e => set('login', e.target.value)}
                       placeholder="Придумайте логин"
-                      className="w-full pl-10 pr-4 py-3 glass-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400"
+                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-300 hover:border-slate-400 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400"
                       autoFocus
                     />
                   </div>
@@ -415,7 +386,7 @@ export default function Register() {
                     <input
                       type={showPassword ? 'text' : 'password'} value={form.password} onChange={e => set('password', e.target.value)}
                       placeholder="Придумайте пароль"
-                      className="w-full pl-10 pr-12 py-3 glass-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400"
+                      className="w-full pl-10 pr-12 py-3 bg-white border border-slate-300 hover:border-slate-400 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400"
                     />
                     <button type="button" onClick={() => setShowPassword(!showPassword)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
@@ -431,7 +402,7 @@ export default function Register() {
                     <input
                       type={showPassword ? 'text' : 'password'} value={form.confirmPassword} onChange={e => set('confirmPassword', e.target.value)}
                       placeholder="Повторите пароль"
-                      className="w-full pl-10 pr-4 py-3 glass-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400"
+                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-300 hover:border-slate-400 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400"
                     />
                   </div>
                   {form.password && form.confirmPassword && form.password === form.confirmPassword && (
@@ -440,7 +411,7 @@ export default function Register() {
                 </div>
 
                 <button type="submit" disabled={saving}
-                  className="w-full bg-[#2a5c4e] text-white py-3 rounded-full font-medium hover:bg-[#1e4a3d] transition-all flex items-center justify-center gap-2 disabled:opacity-50 mt-2">
+                  className="w-full bg-blue-600 text-white py-3 rounded-xl font-medium hover:bg-blue-700 transition-all flex items-center justify-center gap-2 disabled:opacity-50 mt-2">
                   {saving ? (
                     <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                   ) : (
@@ -455,7 +426,7 @@ export default function Register() {
           </form>
 
           {/* Link to login */}
-          <div className="text-center mt-6 pt-4 border-t border-slate-200/60">
+          <div className="text-center mt-6 pt-4 border-t border-slate-300">
             <p className="text-sm text-slate-500">
               Уже есть аккаунт?{' '}
               <button onClick={() => navigate('/login')} className="text-blue-600 font-medium hover:text-blue-700">
@@ -464,7 +435,6 @@ export default function Register() {
             </p>
           </div>
         </div>
-      </div>
-    </div>
+    </AuthShell>
   )
 }

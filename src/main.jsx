@@ -11,6 +11,8 @@ import SyncBanner from './components/SyncBanner'
 import TelegramBridge from './components/TelegramBridge'
 import App from './App'
 import { isTelegramLaunch, loadTelegramSdk, initWebApp } from './utils/telegramWebApp'
+import '@fontsource-variable/manrope/wght.css'
+import '@fontsource-variable/oswald/wght.css'
 import './index.css'
 
 function DataProviderWithUser({ children }) {

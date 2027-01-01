@@ -331,7 +331,7 @@ export default function StudentCabinet() {
           </p>
           <button
             onClick={() => navigate(`/contract/${unsignedPaymentId}`)}
-            className="w-full bg-gradient-to-r from-blue-600 to-violet-600 text-white py-3 rounded-xl font-medium hover:from-blue-700 hover:to-violet-700 transition-all flex items-center justify-center gap-2"
+            className="w-full bg-blue-600 text-white py-3 rounded-xl font-medium hover:bg-blue-700 transition-all flex items-center justify-center gap-2"
           >
             <PenTool size={18} /> Подписать договор
           </button>
@@ -342,7 +342,7 @@ export default function StudentCabinet() {
   }
 
   // ─── Progress circle SVG ───────────────────────────────────────
-  const ProgressCircle = ({ percentage, size = 56, strokeWidth = 4, color = '#3b82f6' }) => (
+  const ProgressCircle = ({ percentage, size = 56, strokeWidth = 4, color = '#8f6cf0' }) => (
     <div className="relative" style={{ width: size, height: size }}>
       <svg className="-rotate-90" viewBox="0 0 36 36" style={{ width: size, height: size }}>
         <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
@@ -364,7 +364,7 @@ export default function StudentCabinet() {
     <div className="min-h-screen pb-20 md:pb-8">
       {/* ─── Welcome Header ─────────────────────────────────────── */}
       {/* Negative margins match <main>'s padding (px-3 / sm:px-4 / md:p-6) */}
-      <div className="bg-gradient-to-br from-indigo-600 via-blue-600 to-purple-700 -mx-3 -mt-3 sm:-mx-4 sm:-mt-4 px-4 pt-8 pb-12 md:px-8 md:-mx-6 md:-mt-6 mb-0 relative overflow-hidden">
+      <div className="bg-[#0a090d] dark:bg-[#24212c] -mx-3 -mt-3 sm:-mx-4 sm:-mt-4 px-4 pt-8 pb-12 md:px-8 md:-mx-6 md:-mt-6 mb-0 relative overflow-hidden">
         <div className="absolute inset-0 opacity-20">
           <div className="absolute top-0 right-0 w-96 h-96 bg-white rounded-full blur-3xl -translate-y-1/2 translate-x-1/3" />
           <div className="absolute bottom-0 left-0 w-72 h-72 bg-blue-300 rounded-full blur-3xl translate-y-1/2 -translate-x-1/3" />
@@ -562,7 +562,7 @@ export default function StudentCabinet() {
                       <span className="text-xs font-bold text-blue-600">{pct}%</span>
                     </div>
                     <div className="w-full h-2 bg-white/80 rounded-full overflow-hidden mb-3">
-                      <div className="h-full bg-gradient-to-r from-blue-500 to-indigo-500 rounded-full transition-all" style={{ width: `${pct}%` }} />
+                      <div className="h-full bg-blue-500 rounded-full transition-all" style={{ width: `${pct}%` }} />
                     </div>
                     <div className="flex items-center justify-between">
                       <p className="text-xs text-slate-500">{prog.completed} / {prog.total} уроков</p>
@@ -748,7 +748,7 @@ export default function StudentCabinet() {
               return (
                 <div key={group.id} className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
                   {/* Course Header */}
-                  <div className="bg-gradient-to-r from-blue-600 to-indigo-600 p-6 text-white">
+                  <div className="bg-blue-600 p-6 text-white">
                     <div className="flex items-center justify-between">
                       <div>
                         <h3 className="text-xl font-bold">{group.course}</h3>
@@ -845,7 +845,7 @@ export default function StudentCabinet() {
                       <p className="text-sm font-semibold text-emerald-700 mb-3">Курс завершён! Поздравляем! 🎉</p>
                       <button
                         onClick={() => setShowCertificate({ courseName: group.course, schoolName: myBranch?.name })}
-                        className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-sm font-medium rounded-xl hover:from-purple-700 hover:to-indigo-700 transition-all shadow-lg shadow-purple-500/25">
+                        className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white text-sm font-medium rounded-xl hover:bg-blue-700 transition-all shadow-lg shadow-purple-500/25">
                         <Award size={16} /> Получить сертификат
                       </button>
                     </div>
@@ -871,7 +871,7 @@ export default function StudentCabinet() {
                   {gam.levelProgress.nextLevel ? (
                     <>
                       <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
-                        <div className="h-full bg-gradient-to-r from-amber-400 to-amber-500 rounded-full transition-all" style={{ width: `${gam.levelProgress.progressPercent}%` }} />
+                        <div className="h-full bg-amber-500 rounded-full transition-all" style={{ width: `${gam.levelProgress.progressPercent}%` }} />
                       </div>
                       <p className="text-xs text-slate-400 mt-1">
                         {gam.xp.total} / {gam.levelProgress.nextLevel.minXP} XP до Lv.{gam.levelProgress.nextLevel.level} {gam.levelProgress.nextLevel.title}
@@ -999,7 +999,7 @@ export default function StudentCabinet() {
             </div>
             {/* Online payment via Payme */}
             {debt > 0 && payConfig?.payme?.enabled && myStudent && (
-              <div className="bg-gradient-to-r from-cyan-500 to-blue-500 rounded-2xl p-5 text-white">
+              <div className="bg-blue-500 rounded-2xl p-5 text-white">
                 <div className="flex flex-col md:flex-row md:items-center gap-4">
                   <div className="flex-1">
                     <p className="font-bold text-lg mb-0.5">💳 Оплатить онлайн через Payme</p>
@@ -1051,7 +1051,7 @@ export default function StudentCabinet() {
                   <span className="text-sm font-bold text-slate-700">{Math.round((totalPaid / coursePrice) * 100)}%</span>
                 </div>
                 <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
-                  <div className="h-full bg-gradient-to-r from-emerald-400 to-emerald-500 rounded-full transition-all" style={{ width: `${Math.min(100, (totalPaid / coursePrice) * 100)}%` }} />
+                  <div className="h-full bg-emerald-500 rounded-full transition-all" style={{ width: `${Math.min(100, (totalPaid / coursePrice) * 100)}%` }} />
                 </div>
               </div>
             )}
@@ -1357,7 +1357,7 @@ export default function StudentCabinet() {
         className={`fixed bottom-safe right-4 md:right-6 w-14 h-14 rounded-full shadow-lg shadow-violet-500/30 flex items-center justify-center text-white transition-all z-40 ${
           aiChatOpen
             ? 'bg-slate-600 hover:bg-slate-700 rotate-90'
-            : 'bg-gradient-to-br from-violet-600 to-blue-600 hover:scale-105'
+            : 'bg-blue-600 hover:scale-105'
         }`}
       >
         {aiChatOpen ? <X size={22} /> : <Bot size={24} />}

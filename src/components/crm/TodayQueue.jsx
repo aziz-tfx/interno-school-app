@@ -5,7 +5,7 @@
 
 import { useState, useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, Hand, CheckCircle2, CreditCard, MessageCircle } from 'lucide-react'
+import { Check, Hand, CreditCard, MessageCircle } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useData } from '../../contexts/DataContext'
 import { crm, sourceMeta, ago, formatDue, formatDateTime, formatSum, isPostpay, formatDay, DUE_TEXT, taskText } from '../../backend/crm'
@@ -15,7 +15,7 @@ import { normalizePhone } from '../../utils/phone'
 import { tr as t } from '../../i18n'
 import { toast } from '../Toaster'
 import { useLive, useMinute } from './useLive'
-import { Spinner, Failed, Stale, CallButton, WriteButton } from './common'
+import { SkeletonRows, Empty, Failed, Stale, CallButton, WriteButton } from './common'
 import { NextTaskDialog } from './TaskDialogs'
 
 const LATE_MIN = 15 // a new request nobody answered for this long is red
@@ -47,7 +47,7 @@ export default function TodayQueue({ live, who = 'me', onOpenLead, onPayment, wi
     [showMoney, students, payments, user, branches]
   )
 
-  if (!data) return error ? <Failed error={error} onRetry={reload} /> : <Spinner />
+  if (!data) return error ? <Failed error={error} onRetry={reload} /> : <SkeletonRows />
   const { canWrite } = data
   // debts the CRM has already set a task for are not listed twice
   const tasked = new Set([...data.overdue.items, ...data.today.items].filter(x => isPostpay(x.lead)).map(x => x.lead.studentId))
@@ -128,7 +128,7 @@ export default function TodayQueue({ live, who = 'me', onOpenLead, onPayment, wi
           {!past && <><CallButton contact={i.lead.contact} /><WriteButton contact={i.lead.contact} source={i.lead.source} chats={i.lead.chats} /></>}
           {canWrite && (past ? ['came', 'missed'] : ['confirmed']).map(s => (
             <button key={s} type="button" disabled={busy === i.bookingId} onClick={() => confirm(i, s)}
-              className={`inline-flex items-center justify-center rounded-lg text-xs font-medium px-2.5 py-2 max-md:flex-1 disabled:opacity-50 ${s === 'missed' ? 'bg-red-50 text-red-700 hover:bg-red-100' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}>{t(`crm.lessons.do.${s}`)}</button>
+              className={`inline-flex items-center justify-center rounded-lg text-xs font-medium px-2.5 py-2 max-md:flex-1 disabled:opacity-50 ${s === 'missed' ? 'border border-red-200 text-red-700 hover:border-red-600' : 'border border-emerald-300 text-emerald-700 hover:border-emerald-600'}`}>{t(`crm.lessons.do.${s}`)}</button>
           ))}
         </Row>
       )
@@ -152,14 +152,10 @@ export default function TodayQueue({ live, who = 'me', onOpenLead, onPayment, wi
     <div className="crm space-y-3">
       <Stale error={error} onRetry={reload} />
       {groups.length === 0 ? (
-        <div className="glass-card rounded-2xl p-10 text-center">
-          <CheckCircle2 size={30} className="mx-auto text-emerald-500 mb-2" />
-          <p className="text-sm font-medium text-slate-700">{t('crm.today.empty')}</p>
-          <p className="text-xs text-slate-500 mt-1">{t('crm.today.empty_hint')}</p>
-        </div>
+        <div className="glass-card"><Empty title={t('crm.today.empty')} hint={t('crm.today.empty_hint')} /></div>
       ) : (
-        <div className="glass-card rounded-2xl overflow-hidden" data-testid="today-queue">
-          {groups.map(([id, total, rows]) => <Group key={id} id={id} total={total} rows={rows} />)}
+        <div className="glass-card overflow-hidden" data-testid="today-queue">
+          {groups.map(([id, total, rows], i) => <Group key={id} id={id} total={total} rows={rows} i={i} />)}
         </div>
       )}
       {dialog && (
@@ -180,7 +176,7 @@ const contactOf = (student) => {
 function PayButton({ onClick }) {
   return (
     <button type="button" onClick={onClick}
-      className="inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-medium px-2.5 py-2 max-md:flex-1 bg-emerald-600 text-white hover:bg-emerald-700">
+      className="inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-medium px-2.5 py-2 max-md:flex-1 inked hover:opacity-85">
       <CreditCard size={14} /> {t('crm.pay')}
     </button>
   )
@@ -189,20 +185,26 @@ function PayButton({ onClick }) {
 function DoneButton({ busy, onClick }) {
   return (
     <button type="button" disabled={busy} onClick={onClick}
-      className="inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-medium px-2.5 py-2 max-md:flex-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 disabled:opacity-50">
+      className="inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-medium px-2.5 py-2 max-md:flex-1 border border-slate-200 text-slate-800 hover:border-emerald-600 hover:text-emerald-700 disabled:opacity-50">
       <Check size={14} /> {t('crm.done')}
     </button>
   )
 }
 
-const HEAD = { missed: 'text-red-600', messages: 'text-red-600', leads: 'text-red-600', overdue: 'text-red-600', payments: 'text-amber-700', today: 'text-amber-700', idle: 'text-slate-500', lessons: 'text-amber-700', returns: 'text-slate-500' }
+// red is for what is already late; the rest is ink
+const HEAD = { missed: 'text-red-600', messages: 'text-red-600', leads: 'text-red-600', overdue: 'text-red-600', payments: 'text-slate-900', today: 'text-slate-900', idle: 'text-slate-400', lessons: 'text-slate-900', returns: 'text-slate-400' }
 
-function Group({ id, total, rows }) {
+/** The count stands large at the left, its rows run at the right. */
+function Group({ id, total, rows, i }) {
   const [all, setAll] = useState(false)
   const shown = all ? rows : rows.slice(0, FIRST)
   return (
-    <section className="border-b border-slate-100 last:border-0" data-group={id}>
-      <h3 className={`px-3 md:px-4 pt-3 pb-1 text-xs font-semibold ${HEAD[id]}`}>{t(`crm.today.group.${id}`)} · {total}</h3>
+    <section className="rise border-b border-slate-200 last:border-0 lg:grid lg:grid-cols-[200px_minmax(0,1fr)]" style={{ '--i': i }} data-group={id}>
+      <h3 className="px-4 pt-4 max-lg:pb-1 lg:py-4 flex items-baseline gap-2.5 lg:block lg:border-r border-slate-100">
+        <span className={`display block text-3xl lg:text-[2.75rem] ${HEAD[id]}`}>{total}</span>
+        <span className="text-sm text-slate-700 lg:block lg:mt-1.5 lg:leading-snug text-balance">{t(`crm.today.group.${id}`)}</span>
+      </h3>
+      <div className="min-w-0 lg:py-1.5">
       <ul className="divide-y divide-slate-100">{shown}</ul>
       {rows.length > shown.length && (
         <button type="button" onClick={() => setAll(true)} className="px-3 md:px-4 py-2 text-xs font-medium text-blue-600 hover:text-blue-700">
@@ -210,15 +212,16 @@ function Group({ id, total, rows }) {
         </button>
       )}
       {all && total > rows.length && <p className="px-3 md:px-4 py-2 text-xs text-slate-500">{t('crm.today.shown_of', { n: rows.length, total })}</p>}
+      </div>
     </section>
   )
 }
 
 function Row({ when, tone, name, what, owner, lead, onOpen, children }) {
   return (
-    <li className="flex flex-col gap-2 px-3 py-2.5 md:flex-row md:items-center md:gap-4 md:px-4 md:py-2 hover:bg-white/50">
+    <li className="flex flex-col gap-2 px-4 py-3 md:flex-row md:items-center md:gap-4 md:py-2.5 hover:bg-slate-50">
       <div className="flex-1 min-w-0 md:flex md:items-baseline md:gap-4">
-        <span className={`block md:w-28 md:shrink-0 text-xs ${tone}`}>{when}</span>
+        <span className={`block md:w-24 md:shrink-0 text-xs tabular-nums ${tone}`}>{when}</span>
         <span className="block min-w-0 md:w-48 md:shrink-0 truncate text-sm font-medium text-slate-900">
           {lead && onOpen
             ? <button type="button" onClick={() => onOpen(lead.id)} className="max-w-full truncate hover:text-blue-700 hover:underline align-bottom">{name}</button>

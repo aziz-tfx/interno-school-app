@@ -7,7 +7,7 @@ import { useState, useEffect, useRef } from 'react'
 import { Search, Instagram, Send, X, MessageCircle } from 'lucide-react'
 import { crm, ago, dataName } from '../../backend/crm'
 import { tr as t } from '../../i18n'
-import { useCrm, Spinner, Failed, Stale } from './common'
+import { useCrm, Spinner, Failed, Stale, Empty } from './common'
 import { useLive, useMinute } from './useLive'
 import ChatView from './ChatView'
 
@@ -40,7 +40,7 @@ export default function CrmChats({ params, onParams, onOpenLead, onOpenContact, 
   }
   const open = (id) => onParams({ chat: id }, { replace: !!chatId })
   return (
-    <div className="flex-1 min-h-0 glass-card rounded-2xl overflow-hidden flex max-md:-mx-1" data-testid="chats">
+    <div className="flex-1 min-h-0 glass-card overflow-hidden flex max-md:-mx-1" data-testid="chats">
       <aside className={`w-full md:w-72 lg:w-80 md:shrink-0 md:border-r border-slate-200 flex flex-col min-h-0 ${chatId ? 'max-md:hidden' : ''}`}>
         <ChatList {...{ tab, channel, q, chatId, isOwner }} onTab={setTab} onOpen={open}
           onSearch={(v) => onParams({ q: v }, { replace: true })} onChannel={(v) => onParams({ channel: v }, { replace: true })} />
@@ -48,8 +48,8 @@ export default function CrmChats({ params, onParams, onOpenLead, onOpenContact, 
       {chatId ? (
         <ChatView key={chatId} chatId={chatId} canWrite={can.write} refreshKey={refreshKey} {...{ onOpenLead, onOpenContact, onChanged }} onClose={() => onParams({ chat: null }, { replace: true })} />
       ) : (
-        <div className="flex-1 hidden md:flex flex-col items-center justify-center gap-2 text-slate-500 text-sm">
-          <MessageCircle size={28} className="text-slate-400" /> {t('crm.chat.choose')}
+        <div className="flex-1 hidden md:flex flex-col items-center justify-center">
+          <Empty title={t('crm.chat.choose')} />
         </div>
       )}
     </div>
@@ -86,19 +86,19 @@ function ChatList({ tab, channel, q, chatId, isOwner, onTab, onOpen, onSearch, o
   const number = { mine: counts?.mine, waiting: counts?.waiting }
   return (
     <>
-      <div className="shrink-0 p-2.5 space-y-2 border-b border-slate-200">
-        <div role="tablist" className="flex gap-1">
+      <div className="shrink-0 px-3 pb-3 space-y-3 border-b border-slate-200">
+        <div role="tablist" className="tabline flex gap-5 -mx-3 px-3">
           {TABS.map(id => (
             <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => onTab(id)}
-              className={`flex-1 h-9 px-2 rounded-xl text-sm whitespace-nowrap ${tab === id ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-600 hover:bg-white/70'}`}>
-              {t(`crm.chat.tab.${id}`)}{number[id] > 0 && <span className={`ml-1 text-xs ${tab === id ? '' : 'text-red-600 font-medium'}`}>{number[id]}</span>}
+              className="tab">
+              {t(`crm.chat.tab.${id}`)}{number[id] > 0 && <span className={`text-xs ${id === 'waiting' ? 'text-red-600 font-medium' : 'text-slate-500'}`}>{number[id]}</span>}
             </button>
           ))}
         </div>
         <div className="flex gap-1.5">
           <SearchBox value={q} onSearch={onSearch} />
           <select value={channel} onChange={e => onChannel(e.target.value)} aria-label={t('crm.chat.channel')}
-            className="w-32 shrink-0 h-9 px-2 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            className="w-32 shrink-0 h-9 px-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
             <option value="">{t('crm.chat.any_channel')}</option>
             <option value="instagram">Instagram</option>
             <option value="telegram">Telegram</option>
@@ -107,7 +107,7 @@ function ChatList({ tab, channel, q, chatId, isOwner, onTab, onOpen, onSearch, o
       </div>
       {data && error && <div className="p-2"><Stale error={error} onRetry={reload} /></div>}
       {!data ? (error ? <Failed error={error} onRetry={reload} /> : <Spinner />) : data.items.length === 0 ? (
-        <p className="text-sm text-slate-500 text-center px-6 py-12">{t(q || channel ? 'crm.chat.nothing_found' : tab === 'waiting' ? 'crm.chat.none_waiting' : isOwner ? 'crm.chat.none_owner' : 'crm.chat.none')}</p>
+        <p className="text-sm text-slate-500 text-center text-pretty px-6 py-12">{t(q || channel ? 'crm.chat.nothing_found' : tab === 'waiting' ? 'crm.chat.none_waiting' : isOwner ? 'crm.chat.none_owner' : 'crm.chat.none')}</p>
       ) : (
         <ul className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-100">
           {data.items.map(c => <ChatRow key={c.id} c={c} active={c.id === chatId} onOpen={() => onOpen(c.id)} />)}
@@ -125,7 +125,7 @@ function ChatRow({ c, active, onOpen }) {
   return (
     <li>
       <button type="button" onClick={onOpen} aria-current={active ? 'true' : undefined} data-chat={c.id}
-        className={`w-full text-left px-3 py-2.5 flex gap-2.5 border-l-2 ${active ? 'bg-blue-50 border-blue-600' : 'border-transparent hover:bg-white/60'}`}>
+        className={`w-full text-left px-3 py-2.5 flex gap-2.5 ${active ? 'bg-blue-50' : 'hover:bg-slate-50'}`}>
         <ChannelIcon type={c.channel.type} size={17} className="mt-0.5" />
         <span className="flex-1 min-w-0">
           <span className="flex items-baseline gap-2">
@@ -157,7 +157,7 @@ function SearchBox({ value, onSearch }) {
     <label className="relative flex-1 min-w-0">
       <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
       <input value={text} onChange={e => setText(e.target.value)} placeholder={t('crm.chat.find')} title={t('crm.chat.search')} aria-label={t('crm.chat.search')}
-        className="w-full h-9 pl-8 pr-7 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        className="w-full h-9 pl-8 pr-7 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
       {text && <button type="button" onClick={() => setText('')} aria-label={t('crm.chat.clear')} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"><X size={14} /></button>}
     </label>
   )

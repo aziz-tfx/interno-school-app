@@ -21,7 +21,7 @@ export default function ReturnBlock({ lead, stage, isReturn, canWrite, onMove, o
   if (!r && !lead.continuedBy) return null
   const about = r && [courses.find(c => c.id === r.courseId)?.name, r.amount > 0 && formatSum(r.amount)].filter(Boolean).join(' · ')
   return (
-    <div className="rounded-xl bg-white/70 border border-slate-200 p-3 space-y-2.5" data-testid="return-block">
+    <div className="rounded-xl bg-white border border-slate-200 p-3 space-y-2.5" data-testid="return-block">
       {r && (
         <>
           <div>

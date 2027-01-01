@@ -92,10 +92,10 @@ export default function DealCard({ leadId, panel = false, reloadKey, onClose, on
   )
 
   const head = (children) => (
-    <header className="shrink-0 px-3 md:px-5 pt-3 pb-2.5 border-b border-slate-200 space-y-2.5">{children}</header>
+    <header className="shrink-0 px-4 md:px-6 pt-4 pb-3 border-b border-slate-200 space-y-3.5">{children}</header>
   )
   const back = (
-    <button type="button" onClick={onClose} aria-label={t(panel ? 'crm.close' : 'crm.back')} title={t(panel ? 'crm.close' : 'crm.back')} className="shrink-0 p-2 -ml-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-white/70">
+    <button type="button" onClick={onClose} aria-label={t(panel ? 'crm.close' : 'crm.back')} title={t(panel ? 'crm.close' : 'crm.back')} className="shrink-0 p-2 -ml-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100">
       {panel ? <X size={20} className="max-md:hidden" /> : null}
       <ArrowLeft size={20} className={panel ? 'md:hidden' : ''} />
     </button>
@@ -157,8 +157,8 @@ export default function DealCard({ leadId, panel = false, reloadKey, onClose, on
           <div className="flex flex-wrap md:flex-nowrap items-center gap-x-2 gap-y-2.5">
             {back}
             <div className="flex-1 min-w-0">
-              <h2 className="text-base md:text-lg font-bold text-slate-900 truncate leading-tight">{name}</h2>
-              <p className="text-xs text-slate-500 truncate">
+              <h2 className="display text-[1.375rem] md:text-[1.75rem] text-slate-900 truncate pt-0.5">{name}</h2>
+              <p className="text-xs text-slate-500 truncate mt-1 tabular-nums">
                 {contact?.phones?.[0] && <button type="button" onClick={() => copy(`+${contact.phones[0]}`)} title={t('crm.copy')} className="hover:text-slate-900">{formatPhone(contact.phones[0])}</button>}
                 {contact?.phones?.[0] && ' · '}{lead.source && `${sourceMeta(lead.source).label} · `}{formatDateTime(lead.createdAt)}
               </p>
@@ -167,12 +167,12 @@ export default function DealCard({ leadId, panel = false, reloadKey, onClose, on
               <CallButton contact={contact} look="head" />
               <WriteButton contact={contact} source={lead.source} look="head" chats={chats} />
               {pay && !plan && (
-                <button type="button" onClick={pay} className="inline-flex items-center justify-center gap-1.5 rounded-xl text-sm font-medium px-3.5 py-2 max-md:flex-1 max-md:px-2 bg-emerald-600 text-white hover:bg-emerald-700">
+                <button type="button" onClick={pay} className="inline-flex items-center justify-center gap-1.5 rounded-xl text-sm font-medium px-3.5 py-2 max-md:flex-1 max-md:px-2 inked hover:opacity-85">
                   <CreditCard size={16} className="shrink-0" /> <span>{t('crm.pay')}</span>
                 </button>
               )}
             </div>
-            <Popover button={<MoreHorizontal size={20} />} buttonProps={{ 'aria-label': t('crm.more_actions'), title: t('crm.more_actions'), className: 'shrink-0 p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-white/70' }}>
+            <Popover button={<MoreHorizontal size={20} />} buttonProps={{ 'aria-label': t('crm.more_actions'), title: t('crm.more_actions'), className: 'shrink-0 p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100' }}>
               {close => (
                 <>
                   {panel && <button type="button" className={menuItem} onClick={() => { close(); onOpenPage(lead.id) }}><Maximize2 size={15} /> {t('crm.open_page')}</button>}
@@ -188,23 +188,23 @@ export default function DealCard({ leadId, panel = false, reloadKey, onClose, on
             )}
             <StageStrip pipeline={pipeline} lead={lead} stage={stage} disabled={!can.write} locked={(s) => !!stageLocked?.(lead, s)} onMove={move} onPick={() => onPickStage(lead)} />
           </div>
-          <div role="tablist" className="md:hidden flex gap-1 bg-slate-100 rounded-xl p-1">
+          <div role="tablist" className="md:hidden flex gap-5 -mb-3">
             {TABS.map(id => (
               <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
-                className={`flex-1 py-2 text-sm rounded-lg ${tab === id ? 'bg-white text-slate-900 font-medium shadow-sm' : 'text-slate-500'}`}>{t(`crm.block.${id}`)}</button>
+                className="tab">{t(`crm.block.${id}`)}</button>
             ))}
           </div>
         </>
       )}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 md:px-5 py-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 md:px-6 py-5">
         {error && <div className="mb-3"><Stale error={error} onRetry={reload} /></div>}
-        <div className={`grid gap-x-6 gap-y-5 items-start md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] md:grid-rows-[auto_1fr] ${panel ? '' : 'lg:grid-cols-[minmax(0,280px)_minmax(0,1fr)_minmax(0,300px)] lg:grid-rows-1'}`}>
+        <div className={`grid gap-x-8 gap-y-6 items-start md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] md:grid-rows-[auto_1fr] ${panel ? '' : 'lg:grid-cols-[minmax(0,280px)_minmax(0,1fr)_minmax(0,300px)] lg:grid-rows-1'}`}>
           {TABS.map(id => (
             <section key={id} data-block={id} aria-label={t(`crm.block.${id}`)} className={`min-w-0 space-y-3 ${tab === id ? '' : 'max-md:hidden'} ${
               id === 'history' ? `md:col-start-2 md:row-start-1 md:row-span-2 ${panel ? '' : 'lg:row-span-1'}`
                 : id === 'about' ? `md:col-start-1 md:row-start-2 ${panel ? '' : 'lg:row-start-1'}`
                   : `md:col-start-1 md:row-start-1 ${panel ? '' : 'lg:col-start-3'}`}`}>
-              <h3 className="max-md:hidden text-sm font-semibold text-slate-900">{t(`crm.block.${id}`)}</h3>
+              <h3 className="max-md:hidden display text-lg text-slate-900">{t(`crm.block.${id}`)}</h3>
               {blocks[id]}
             </section>
           ))}
@@ -232,22 +232,22 @@ function StageStrip({ pipeline, lead, stage, disabled, locked, onMove, onPick })
   return (
     <>
       <button type="button" onClick={onPick} disabled={disabled || fixed} title={fixed ? t('crm.pay.stage_locked') : undefined}
-        className="md:hidden flex-1 min-w-0 flex items-center gap-2 px-3 py-2 rounded-xl text-sm bg-white/70 border border-slate-200 text-slate-800">
+        className="md:hidden flex-1 min-w-0 flex items-center gap-2 px-3 py-2 rounded-xl text-sm bg-white border border-slate-200 text-slate-800">
         <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: stage?.color || '#94a3b8' }} />
         <span className="flex-1 min-w-0 truncate text-left"><span className="text-slate-500">{t('crm.stage')}: </span>{dataName(stage?.name) || '—'}</span>
         {!fixed && <ChevronDown size={16} className="shrink-0 text-slate-400" />}
       </button>
-      <div ref={strip} role="group" aria-label={t('crm.stages')} title={fixed ? t('crm.pay.stage_locked') : undefined} className="max-md:hidden flex-1 min-w-0 flex gap-1 overflow-x-auto no-scrollbar">
+      {/* the deal's way drawn as a dimension line: a tick per stage */}
+      <div ref={strip} role="group" aria-label={t('crm.stages')} title={fixed ? t('crm.pay.stage_locked') : undefined} className="max-md:hidden flex-1 min-w-0 flex overflow-x-auto no-scrollbar -mb-px">
         {pipeline.stages.map((s, i) => {
           const now = s.id === lead.stageId
           const passed = i < at && s.kind === 'open' && stage?.kind !== 'lost'
-          const tone = now ? 'text-white border-transparent font-medium'
-            : passed ? 'bg-blue-50 text-blue-700 border-transparent'
-              : `bg-white/70 border-slate-200 ${locked(s) ? '' : 'hover:bg-white'} ${s.kind === 'won' ? 'text-emerald-700' : s.kind === 'lost' ? 'text-red-600' : 'text-slate-600'}`
+          const tone = now ? 'text-slate-900 font-semibold' : passed ? 'text-slate-900' : s.kind === 'lost' ? 'text-red-600' : 'text-slate-500'
           return (
             <button key={s.id} type="button" disabled={disabled || now || locked(s)} aria-current={now ? 'step' : undefined} onClick={() => onMove(s)}
-              className={`flex-1 shrink-0 whitespace-nowrap px-2.5 py-1.5 !rounded-md text-xs border transition-colors ${tone}`}
-              style={now ? { background: s.color || '#6161ff' } : undefined}>
+              className={`step group/step flex-1 shrink-0 whitespace-nowrap text-left pr-4 pt-0.5 text-xs ${passed ? 'is-passed' : ''} ${tone}`}
+              style={now ? { '--step': s.color || 'var(--accent)' } : undefined}>
+              <span className="step-line" aria-hidden="true" />
               {dataName(s.name)}
             </button>
           )
@@ -288,18 +288,18 @@ function NextBlock({ lead, stage, openTasks, student, staff, me, can, people, pl
       )}
 
       {openTasks.length === 0 && !form && !plan && (
-        <p className={`text-sm rounded-xl px-3 py-2 ${stage?.kind === 'open' ? 'text-red-600 bg-red-50' : 'text-slate-500 bg-white/50'}`}>{t('crm.no_task')}</p>
+        <p className={`text-sm rounded-xl px-3 py-2 ${stage?.kind === 'open' ? 'text-slate-800 border border-dashed border-slate-300' : 'text-slate-500 bg-slate-50'}`}>{t('crm.no_task')}</p>
       )}
       {openTasks.map(x => {
         const due = dueState(x.dueAt)
         return (
-          <div key={x.id} className="flex items-start gap-2 rounded-xl bg-white/70 border border-slate-200 p-3">
+          <div key={x.id} className="flex items-start gap-2 rounded-xl bg-white border border-slate-200 p-3">
             <div className="flex-1 min-w-0">
               <p className="text-sm text-slate-800 [overflow-wrap:anywhere]">{taskText(x.text)}</p>
               <p className="text-xs text-slate-500 mt-0.5"><span className={DUE_TEXT[due]} title={t(`crm.due.${due}`)}>{formatDue(x.dueAt)}</span> · {people[x.assigneeId]?.name || '—'}</p>
             </div>
             {(can.write || x.assigneeId === me) && (
-              <button type="button" onClick={() => onFinish(x)} className="shrink-0 inline-flex items-center gap-1 rounded-lg text-xs font-medium px-2.5 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"><Check size={14} /> {t('crm.done')}</button>
+              <button type="button" onClick={() => onFinish(x)} className="shrink-0 inline-flex items-center gap-1 rounded-lg text-xs font-medium px-2.5 py-2 border border-slate-200 text-slate-800 hover:border-emerald-600 hover:text-emerald-700"><Check size={14} /> {t('crm.done')}</button>
             )}
           </div>
         )
@@ -370,7 +370,7 @@ function HistoryBlock({ lead, activities, studentPayments, allStages, people, ca
         <div className="space-y-2">
           <textarea value={note} onChange={e => setNote(e.target.value)} rows={2} maxLength={5000} aria-label={t('crm.note.add')} placeholder={t('crm.note.placeholder')}
             onKeyDown={e => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && add()}
-            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm resize-y focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm resize-y" />
           {noteError && <p role="alert" className="text-xs text-red-600">{t('crm.not_saved')}: {noteError}</p>}
           {note.trim() && (
             <div className="flex justify-end">
@@ -383,7 +383,7 @@ function HistoryBlock({ lead, activities, studentPayments, allStages, people, ca
         <div className="flex flex-wrap gap-1.5">
           {['', ...kinds].map(k => (
             <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}
-              className={`px-2.5 py-1.5 rounded-lg text-xs ${kind === k ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-500 hover:text-slate-800 hover:bg-white/70'}`}>{t(`crm.kind.${k || 'all'}`)}</button>
+              className={`px-2.5 py-1.5 rounded-lg text-xs border ${kind === k ? 'inked border-transparent' : 'border-slate-200 text-slate-600 hover:border-slate-400'}`}>{t(`crm.kind.${k || 'all'}`)}</button>
           ))}
         </div>
       )}

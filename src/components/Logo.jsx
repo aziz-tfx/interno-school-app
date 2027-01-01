@@ -9,10 +9,10 @@
  */
 export default function Logo({ size = 'md', variant = 'dark', className = '' }) {
   const sizes = {
-    sm:  { width: 'w-28' },
-    md:  { width: 'w-40' },
-    lg:  { width: 'w-52' },
-    xl:  { width: 'w-64' },
+    sm:  { width: 'w-20' },
+    md:  { width: 'w-28' },
+    lg:  { width: 'w-36' },
+    xl:  { width: 'w-44' },
   }
 
   const s = sizes[size] || sizes.md
@@ -20,7 +20,7 @@ export default function Logo({ size = 'md', variant = 'dark', className = '' }) 
   // The source SVG is white. 'dark' inverts it to ink for light surfaces,
   // 'light' keeps it white, 'auto' follows the app theme (see index.css).
   const variantClass = {
-    dark: '[filter:invert(1)_brightness(0.75)]',
+    dark: '[filter:invert(1)]',
     light: '',
     auto: 'logo-auto',
   }[variant] ?? ''
@@ -28,7 +28,7 @@ export default function Logo({ size = 'md', variant = 'dark', className = '' }) 
   return (
     <div className={`flex items-center justify-center ${className}`}>
       <img
-        src="/logo.svg"
+        src="/wordmark.svg"
         alt="INTERNO"
         className={`${s.width} h-auto object-contain ${variantClass}`}
       />

@@ -14,14 +14,58 @@ import { usePhone, dial as dialHere } from '../../phone/store'
 export const CrmContext = createContext(null)
 export const useCrm = () => useContext(CrmContext)
 
-export const inputCls = 'w-full px-3 py-2 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
+export const inputCls = 'w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none'
 export const primaryBtn = 'inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40'
-export const quietBtn = 'inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-sm text-slate-700 bg-white/70 border border-slate-200 hover:bg-white disabled:opacity-40'
+export const quietBtn = 'inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-sm text-slate-800 bg-white border border-slate-200 hover:border-slate-400 disabled:opacity-40'
 
 export function Spinner({ className = 'py-16' }) {
   return (
     <div className={`flex items-center justify-center ${className}`} role="status" aria-label={t('crm.loading')}>
       <Loader size={22} className="animate-spin text-slate-400" />
+    </div>
+  )
+}
+
+/**
+ * The title of a screen with its controls at the right.
+ * @param mark  the one figure of the screen: on the lime tape beside the title
+ * @param quiet  the title is only for screen readers on phones: the tab above says the same
+ */
+export function PageHead({ title, mark, sub, quiet, children, className = '' }) {
+  return (
+    <header className={`shrink-0 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 ${className}`}>
+      <div className={`min-w-0 ${quiet ? 'max-md:sr-only' : ''}`}>
+        <h1 className="display text-[1.875rem] md:text-[2.5rem] text-slate-900">
+          {title}{mark > 0 && <> <span className="tape tabular-nums">{mark}</span></>}
+        </h1>
+        {sub && <p className="text-sm text-slate-500 mt-1.5">{sub}</p>}
+      </div>
+      {children}
+    </header>
+  )
+}
+
+/** Nothing to show: said plainly. */
+export function Empty({ title, hint, children, className = '' }) {
+  return (
+    <div className={`flex flex-col items-center text-center px-6 py-16 ${className}`}>
+      <span className="w-2.5 h-2.5 mb-5 bg-lime-400 ring-1 ring-slate-900/10" aria-hidden="true" />
+      <p className="text-base font-semibold text-slate-900 max-w-md text-balance">{title}</p>
+      {hint && <p className="text-sm text-slate-500 mt-2.5 max-w-md text-pretty">{hint}</p>}
+      {children && <div className="mt-5">{children}</div>}
+    </div>
+  )
+}
+
+/** Rows while a list is loading. */
+export function SkeletonRows({ n = 6 }) {
+  return (
+    <div role="status" aria-label={t('crm.loading')} className="glass-card divide-y divide-slate-100">
+      {Array.from({ length: n }, (_, i) => (
+        <div key={i} className="flex items-center gap-5 px-4 py-4">
+          <span className="skeleton h-3 w-16" /><span className="skeleton h-3 w-40 max-w-[30%]" /><span className="skeleton h-3 flex-1" style={{ maxWidth: `${60 - (i % 3) * 12}%` }} />
+        </div>
+      ))}
     </div>
   )
 }
@@ -92,7 +136,7 @@ export function Popover({ button, buttonProps, children, width = 224, align = 'e
       </button>
       {box && createPortal(
         <div ref={menu} data-popover style={place} onClick={e => e.stopPropagation()}
-          className="crm fixed z-[60] max-h-[55vh] overflow-y-auto rounded-xl bg-white shadow-xl border border-slate-200 p-1.5">
+          className="crm fixed z-[60] max-h-[55vh] overflow-y-auto rounded-xl bg-white shadow-xl border border-slate-200 p-1.5 animate-[pageIn_140ms_ease-out]">
           {children(close)}
         </div>, document.body)}
     </>
@@ -113,7 +157,7 @@ export function CallButton({ contact, look = 'row' }) {
   const [dialing, setDialing] = useState(false)
   const { ext, call } = usePhone()
   const phone = contact?.phones?.[0]
-  const cls = `${ACTION[look]} ${look === 'head' ? 'bg-blue-600 text-white hover:bg-blue-700' : 'bg-blue-50 text-blue-700 hover:bg-blue-100'}`
+  const cls = `${ACTION[look]} ${look === 'head' ? 'bg-blue-600 text-white hover:bg-blue-700' : 'bg-white border border-slate-200 text-slate-800 hover:border-blue-600 hover:text-blue-700'}`
   const body = <><Phone size={look === 'head' ? 16 : 14} className="shrink-0" /> <span>{t('crm.call')}</span></>
   if (!phone) return <button type="button" disabled title={t('crm.no_phone')} className={`${cls} opacity-40`}>{body}</button>
   if (ext) return <button type="button" disabled={!!call} onClick={(e) => { e.stopPropagation(); dialHere(phone) }} title={formatPhone(phone)} className={`${cls} disabled:opacity-50`}>{body}</button>
@@ -136,7 +180,7 @@ export function CallButton({ contact, look = 'row' }) {
 export function WriteButton({ contact, source, look = 'row', chats = [] }) {
   const own = chats.map(c => ({ id: c.id, to: `/crm/chats?chat=${c.id}`, label: `${t('crm.chat.in_crm')} · ${c.channel.name}` }))
   const links = own.length ? own : writeLinks(contact, source)
-  const cls = `${ACTION[look]} bg-white/70 border border-slate-200 text-slate-700 hover:bg-white`
+  const cls = `${ACTION[look]} bg-white border border-slate-200 text-slate-800 hover:border-slate-400`
   const body = <><MessageCircle size={look === 'head' ? 16 : 14} className="shrink-0" /> <span>{t('crm.write')}</span></>
   if (!links.length) return <button type="button" disabled title={t('crm.no_messenger')} className={`${cls} opacity-40`}>{body}</button>
   if (links.length === 1) {
@@ -162,5 +206,5 @@ export function NavTabs({ ready, children, ...rest }) {
     const left = now.offsetLeft - row.current.offsetLeft
     if (left < row.current.scrollLeft || left + now.offsetWidth > row.current.scrollLeft + row.current.clientWidth) row.current.scrollTo({ left: left - 40 })
   }, [pathname, search, ready])
-  return <div ref={row} {...rest} className="flex-1 min-w-0 flex gap-0.5 overflow-x-auto no-scrollbar">{children}</div>
+  return <div ref={row} {...rest} className="flex-1 min-w-0 flex gap-5 overflow-x-auto no-scrollbar">{children}</div>
 }

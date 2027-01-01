@@ -384,7 +384,7 @@ export default function LMSCourseView() {
                   />
                   <path
                     d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                    fill="none" stroke={isCompleted ? '#10b981' : '#3b82f6'}
+                    fill="none" stroke={isCompleted ? '#10b981' : '#8f6cf0'}
                     strokeWidth="2.5" strokeDasharray={`${progressPercent}, 100`}
                     strokeLinecap="round"
                   />

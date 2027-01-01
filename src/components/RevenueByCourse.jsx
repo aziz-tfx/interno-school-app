@@ -129,7 +129,7 @@ export default function RevenueByCourse({
           <div className="flex items-center gap-1 bg-slate-100 rounded-lg p-1">
             {[['month', 'Месяц'], ['year', 'Год']].map(([k, l]) => (
               <button key={k} type="button" onClick={() => setMode(k)}
-                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${mode === k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
+                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${mode === k ? 'inked' : 'text-slate-500 hover:text-slate-700'}`}>
                 {l}
               </button>
             ))}

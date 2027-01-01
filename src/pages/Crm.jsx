@@ -25,7 +25,7 @@ import { missingStageFields } from '../utils/stageFields'
 import { toast } from '../components/Toaster'
 import Modal from '../components/Modal'
 import PaymentForm from '../components/PaymentForm'
-import { CrmContext, NavTabs, Spinner, Failed } from '../components/crm/common'
+import { CrmContext, NavTabs, Spinner, Failed, PageHead, Empty } from '../components/crm/common'
 import CrmToday from '../components/crm/CrmToday'
 import CrmBoard from '../components/crm/CrmBoard'
 import CrmList from '../components/crm/CrmList'
@@ -327,10 +327,10 @@ export default function Crm() {
   return (
     <CrmContext.Provider value={context}>
       {/* The window less the header (56/64px) and the page's own padding */}
-      <div className={`crm md:-mt-3 md:-mb-3 flex flex-col gap-2 ${
-        fills ? 'h-[calc(100dvh-var(--tabbar-h)-84px)] sm:h-[calc(100dvh-var(--tabbar-h)-88px)] md:h-[calc(100dvh-88px)] min-h-[420px]' : ''}`}>
+      <div className={`crm md:-mt-4 md:-mb-3 flex flex-col gap-3 md:gap-5 ${
+        fills ? 'h-[calc(100dvh-var(--tabbar-h)-85px)] sm:h-[calc(100dvh-var(--tabbar-h)-89px)] md:h-[calc(100dvh-77px)] min-h-[420px]' : ''}`}>
         {section !== 'leads' && (
-          <nav aria-label="CRM" className={`shrink-0 flex items-center gap-2 ${inChat ? 'max-md:hidden' : ''}`}>
+          <nav aria-label="CRM" className={`tabline shrink-0 flex items-center gap-4 ${inChat ? 'max-md:hidden' : ''}`}>
             <NavTabs ready={`${Object.values(counts).length}${showChats}${showCalls}${showLessons}${showPayments}`}>
               <NavTab to="/crm" active={section === ''}>{t('crm.nav.today')}</NavTab>
               {showChats && <NavTab to="/crm/chats" active={section === 'chats'} count={waiting?.waiting}>{t('crm.nav.chats')}</NavTab>}
@@ -349,7 +349,7 @@ export default function Crm() {
             </NavTabs>
             {can.write && (
               <button type="button" onClick={() => setNewLeadOpen(true)} disabled={!pipeline} title={t('crm.new_deal')} aria-label={t('crm.new_deal')}
-                className="shrink-0 h-9 bg-blue-600 text-white px-3 md:px-4 rounded-xl text-sm font-medium hover:bg-blue-700 flex items-center gap-1.5 disabled:opacity-50">
+                className="shrink-0 h-9 mb-1.5 bg-blue-600 text-white px-3 md:px-4 rounded-xl text-sm font-medium hover:bg-blue-700 flex items-center gap-1.5 disabled:opacity-50">
                 <Plus size={17} /> <span className="hidden sm:inline">{t('crm.deal')}</span>
               </button>
             )}
@@ -357,14 +357,14 @@ export default function Crm() {
         )}
 
         {section === 'leads' ? (
-          <div className="flex-1 min-h-0 glass-card rounded-2xl flex flex-col overflow-hidden max-md:-mx-1" data-testid="deal-page">
+          <div className="flex-1 min-h-0 glass-card flex flex-col overflow-hidden max-md:-mx-1" data-testid="deal-page">
             <DealCard key={sub} leadId={sub} onClose={closePage} {...dealProps} />
           </div>
         ) : !pipeline ? (
-          <div className="glass-card rounded-2xl p-10 text-center text-slate-500">{t('crm.no_pipelines')}</div>
+          <div className="glass-card"><Empty title={t('crm.no_pipelines')} /></div>
         ) : onDeals ? (
           <>
-            <div className="shrink-0"><CrmFilters value={filters} onChange={setFilters} view={view} onView={setView} /></div>
+            <PageHead title={dataName(pipeline.name)} mark={counts[pipeline.id]} quiet><div className="w-full md:w-auto md:flex-1 md:max-w-4xl"><CrmFilters value={filters} onChange={setFilters} view={view} onView={setView} /></div></PageHead>
             {view === 'list'
               ? <CrmList pipeline={pipeline} query={query} refreshKey={refreshKey} onOpenLead={openLead} onChanged={refresh} />
               : (
@@ -471,10 +471,9 @@ export default function Crm() {
 function NavTab({ to, active, count, title, children }) {
   return (
     <Link to={to} title={title} aria-label={title} aria-current={active ? 'page' : undefined}
-      className={`shrink-0 h-9 flex items-center gap-1.5 px-3 rounded-xl text-sm whitespace-nowrap transition-colors ${
-        active ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'}`}>
+      className="tab">
       {children}
-      {count > 0 && <span className={`text-xs font-normal ${active ? 'text-blue-700' : 'text-slate-400'}`}>{count}</span>}
+      {count > 0 && <span className="text-xs text-slate-500 tabular-nums">{count}</span>}
     </Link>
   )
 }

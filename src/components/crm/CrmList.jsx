@@ -12,7 +12,7 @@ import { toast } from '../Toaster'
 import { crm, sourceMeta, formatPhone, formatSum, formatDateTime, formatDue, dueState, dataName, isPostpay, payState, DUE_TEXT } from '../../backend/crm'
 import { tr as t } from '../../i18n'
 import { useLive } from './useLive'
-import { useCrm, Spinner, Failed, Stale, primaryBtn } from './common'
+import { useCrm, Spinner, Failed, Stale, primaryBtn, Empty, SkeletonRows } from './common'
 import { TaskFields, emptyTask, taskBody, taskReady } from './TaskDialogs'
 import { LossReasonDialog } from './StageDialogs'
 
@@ -26,7 +26,7 @@ const COLUMNS = [
   { key: 'source' },
   { key: 'created', sort: 'created' },
 ]
-const inputCls = 'px-3 py-2 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
+const inputCls = 'px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 // Phones: the column headers (sorting) are hidden in the card view
 const PHONE_SORTS = [
   ['created:desc', 'new'], ['created:asc', 'old'], ['amount:desc', 'amount_desc'],
@@ -113,14 +113,14 @@ export default function CrmList({ pipeline, query, refreshKey, onOpenLead, onCha
     setBusy(false)
   }
 
-  if (!data) return error ? <Failed error={error} onRetry={reload} /> : <Spinner />
+  if (!data) return error ? <Failed error={error} onRetry={reload} /> : <SkeletonRows n={10} />
 
   return (
     <div className={`space-y-2 ${loading ? 'opacity-60' : ''}`}>
       <Stale error={error} onRetry={reload} />
       {/* Bulk bar */}
       {count > 0 ? (
-        <div className="glass-card rounded-2xl p-3 flex flex-wrap items-center gap-2 sticky top-0 z-10">
+        <div className="glass-card p-3 flex flex-wrap items-center gap-2 sticky top-0 z-10">
           <span className="text-sm font-medium text-slate-700">{t('crm.list.selected', { n: count })}</span>
           {!allMatching && pageAllSelected && total > items.length && (
             <button onClick={() => setAllMatching(true)} className="text-xs text-blue-600 hover:underline">{t('crm.list.select_all', { n: total })}</button>
@@ -175,7 +175,7 @@ export default function CrmList({ pipeline, query, refreshKey, onOpenLead, onCha
       )}
 
       {/* Table */}
-      <div className="glass-card rounded-2xl overflow-x-auto">
+      <div className="glass-card overflow-x-auto">
         <table className="table-cards w-full text-sm">
           <thead>
             <tr className="text-left text-xs text-slate-500 border-b border-slate-100">
@@ -194,7 +194,7 @@ export default function CrmList({ pipeline, query, refreshKey, onOpenLead, onCha
           </thead>
           <tbody>
             {items.length === 0 && (
-              <tr><td colSpan={columns.length + 1} className="p-10 text-center text-slate-500">{t('crm.list.none')}</td></tr>
+              <tr><td colSpan={columns.length + 1} ><Empty title={t('crm.list.none')} /></td></tr>
             )}
             {items.map(lead => {
               const stage = allStages[lead.stageId]
@@ -205,7 +205,7 @@ export default function CrmList({ pipeline, query, refreshKey, onOpenLead, onCha
                   <td data-card="select" className="p-3"><input type="checkbox" disabled={!can.write} checked={checked} onChange={() => toggle(lead.id)} aria-label={t('crm.list.select')} /></td>
                   <td data-card="title" className="p-3 max-w-[280px]">
                     <button onClick={() => onOpenLead(lead.id)} className="block w-full min-w-0 text-left">
-                      <p className="font-medium text-slate-800 hover:text-blue-700 truncate">{lead.contact?.name || lead.title || t('crm.no_name')}</p>
+                      <p className="font-medium text-slate-900 hover:text-blue-700 truncate">{lead.contact?.name || lead.title || t('crm.no_name')}</p>
                       <p className="text-xs text-slate-500 truncate">
                         {[formatPhone(lead.contact?.phones?.[0]), lead.contact?.name && lead.contact.name !== lead.title && lead.title].filter(Boolean).join(' · ')}
                       </p>
@@ -226,10 +226,10 @@ export default function CrmList({ pipeline, query, refreshKey, onOpenLead, onCha
                     {due ? (
                       <span className="block truncate" title={lead.nextTaskText}><span className={DUE_TEXT[due]}>{formatDue(lead.nextTaskAt)}</span>{lead.nextTaskText && <span className="text-slate-500"> · {lead.nextTaskText}</span>}</span>
                     ) : isPostpay(lead) ? <span className={`rounded px-1.5 py-0.5 font-medium ${payState(lead.saleState, stage?.code === 'frozen').cls}`}>{payState(lead.saleState, stage?.code === 'frozen').text}</span>
-                      : stage?.kind === 'open' ? <span className="text-red-600 font-medium">{t('crm.no_task')}</span> : ''}
+                      : stage?.kind === 'open' ? <span className="text-slate-500">{t('crm.no_task')}</span> : ''}
                   </td>
                   <td className="p-3 whitespace-nowrap text-slate-600">{people[lead.responsibleId]?.name || lead.custom?.amoResponsible || '—'}</td>
-                  {can.seeMoney && <td className="p-3 whitespace-nowrap text-right font-medium text-slate-700">{lead.amount > 0 ? formatSum(lead.amount) : ''}</td>}
+                  {can.seeMoney && <td className="p-3 whitespace-nowrap text-right display figure text-[0.9375rem] !font-semibold text-slate-900">{lead.amount > 0 ? formatSum(lead.amount) : ''}</td>}
                   <td className="p-3 whitespace-nowrap text-xs text-slate-500">{sourceMeta(lead.source).label}</td>
                   <td className="p-3 whitespace-nowrap text-xs text-slate-500">{formatDateTime(lead.createdAt)}</td>
                 </tr>
@@ -241,9 +241,9 @@ export default function CrmList({ pipeline, query, refreshKey, onOpenLead, onCha
 
       {total > PAGE && (
         <div className="flex items-center justify-center gap-3 text-sm text-slate-600">
-          <button disabled={page === 0} onClick={() => setPage(p => p - 1)} aria-label={t('crm.prev')} className="p-2 rounded-lg hover:bg-white/70 disabled:opacity-30"><ChevronLeft size={16} /></button>
+          <button disabled={page === 0} onClick={() => setPage(p => p - 1)} aria-label={t('crm.prev')} className="p-2 rounded-lg hover:bg-slate-100 disabled:opacity-30"><ChevronLeft size={16} /></button>
           <span>{t('crm.page', { from: page * PAGE + 1, to: Math.min(total, (page + 1) * PAGE), total })}</span>
-          <button disabled={(page + 1) * PAGE >= total} onClick={() => setPage(p => p + 1)} aria-label={t('crm.next')} className="p-2 rounded-lg hover:bg-white/70 disabled:opacity-30"><ChevronRight size={16} /></button>
+          <button disabled={(page + 1) * PAGE >= total} onClick={() => setPage(p => p + 1)} aria-label={t('crm.next')} className="p-2 rounded-lg hover:bg-slate-100 disabled:opacity-30"><ChevronRight size={16} /></button>
         </div>
       )}
 

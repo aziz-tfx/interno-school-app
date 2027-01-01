@@ -7,7 +7,7 @@ import { crm, formatDue, dueState, DUE_TEXT, taskText } from '../../backend/crm'
 import { tr as t } from '../../i18n'
 import { toast } from '../Toaster'
 import { useLive } from './useLive'
-import { useCrm, Spinner, Failed, Stale } from './common'
+import { useCrm, Spinner, Failed, Stale, PageHead, Empty } from './common'
 import { NextTaskDialog } from './TaskDialogs'
 
 function bucketOf(task) {
@@ -40,36 +40,35 @@ export default function CrmTasks({ onOpenLead }) {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2 items-center">
-        <Link to="/crm" aria-label={t('crm.back')} title={t('crm.back')} className="p-2 -ml-1 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-white/70"><ArrowLeft size={18} /></Link>
-        <h2 className="text-base font-semibold text-slate-900 mr-2">{t('crm.tasks.title')}</h2>
+      <PageHead title={<span className="flex items-center gap-2"><Link to="/crm" aria-label={t('crm.back')} title={t('crm.back')} className="p-2 -ml-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-white"><ArrowLeft size={22} /></Link>{t('crm.tasks.title')}</span>}>
+        <div className="flex flex-wrap gap-2 items-center">
         {can.assign && (
           <select value={assignee} onChange={e => setAssignee(e.target.value)} aria-label={t('crm.today.whose')}
-            className="h-9 bg-white/70 border border-slate-200 text-sm rounded-xl px-2.5 max-w-[200px] focus:outline-none focus:ring-2 focus:ring-blue-500">
+            className="h-9 bg-white border border-slate-200 text-sm rounded-xl px-2.5 max-w-[200px] focus:outline-none focus:ring-2 focus:ring-blue-500">
             <option value="me">{t('crm.today.mine')}</option>
             <option value="all">{t('crm.today.all')}</option>
             {staff.filter(e => e._docId !== me).map(e => <option key={e._docId} value={e._docId}>{e.name}</option>)}
           </select>
         )}
-        <div className="flex gap-0.5 bg-white/60 border border-slate-200 rounded-xl p-0.5" role="group">
+        <div className="seg" role="group">
           {['open', 'overdue', 'done'].map(id => (
-            <button key={id} type="button" aria-pressed={status === id} onClick={() => setStatus(id)}
-              className={`h-8 px-3 text-sm rounded-lg ${status === id ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-500 hover:text-slate-800'}`}>
+            <button key={id} type="button" aria-pressed={status === id} onClick={() => setStatus(id)}>
               {t(`crm.tasks.${id}`)}
             </button>
           ))}
         </div>
-      </div>
+        </div>
+      </PageHead>
 
       {!tasks ? (error ? <Failed error={error} onRetry={reload} /> : <Spinner />) : (
         <>
           <Stale error={error} onRetry={reload} />
           {tasks.length === 0 && (
-            <div className="glass-card rounded-2xl p-10 text-center text-sm text-slate-500">{t(status === 'done' ? 'crm.tasks.none_done' : 'crm.tasks.none')}</div>
+            <div className="glass-card"><Empty title={t(status === 'done' ? 'crm.tasks.none_done' : 'crm.tasks.none')} /></div>
           )}
           {Object.keys(BUCKETS).filter(b => grouped[b]).map(b => (
-            <section key={b} className="glass-card rounded-2xl px-4 py-3">
-              <h3 className={`text-xs font-semibold mb-1 ${BUCKETS[b]}`}>{t(`crm.tasks.bucket_${b}`)} · {grouped[b].length}</h3>
+            <section key={b} className="glass-card px-4 py-3">
+              <h3 className="flex items-baseline gap-2 pt-1 mb-1"><span className={`display text-3xl ${BUCKETS[b]}`}>{grouped[b].length}</span><span className="text-sm text-slate-700">{t(`crm.tasks.bucket_${b}`)}</span></h3>
               <ul className="divide-y divide-slate-100">
                 {grouped[b].map(x => (
                   <li key={x.id} className="flex items-start gap-1 py-1.5">

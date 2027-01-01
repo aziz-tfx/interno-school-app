@@ -3,9 +3,9 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import {
   Eye, EyeOff, Building2, User, Phone, Lock, Mail,
-  CheckCircle2, AlertCircle, ArrowLeft, Rocket, GraduationCap,
+  CheckCircle2, AlertCircle, ArrowLeft, Rocket,
 } from 'lucide-react'
-import Logo from '../components/Logo'
+import AuthShell from '../components/AuthShell'
 import { createTenant, DEFAULT_TENANT_ID } from '../utils/tenancy'
 import { db } from '../firebase'
 import { collection, doc, setDoc, getDocs, addDoc } from '../backend/firestore'
@@ -165,17 +165,13 @@ export default function RegisterSchool() {
 
   if (success) {
     return (
-      <div className="min-h-[100dvh] bg-[#f5f6f8] flex items-center justify-center p-4 relative overflow-hidden">
-        <div className="absolute top-[-20%] left-[-10%] w-[500px] h-[500px] bg-[#bcfe90]/50 rounded-full blur-3xl" />
-        <div className="absolute bottom-[-20%] right-[-10%] w-[500px] h-[500px] bg-[#abf0ff]/50 rounded-full blur-3xl" />
-        <div className="w-full max-w-md relative z-10">
-          <div className="text-center mb-8"><Logo size="xl" variant="dark" /></div>
-          <div className="glass-strong rounded-3xl shadow-2xl shadow-black/20 p-8 text-center space-y-6">
-            <div className="w-20 h-20 bg-gradient-to-br from-emerald-400 to-green-500 rounded-full flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/30">
-              <CheckCircle2 size={40} className="text-white" />
+      <AuthShell>
+          <div className="space-y-6">
+            <div className="w-14 h-14 bg-emerald-500 rounded-xl flex items-center justify-center">
+              <CheckCircle2 size={28} className="text-white" />
             </div>
             <div>
-              <h2 className="text-xl font-bold text-slate-900">Школа зарегистрирована!</h2>
+              <h2 className="display text-3xl lg:text-4xl !leading-[1.1] text-slate-900">Школа зарегистрирована</h2>
               <p className="text-sm text-slate-500 mt-2">
                 <b>{form.schoolName}</b> успешно создана. Войдите с вашими данными.
               </p>
@@ -195,12 +191,11 @@ export default function RegisterSchool() {
               </div>
             </div>
             <button onClick={() => navigate('/login')}
-              className="w-full bg-[#6161ff] text-white py-3 rounded-full font-medium hover:bg-[#4f4fe6] transition-all">
+              className="w-full bg-blue-600 text-white py-3 rounded-xl font-medium hover:bg-blue-700 transition-all">
               Войти
             </button>
           </div>
-        </div>
-      </div>
+      </AuthShell>
     )
   }
 
@@ -210,17 +205,8 @@ export default function RegisterSchool() {
   ]
 
   return (
-    <div className="min-h-[100dvh] bg-[#f5f6f8] flex items-center justify-center p-4 relative overflow-hidden">
-      <div className="absolute top-[-20%] left-[-10%] w-[500px] h-[500px] bg-[#abf0ff]/60 rounded-full blur-3xl" />
-      <div className="absolute bottom-[-20%] right-[-10%] w-[500px] h-[500px] bg-[#eddff7]/80 rounded-full blur-3xl" />
-      <div className="absolute top-[30%] right-[20%] w-[300px] h-[300px] bg-[#d1faff]/70 rounded-full blur-3xl" />
-
-      <div className="w-full max-w-md relative z-10">
-        <div className="text-center mb-6">
-          <Logo size="xl" variant="dark" />
-        </div>
-
-        <div className="glass-strong rounded-3xl shadow-2xl shadow-black/20 p-8">
+    <AuthShell>
+          <div>
           {/* Header */}
           <div className="flex items-center gap-3 mb-6">
             {step > 1 ? (
@@ -235,18 +221,15 @@ export default function RegisterSchool() {
               </button>
             )}
             <div className="flex-1">
-              <h2 className="text-lg font-bold text-slate-900">Регистрация школы</h2>
-              <p className="text-xs text-slate-500">Шаг {step} из 2 · {steps[step - 1].label}</p>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-[#6161ff] flex items-center justify-center">
-              <GraduationCap size={20} className="text-white" />
+              <h2 className="display text-3xl lg:text-4xl !leading-[1.1] text-slate-900">Регистрация школы</h2>
+              <p className="text-sm text-slate-500 mt-2">Шаг {step} из 2 · {steps[step - 1].label}</p>
             </div>
           </div>
 
           {/* Progress */}
           <div className="flex gap-2 mb-6">
             {steps.map(s => (
-              <div key={s.num} className={`flex-1 h-1.5 rounded-full transition-all duration-300 ${s.num <= step ? 'bg-[#6161ff]' : 'bg-slate-200'}`} />
+              <div key={s.num} className={`flex-1 h-1 rounded-sm transition-all duration-300 ${s.num <= step ? 'bg-blue-600' : 'bg-slate-300'}`} />
             ))}
           </div>
 
@@ -268,7 +251,7 @@ export default function RegisterSchool() {
                     <Building2 size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input type="text" value={form.schoolName} onChange={e => set('schoolName', e.target.value)}
                       placeholder="Например: IT Academy" autoFocus
-                      className="w-full pl-10 pr-4 py-3 glass-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400" />
+                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-300 hover:border-slate-400 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400" />
                   </div>
                 </div>
 
@@ -278,7 +261,7 @@ export default function RegisterSchool() {
                     <User size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input type="text" value={form.ownerName} onChange={e => set('ownerName', e.target.value)}
                       placeholder="Иванов Иван Иванович"
-                      className="w-full pl-10 pr-4 py-3 glass-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400" />
+                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-300 hover:border-slate-400 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400" />
                   </div>
                 </div>
 
@@ -288,7 +271,7 @@ export default function RegisterSchool() {
                     <Phone size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input type="tel" value={form.phone} onChange={e => set('phone', e.target.value)}
                       placeholder="+998 90 123 45 67"
-                      className="w-full pl-10 pr-4 py-3 glass-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400" />
+                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-300 hover:border-slate-400 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400" />
                   </div>
                 </div>
 
@@ -298,12 +281,12 @@ export default function RegisterSchool() {
                     <Mail size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input type="email" value={form.email} onChange={e => set('email', e.target.value)}
                       placeholder="school@example.com"
-                      className="w-full pl-10 pr-4 py-3 glass-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400" />
+                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-300 hover:border-slate-400 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400" />
                   </div>
                 </div>
 
                 <button type="button" onClick={handleNext}
-                  className="w-full bg-[#6161ff] text-white py-3 rounded-full font-medium hover:bg-[#4f4fe6] transition-all mt-2">
+                  className="w-full bg-blue-600 text-white py-3 rounded-xl font-medium hover:bg-blue-700 transition-all mt-2">
                   Далее
                 </button>
               </div>
@@ -313,8 +296,8 @@ export default function RegisterSchool() {
             {step === 2 && (
               <div className="space-y-4">
                 {/* Summary card */}
-                <div className="bg-gradient-to-r from-slate-50 to-blue-50 rounded-xl p-4 flex items-center gap-3 border border-slate-200/60">
-                  <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-blue-500 to-violet-500 text-white flex items-center justify-center font-bold text-lg shadow-lg">
+                <div className="bg-white rounded-xl p-4 flex items-center gap-3 border border-slate-200/60">
+                  <div className="w-11 h-11 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold text-lg">
                     {form.schoolName.charAt(0).toUpperCase()}
                   </div>
                   <div className="flex-1 min-w-0">
@@ -329,7 +312,7 @@ export default function RegisterSchool() {
                     <User size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input type="text" value={form.login} onChange={e => set('login', e.target.value)}
                       placeholder="Придумайте логин" autoFocus
-                      className="w-full pl-10 pr-4 py-3 glass-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400" />
+                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-300 hover:border-slate-400 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400" />
                   </div>
                 </div>
 
@@ -339,7 +322,7 @@ export default function RegisterSchool() {
                     <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input type={showPassword ? 'text' : 'password'} value={form.password} onChange={e => set('password', e.target.value)}
                       placeholder="Придумайте пароль"
-                      className="w-full pl-10 pr-12 py-3 glass-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400" />
+                      className="w-full pl-10 pr-12 py-3 bg-white border border-slate-300 hover:border-slate-400 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400" />
                     <button type="button" onClick={() => setShowPassword(!showPassword)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
                       {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -353,7 +336,7 @@ export default function RegisterSchool() {
                     <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input type={showPassword ? 'text' : 'password'} value={form.confirmPassword} onChange={e => set('confirmPassword', e.target.value)}
                       placeholder="Повторите пароль"
-                      className="w-full pl-10 pr-4 py-3 glass-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400" />
+                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-300 hover:border-slate-400 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400" />
                   </div>
                   {form.password && form.confirmPassword && form.password === form.confirmPassword && (
                     <p className="text-xs text-emerald-600 mt-1 flex items-center gap-1"><CheckCircle2 size={12} /> Пароли совпадают</p>
@@ -369,7 +352,7 @@ export default function RegisterSchool() {
                 </div>
 
                 <button type="submit" disabled={saving}
-                  className="w-full bg-[#2a5c4e] text-white py-3 rounded-full font-medium hover:bg-[#1e4a3d] transition-all flex items-center justify-center gap-2 disabled:opacity-50 mt-2">
+                  className="w-full bg-blue-600 text-white py-3 rounded-xl font-medium hover:bg-blue-700 transition-all flex items-center justify-center gap-2 disabled:opacity-50 mt-2">
                   {saving ? (
                     <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                   ) : (
@@ -381,7 +364,7 @@ export default function RegisterSchool() {
           </form>
 
           {/* Link to login */}
-          <div className="text-center mt-6 pt-4 border-t border-slate-200/60">
+          <div className="text-center mt-6 pt-4 border-t border-slate-300">
             <p className="text-sm text-slate-500">
               Уже есть аккаунт?{' '}
               <button onClick={() => navigate('/login')} className="text-blue-600 font-medium hover:text-blue-700">
@@ -390,7 +373,6 @@ export default function RegisterSchool() {
             </p>
           </div>
         </div>
-      </div>
-    </div>
+    </AuthShell>
   )
 }

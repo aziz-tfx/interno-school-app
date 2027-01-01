@@ -185,7 +185,7 @@ export default function SalesDashboard() {
           {user.managerId && (() => {
             const perf = getManagerPerf(user.managerId, month)
             return (
-              <div className="bg-gradient-to-br from-blue-600 to-blue-700 rounded-xl p-5 text-white shadow-sm">
+              <div className="bg-blue-600 rounded-xl p-5 text-white shadow-sm">
                 <div className="flex items-center gap-2 mb-3"><Award size={18} className="opacity-80" /><p className="text-sm font-medium opacity-90">{t('salesDashboard.my_metrics')}</p></div>
                 <div className="flex items-end justify-between mb-3">
                   <div><p className="text-xs opacity-70 mb-0.5">{t('salesDashboard.achieved')}</p><p className="text-2xl font-bold">{formatCurrency(perf.achieved)}</p></div>

@@ -349,7 +349,7 @@ export default function Schedule() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-[#0a090d] dark:bg-[#24212c] flex items-center justify-center">
             <Calendar size={20} className="text-white" />
           </div>
           <div>
@@ -373,7 +373,7 @@ export default function Schedule() {
           ].map(({ key, label, icon: Icon }) => (
             <button key={key} onClick={() => setTab(key)}
               className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                tab === key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                tab === key ? 'inked' : 'text-slate-500 hover:text-slate-700'
               }`}>
               <Icon size={15} /> {label}
             </button>

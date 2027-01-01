@@ -460,7 +460,7 @@ export default function LMSLessonView() {
           <p className="text-slate-500 text-sm mb-6">Для доступа к урокам необходимо подписать договор.</p>
           {unsigned?.id && (
             <button onClick={() => navigate(`/contract/${unsigned.id}`)}
-              className="px-6 py-2.5 bg-gradient-to-r from-blue-600 to-violet-600 text-white rounded-xl text-sm font-medium hover:from-blue-700 hover:to-violet-700 transition-all">
+              className="px-6 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-medium hover:bg-blue-700 transition-all">
               Подписать договор
             </button>
           )}

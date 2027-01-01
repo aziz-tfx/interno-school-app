@@ -5,7 +5,7 @@
 import { Link, Navigate, useLocation } from 'react-router-dom'
 import { tr as t } from '../../i18n'
 import { ruleOf } from '../../backend/crm'
-import { useCrm, Spinner } from './common'
+import { useCrm, Spinner, PageHead } from './common'
 import { useAuth } from '../../contexts/AuthContext'
 import AutomationRules from './AutomationRules'
 import StageEditor from './StageEditor'
@@ -31,15 +31,18 @@ export default function CrmSettings({ tab, pipeline, openCounts, dealsLink, onSe
   if (!tabs.length) return settings ? <Navigate replace to="/crm" /> : null
   if (!tabs.includes(tab)) return <Navigate replace to={`/crm/settings/${tabs[0]}${search}`} />
   return (
-    <div className="glass-card rounded-2xl p-4 md:p-5 max-w-4xl w-full space-y-5">
-      <div className="flex gap-1 overflow-x-auto no-scrollbar -mx-1 px-1">
+    <div className="space-y-5">
+    <PageHead title={t('crm.nav.settings')} />
+    <div className="lg:grid lg:grid-cols-[190px_minmax(0,56rem)] gap-8 items-start">
+      <div className="set-nav flex lg:flex-col gap-5 lg:gap-0 overflow-x-auto no-scrollbar max-lg:mb-4 lg:sticky lg:top-0">
         {tabs.map(id => (
           <Link key={id} to={`/crm/settings/${id}${search}`} replace aria-current={id === tab ? 'page' : undefined}
-            className={`shrink-0 px-3 py-2 text-sm rounded-xl whitespace-nowrap ${tab === id ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'}`}>
+            className="tab">
             {t(`crm.set.${id}`)}
           </Link>
         ))}
       </div>
+      <div className="glass-card p-4 md:p-6 min-w-0 space-y-5">
       {tab === 'stages' && <StageEditor pipeline={pipeline} pipelines={pipelines} openCounts={openCounts} dealsLink={dealsLink} onChanged={onChanged} onSelect={onSelect} />}
       {tab === 'fields' && <FieldSettings fields={fields} onChanged={onFields} />}
       {tab === 'reasons' && <LossReasons />}
@@ -50,6 +53,8 @@ export default function CrmSettings({ tab, pipeline, openCounts, dealsLink, onSe
       {tab === 'templates' && <TemplateSettings />}
       {tab === 'erase' && <EraseData />}
       {tab === 'check' && <SalesCheck onOpenLead={onOpenLead} />}
+      </div>
+    </div>
     </div>
   )
 }

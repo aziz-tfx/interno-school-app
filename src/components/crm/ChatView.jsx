@@ -122,7 +122,7 @@ export default function ChatView({ chatId, refreshKey, onClose, onOpenLead, onOp
     <>
       <section className="relative flex-1 min-w-0 flex flex-col min-h-0" data-testid="chat">
         <header className="shrink-0 flex items-center gap-2 px-2 md:px-4 h-14 border-b border-slate-200">
-          <button type="button" onClick={onClose} aria-label={t('crm.back')} className="md:hidden p-2 rounded-xl text-slate-600 hover:bg-white/70"><ArrowLeft size={20} /></button>
+          <button type="button" onClick={onClose} aria-label={t('crm.back')} className="md:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100"><ArrowLeft size={20} /></button>
           <ChannelIcon type={chat.channel.type} size={18} />
           <div className="flex-1 min-w-0">
             <h2 className="text-sm md:text-base font-semibold text-slate-900 truncate leading-tight">{chat.contact.name || t('crm.no_name')}</h2>
@@ -131,10 +131,10 @@ export default function ChatView({ chatId, refreshKey, onClose, onOpenLead, onOp
           {timer && <span className={`shrink-0 text-xs ${Date.parse(send.until) - Date.now() < 2 * 3600_000 || send.late ? 'text-amber-700 font-medium' : 'text-slate-500'}`}>{timer}</span>}
           {chat.waitingSince && (
             <button type="button" onClick={() => attempt(async () => { await crm.readChat(chatId, true); await reload() })} title={t('crm.chat.no_answer_hint')} aria-label={t('crm.chat.no_answer')}
-              className="shrink-0 inline-flex items-center gap-1 px-2 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-white/70"><CheckCheck size={16} /> <span className="hidden lg:inline">{t('crm.chat.no_answer')}</span></button>
+              className="shrink-0 inline-flex items-center gap-1 px-2 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100"><CheckCheck size={16} /> <span className="hidden lg:inline">{t('crm.chat.no_answer')}</span></button>
           )}
           <button type="button" onClick={() => setShowClient(s => !s)} aria-label={t('crm.chat.client')} title={t('crm.chat.client')} aria-expanded={showClient}
-            className="xl:hidden shrink-0 p-2 rounded-xl text-slate-600 hover:bg-white/70"><Info size={19} /></button>
+            className="xl:hidden shrink-0 p-2 rounded-xl text-slate-600 hover:bg-slate-100"><Info size={19} /></button>
         </header>
 
         {error && <div className="shrink-0 p-2"><Stale error={error} onRetry={reload} /></div>}
@@ -258,7 +258,7 @@ function Composer({ chat, chatId, replyTo, onCancelReply, onSent }) {
         {!replyTo && (
           <>
             <input ref={picker} type="file" hidden onChange={e => { choose(e.target.files[0]); e.target.value = '' }} accept={chat.channel.type === 'instagram' ? 'image/jpeg,image/png,video/*,audio/*,application/pdf' : undefined} />
-            <button type="button" onClick={() => picker.current.click()} disabled={busy} title={t('crm.chat.attach')} aria-label={t('crm.chat.attach')} className="shrink-0 w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-600 hover:bg-white/70"><Paperclip size={18} /></button>
+            <button type="button" onClick={() => picker.current.click()} disabled={busy} title={t('crm.chat.attach')} aria-label={t('crm.chat.attach')} className="shrink-0 w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100"><Paperclip size={18} /></button>
           </>
         )}
         <Templates chat={chat} onPick={insert} />
@@ -284,7 +284,7 @@ const Chip = ({ children, onClose, label }) => (
 function Templates({ chat, onPick }) {
   return (
     <Popover align="start" width={340} button={<MessageSquareText size={18} />}
-      buttonProps={{ title: t('crm.chat.templates'), 'aria-label': t('crm.chat.templates'), className: 'shrink-0 w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-600 hover:bg-white/70' }}>
+      buttonProps={{ title: t('crm.chat.templates'), 'aria-label': t('crm.chat.templates'), className: 'shrink-0 w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100' }}>
       {close => <TemplateList chat={chat} onPick={(text) => { close(); onPick(text) }} />}
     </Popover>
   )

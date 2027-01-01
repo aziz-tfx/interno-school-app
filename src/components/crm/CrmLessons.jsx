@@ -3,7 +3,7 @@
 // Heads and branch administrators plan the lessons here.
 
 import { useState } from 'react'
-import { CalendarPlus, CalendarClock, Check, X, Pencil, MoreHorizontal, Users, CircleSlash, Undo2 } from 'lucide-react'
+import { CalendarPlus, Check, X, Pencil, MoreHorizontal, Users, CircleSlash, Undo2 } from 'lucide-react'
 import { useData } from '../../contexts/DataContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { crm, dataName, formatPhone, formatDue } from '../../backend/crm'
@@ -13,7 +13,7 @@ import { isoDaysFromNow, localISO } from '../../utils/dates'
 import { tr as t } from '../../i18n'
 import { toast } from '../Toaster'
 import { useLive, useMinute } from './useLive'
-import { useCrm, Spinner, Failed, Stale, CallButton, WriteButton, Popover, menuItem, inputCls, primaryBtn } from './common'
+import { useCrm, Spinner, Failed, Stale, CallButton, WriteButton, Popover, menuItem, inputCls, primaryBtn, PageHead, Empty } from './common'
 import { Dialog, Field } from './PlanDialogs'
 
 const PERIODS = { now: [0, 1], ahead: [0, 30], past: [-30, -1] }
@@ -49,35 +49,32 @@ export default function CrmLessons({ period, branchId, onParams, onOpenLead, onN
   }
   return (
     <div className={`space-y-3 ${loading ? 'opacity-60' : ''}`}>
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex gap-0.5 rounded-xl bg-slate-100 p-1">
+      <PageHead title={t('crm.nav.lessons')}>
+        <div className="flex flex-wrap items-center gap-2 max-md:w-full">
+        <div className="seg">
           {Object.keys(PERIODS).map(p => (
-            <button key={p} type="button" aria-pressed={p === period} onClick={() => onParams({ period: p === 'now' ? '' : p })}
-              className={`px-3 py-1.5 rounded-lg text-sm ${p === period ? 'bg-white text-slate-900 font-medium shadow-sm' : 'text-slate-600'}`}>{t(`crm.lessons.${p}`)}</button>
+            <button key={p} type="button" aria-pressed={p === period} onClick={() => onParams({ period: p === 'now' ? '' : p })}>{t(`crm.lessons.${p}`)}</button>
           ))}
         </div>
         {branches.length > 1 && (
           <select value={branchId} onChange={e => onParams({ branch: e.target.value })} aria-label={t('crm.field.branchId')}
-            className="h-9 bg-white/70 border border-slate-200 text-sm rounded-xl px-2.5 max-w-[180px]">
+            className="h-9 bg-white border border-slate-200 text-sm rounded-xl px-2.5 max-w-[180px]">
             <option value="">{t('crm.lessons.all_branches')}</option>
             {branches.map(b => <option key={b.id} value={b.id}>{dataName(b.name)}</option>)}
           </select>
         )}
         {data.canPlan && (
-          <button type="button" onClick={() => setEditing({})} className={`${primaryBtn} ml-auto max-md:w-full`}><CalendarPlus size={16} /> {t('crm.lessons.new')}</button>
+          <button type="button" onClick={() => setEditing({})} className={`${primaryBtn} max-md:w-full`}><CalendarPlus size={16} /> {t('crm.lessons.new')}</button>
         )}
-      </div>
+        </div>
+      </PageHead>
       <Stale error={error} onRetry={reload} />
       {items.length === 0 && (
-        <div className="glass-card rounded-2xl p-10 text-center">
-          <CalendarClock size={28} className="mx-auto text-slate-400 mb-2" />
-          <p className="text-sm font-medium text-slate-700">{t('crm.lessons.empty')}</p>
-          <p className="text-xs text-slate-500 mt-1">{t(data.canPlan ? 'crm.lessons.empty_plan' : 'crm.lessons.empty_hint')}</p>
-        </div>
+        <div className="glass-card"><Empty title={t('crm.lessons.empty')} hint={t(data.canPlan ? 'crm.lessons.empty_plan' : 'crm.lessons.empty_hint')} /></div>
       )}
       {days.map(day => (
         <section key={day} className="space-y-2">
-          <h3 className="text-sm font-semibold text-slate-900 px-1 first-letter:uppercase">{day}</h3>
+          <h3 className="display text-xl text-slate-900 pt-3 first-letter:uppercase">{day}</h3>
           {items.filter(l => dayOf(l.startsAt) === day).map(l => (
             <Lesson key={l.id} lesson={l} course={courses.find(c => c.id === l.courseId)?.name} branch={branchName(l.branchId)}
               canPlan={data.canPlan} canMark={data.canMark} onMark={mark} onOpenLead={onOpenLead} onEdit={() => setEditing(l)} onCancel={() => cancel(l)} />
@@ -107,9 +104,9 @@ function Lesson({ lesson: l, course, branch, canPlan, canMark, onMark, onOpenLea
   const came = l.bookings.filter(b => b.status === 'came').length
   const about = [branch, l.language && t(`crm.lang.${l.language}`), teacher].filter(Boolean).join(' · ')
   return (
-    <article data-lesson={l.id} className={`glass-card rounded-2xl overflow-hidden ${l.cancelledAt ? 'opacity-60' : ''}`}>
+    <article data-lesson={l.id} className={`glass-card overflow-hidden ${l.cancelledAt ? 'opacity-60' : ''}`}>
       <header className="flex items-start gap-3 px-3 md:px-4 py-3">
-        <span className="text-lg font-bold text-slate-900 tabular-nums leading-6">{timeOf(l.startsAt)}</span>
+        <span className="display text-3xl text-slate-900 w-20 shrink-0">{timeOf(l.startsAt)}</span>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold text-slate-900 leading-6 truncate">{course || t('crm.lessons.any_course')}</p>
           {about && <p className="text-xs text-slate-500">{about}</p>}
@@ -178,7 +175,7 @@ export function BookingButtons({ b, startsAt, onMark }) {
       {!started && b.status === 'booked' && choice('confirmed', Check, '', 'bg-blue-50 text-blue-700 hover:bg-blue-100')}
       {(started || (today && b.status !== 'booked')) && choice('came', Check, 'bg-emerald-600 text-white', 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100')}
       {started && choice('missed', X, 'bg-red-600 text-white', 'bg-red-50 text-red-700 hover:bg-red-100')}
-      <Popover button={<MoreHorizontal size={16} />} buttonProps={{ 'aria-label': t('crm.more_actions'), className: 'shrink-0 px-2 py-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-white/70' }}>
+      <Popover button={<MoreHorizontal size={16} />} buttonProps={{ 'aria-label': t('crm.more_actions'), className: 'shrink-0 px-2 py-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100' }}>
         {close => (
           <>
             {!started && today && b.status === 'booked' && <button type="button" className={menuItem} onClick={() => { close(); onMark(b, 'came') }}><Check size={15} /> {t('crm.lessons.do.came')}</button>}
@@ -287,7 +284,7 @@ export function LessonBlock({ lead, canWrite, onChanged, onNoShow }) {
     onChanged()
   }
   return (
-    <div className="rounded-xl bg-white/70 border border-slate-200 p-3 space-y-2" data-testid="lesson-block">
+    <div className="rounded-xl bg-white border border-slate-200 p-3 space-y-2" data-testid="lesson-block">
       <p className="text-xs font-medium text-slate-500">{t('crm.lessons.one')}</p>
       {last ? (
         <>

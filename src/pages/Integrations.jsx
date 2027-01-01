@@ -359,7 +359,7 @@ export default function Integrations() {
 
       {/* ═══════ TELEGRAM ═══════ */}
       <div className="glass rounded-2xl overflow-hidden">
-        <div className="bg-gradient-to-r from-blue-500 to-cyan-500 p-5 flex items-center justify-between">
+        <div className="bg-[#0a090d] dark:bg-[#24212c] p-5 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
               <Send size={24} className="text-white" />
@@ -476,7 +476,7 @@ export default function Integrations() {
 
       {/* ═══════ RESEND MISSED (unchanged) ═══════ */}
       <div className="glass rounded-2xl overflow-hidden">
-        <div className="bg-gradient-to-r from-amber-500 to-orange-500 p-5 flex items-center justify-between">
+        <div className="bg-[#0a090d] dark:bg-[#24212c] p-5 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
               <Bell size={24} className="text-white" />
@@ -564,7 +564,7 @@ export default function Integrations() {
 
       {/* ═══════ amoCRM ═══════ */}
       <div className="glass rounded-2xl overflow-hidden">
-        <div className="bg-gradient-to-r from-indigo-500 to-purple-500 p-5 flex items-center justify-between">
+        <div className="bg-[#0a090d] dark:bg-[#24212c] p-5 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
               <Globe size={24} className="text-white" />
@@ -712,7 +712,7 @@ export default function Integrations() {
 
       {/* ═══════ AI agent — moved to its own page (/ai-agent) ═══════ */}
       <Link to="/ai-agent" className="glass rounded-2xl overflow-hidden block hover:opacity-90 transition-opacity">
-        <div className="bg-gradient-to-r from-fuchsia-500 to-pink-500 p-5 flex items-center justify-between">
+        <div className="bg-[#0a090d] dark:bg-[#24212c] p-5 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
               <Zap size={24} className="text-white" />
@@ -729,7 +729,7 @@ export default function Integrations() {
 
       {/* ═══════ LMS helper (Google AI) ═══════ */}
       <div className="glass rounded-2xl overflow-hidden">
-        <div className="bg-gradient-to-r from-indigo-500 to-violet-500 p-5 flex items-center gap-3">
+        <div className="bg-[#0a090d] dark:bg-[#24212c] p-5 flex items-center gap-3">
           <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
             <Zap size={24} className="text-white" />
           </div>
@@ -753,7 +753,7 @@ export default function Integrations() {
 
       {/* ═══════ OnlinePBX ═══════ */}
       <div className="glass rounded-2xl overflow-hidden">
-        <div className="bg-gradient-to-r from-emerald-500 to-teal-500 p-5 flex items-center justify-between">
+        <div className="bg-[#0a090d] dark:bg-[#24212c] p-5 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
               <Phone size={24} className="text-white" />
@@ -831,7 +831,7 @@ export default function Integrations() {
 
       {/* ═══════ Payme ═══════ */}
       <div className="glass rounded-2xl overflow-hidden">
-        <div className="bg-gradient-to-r from-cyan-500 to-blue-500 p-5 flex items-center justify-between">
+        <div className="bg-[#0a090d] dark:bg-[#24212c] p-5 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
               <Zap size={24} className="text-white" />

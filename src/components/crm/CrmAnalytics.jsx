@@ -8,7 +8,7 @@ import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, Cart
 import { crm, formatSum, sourceMeta, dataName, mainFunnels } from '../../backend/crm'
 import { tr as t } from '../../i18n'
 import { useLive } from './useLive'
-import { useCrm, Spinner, Failed, Stale } from './common'
+import { useCrm, Spinner, Failed, Stale, PageHead } from './common'
 
 const ymd = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 
@@ -47,9 +47,10 @@ export default function CrmAnalytics({ pipeline, onSelect }) {
 
   return (
     <div className="space-y-4">
+      <PageHead title={t('crm.nav.analytics')} />
       {insights && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <Stat icon={Briefcase} label={t('crm.an.open')} hint={insights.now.openAmount > 0 ? formatSum(insights.now.openAmount) : t('crm.an.now')} value={insights.now.openLeads} tone="indigo" />
+        <div className="sheet grid-cols-2 md:grid-cols-4">
+          <Stat icon={Briefcase} label={t('crm.an.open')} hint={insights.now.openAmount > 0 ? formatSum(insights.now.openAmount) : t('crm.an.now')} value={insights.now.openLeads} />
           <Stat icon={Sparkles} label={t('crm.an.new_today')} value={insights.now.newToday} />
           <Stat icon={PhoneMissed} label={t('crm.an.unanswered')} hint={t('crm.an.unanswered_hint')} value={insights.now.unanswered} tone={insights.now.unanswered ? 'red' : 'slate'} />
           <Stat icon={CalendarClock} label={t('crm.an.overdue_tasks')} value={insights.now.overdueTasks} tone={insights.now.overdueTasks ? 'red' : 'slate'} />
@@ -59,14 +60,13 @@ export default function CrmAnalytics({ pipeline, onSelect }) {
       <div className="flex flex-wrap gap-2 items-center">
         {shown.length > 1 && (
           <select value={pipeline.id} aria-label={t('crm.funnel')} onChange={e => onSelect(shown.find(p => p.id === e.target.value))}
-            className="h-9 bg-white/70 border border-slate-200 text-sm rounded-xl px-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            className="h-9 bg-white border border-slate-200 text-sm rounded-xl px-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500">
             {shown.map(p => <option key={p.id} value={p.id}>{dataName(p.name)}</option>)}
           </select>
         )}
-        <div className="flex gap-1 bg-white/50 rounded-xl p-1 flex-wrap">
+        <div className="seg">
           {PRESETS.map(id => (
-            <button key={id} onClick={() => choose(id)}
-              className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${preset === id ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500 hover:text-slate-700'}`}>
+            <button key={id} aria-pressed={preset === id} onClick={() => choose(id)}>
               {t(`crm.an.preset_${id}`)}
             </button>
           ))}
@@ -87,15 +87,15 @@ export default function CrmAnalytics({ pipeline, onSelect }) {
           <Stale error={error} onRetry={reload} />
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
             <Stat icon={Inbox} label={t('crm.an.created_n')} value={report.totals.created} />
-            <Stat icon={Trophy} label={t('crm.an.won')} value={report.totals.won} tone="emerald" />
-            <Stat icon={Percent} label={t('crm.an.conversion')} value={`${report.totals.conversion}%`} tone="indigo" />
-            {report.totals.wonAmount !== null && <Stat icon={Wallet} label={t('crm.an.won_sum')} value={formatSum(report.totals.wonAmount)} tone="emerald" />}
+            <Stat icon={Trophy} label={t('crm.an.won')} value={report.totals.won} />
+            <Stat icon={Percent} label={t('crm.an.conversion')} value={`${report.totals.conversion}%`} />
+            {report.totals.wonAmount !== null && <Stat icon={Wallet} label={t('crm.an.won_sum')} value={formatSum(report.totals.wonAmount)} />}
             <Stat icon={Timer} label={t('crm.an.response')} hint={t('crm.an.inbound')} value={minutes(report.totals.medianResponseMin)} />
             <Stat icon={AlertCircle} label={t('crm.an.no_answer')} hint={t('crm.an.inbound_open')} value={report.totals.noResponse} tone={report.totals.noResponse ? 'red' : 'slate'} />
           </div>
 
           {insights?.daily?.length > 1 && (
-            <div className="glass-card rounded-2xl p-4 md:p-5">
+            <div className="glass-card p-4 md:p-5">
               <p className="text-sm font-semibold text-slate-800 mb-3">{t('crm.an.daily')}</p>
               <div className="h-56">
                 <ResponsiveContainer width="100%" height="100%">
@@ -105,7 +105,7 @@ export default function CrmAnalytics({ pipeline, onSelect }) {
                     <YAxis allowDecimals={false} tick={{ fontSize: 11 }} width={30} />
                     <Tooltip />
                     <Legend />
-                    <Bar dataKey="created" name={t('crm.an.bar_new')} fill="#6366f1" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="created" name={t('crm.an.bar_new')} fill="var(--rep-1)" radius={[4, 4, 0, 0]} />
                     <Bar dataKey="won" name={t('crm.an.wins')} fill="#10b981" radius={[4, 4, 0, 0]} />
                     <Bar dataKey="lost" name={t('crm.an.bar_lost')} fill="#f87171" radius={[4, 4, 0, 0]} />
                   </BarChart>
@@ -114,7 +114,7 @@ export default function CrmAnalytics({ pipeline, onSelect }) {
             </div>
           )}
 
-          <div className="glass-card rounded-2xl p-4 md:p-5">
+          <div className="glass-card p-4 md:p-5">
             <p className="text-sm font-semibold text-slate-800 mb-1">{t('crm.funnel')}</p>
             <p className="text-xs text-slate-500 mb-4">{t('crm.an.funnel_hint')}</p>
             <div className="space-y-2.5">
@@ -124,7 +124,7 @@ export default function CrmAnalytics({ pipeline, onSelect }) {
                   <span className="text-sm text-slate-600 truncate">{dataName(s.name)}</span>
                   <div className="h-7 bg-slate-100 rounded-lg overflow-hidden col-span-2 sm:col-span-1 order-last sm:order-none">
                     <div className="h-full rounded-lg transition-all"
-                      style={{ width: `${(s.reached / maxReached) * 100}%`, background: s.color || '#6366f1', minWidth: s.reached ? 6 : 0 }} />
+                      style={{ width: `${(s.reached / maxReached) * 100}%`, background: s.color || 'var(--rep-1)', minWidth: s.reached ? 6 : 0 }} />
                   </div>
                   <span className="text-sm text-slate-700 tabular-nums sm:w-24 text-right whitespace-nowrap">
                     {s.reached} <span className="text-slate-500">· {s.conversion}%</span>
@@ -134,7 +134,7 @@ export default function CrmAnalytics({ pipeline, onSelect }) {
             </div>
           </div>
 
-          <div className="glass-card rounded-2xl p-4 md:p-5 overflow-x-auto">
+          <div className="glass-card p-4 md:p-5 overflow-x-auto">
             <p className="text-sm font-semibold text-slate-800 mb-3">{t('crm.an.by_person')}</p>
             {report.byResponsible.length === 0 ? (
               <p className="text-sm text-slate-500">{t('crm.an.none')}</p>
@@ -168,7 +168,7 @@ export default function CrmAnalytics({ pipeline, onSelect }) {
 
           {insights && (
             <div className="grid gap-4 xl:grid-cols-2">
-              <div className="glass-card rounded-2xl p-4 md:p-5 overflow-x-auto">
+              <div className="glass-card p-4 md:p-5 overflow-x-auto">
                 <p className="text-sm font-semibold text-slate-800 mb-3">{t('crm.an.sources')}</p>
                 {insights.sources.length === 0 ? <p className="text-sm text-slate-500">{t('crm.an.none')}</p> : (
                   <table className="table-cards table-cards-3 table-cards-flush w-full text-sm min-w-[420px]">
@@ -199,7 +199,7 @@ export default function CrmAnalytics({ pipeline, onSelect }) {
                 )}
               </div>
 
-              <div className="glass-card rounded-2xl p-4 md:p-5">
+              <div className="glass-card p-4 md:p-5">
                 <p className="text-sm font-semibold text-slate-800 mb-3">{t('crm.set.reasons')}</p>
                 {insights.lossReasons.length === 0 ? <p className="text-sm text-slate-500">{t('crm.an.no_losses')}</p> : (
                   <div className="space-y-2">
@@ -219,7 +219,7 @@ export default function CrmAnalytics({ pipeline, onSelect }) {
           )}
 
           {insights && (
-            <div className="glass-card rounded-2xl p-4 md:p-5 overflow-x-auto">
+            <div className="glass-card p-4 md:p-5 overflow-x-auto">
               <p className="text-sm font-semibold text-slate-800 mb-1">{t('crm.an.activity')}</p>
               <p className="text-xs text-slate-500 mb-3">{t('crm.an.activity_hint')}</p>
               {insights.activity.length === 0 ? <p className="text-sm text-slate-500">{t('crm.an.no_activity')}</p> : (
@@ -262,20 +262,12 @@ export default function CrmAnalytics({ pipeline, onSelect }) {
   )
 }
 
-const TONES = {
-  slate: 'bg-slate-100 text-slate-600',
-  emerald: 'bg-emerald-100 text-emerald-600',
-  indigo: 'bg-indigo-100 text-indigo-600',
-  red: 'bg-red-100 text-red-600',
-}
-
 function Stat({ icon: Icon, label, hint, value, tone = 'slate' }) {
   return (
-    <div className="glass-card rounded-2xl p-4">
-      <div className={`w-8 h-8 rounded-lg flex items-center justify-center mb-2 ${TONES[tone]}`}><Icon size={16} /></div>
-      <p className="text-lg font-bold text-slate-900 leading-tight">{value}</p>
-      <p className="text-xs text-slate-500 mt-0.5">{label}</p>
-      {hint && <p className="text-[11px] text-slate-500">{hint}</p>}
+    <div className="p-4 md:p-5">
+      <p className="flex items-center gap-1.5 text-sm text-slate-700"><Icon size={15} strokeWidth={1.75} className="text-slate-400 shrink-0" /> {label}</p>
+      <p className={`display figure text-[2rem] mt-2 ${tone === 'red' ? 'text-red-600' : 'text-slate-900'}`}>{value}</p>
+      {hint && <p className="text-xs text-slate-500 mt-1.5">{hint}</p>}
     </div>
   )
 }

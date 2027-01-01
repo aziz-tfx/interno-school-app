@@ -9,7 +9,7 @@ import { tr as t } from '../../i18n'
 import { toast } from '../Toaster'
 
 const KINDS = ['open', 'won', 'lost']
-const inputCls = 'px-3 py-2 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
+const inputCls = 'px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 
 export default function StageEditor({ pipeline, pipelines, openCounts = {}, dealsLink, onChanged, onSelect }) {
   const [newStage, setNewStage] = useState('')

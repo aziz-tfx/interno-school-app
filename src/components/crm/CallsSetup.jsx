@@ -46,7 +46,7 @@ export default function CallsSetup({ own }) {
           <div className="rounded-xl bg-white/60 border border-slate-200 p-3 space-y-2">
             <p className="text-sm text-slate-600">{t('crm.calls.setup.events_how')}</p>
             <div className="flex gap-2">
-              <input readOnly value={s.eventUrl} onFocus={e => e.target.select()} aria-label={t('crm.calls.setup.address')} className="flex-1 min-w-0 px-3 py-2 bg-white/70 border border-slate-200 rounded-xl text-xs font-mono text-slate-700" />
+              <input readOnly value={s.eventUrl} onFocus={e => e.target.select()} aria-label={t('crm.calls.setup.address')} className="flex-1 min-w-0 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono text-slate-700" />
               <button type="button" onClick={copy} className={quietBtn}><Copy size={14} /> <span className="max-sm:hidden">{t('crm.copy')}</span></button>
             </div>
             <p className="text-xs text-slate-500">{t('crm.calls.setup.events_secret')}</p>

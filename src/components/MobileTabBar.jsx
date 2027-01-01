@@ -90,7 +90,7 @@ export default function MobileTabBar({ onMenuClick, menuOpen }) {
           return (
             <NavLink key={to} to={to} end onClick={() => haptic('select')} className={itemClass(active)}
               aria-current={active ? 'page' : undefined}>
-              <span className={`flex items-center justify-center w-12 h-7 rounded-full transition-colors ${active ? 'bg-primary-100/80 dark:bg-white/10' : ''}`}>
+              <span className={`flex items-center justify-center w-12 h-7 rounded-full transition-colors ${active ? 'bg-lime-400 text-[#0a090d]' : ''}`}>
                 <Icon size={20} strokeWidth={active ? 2.3 : 1.9} />
               </span>
               <span className="truncate max-w-full px-0.5">{label(key)}</span>
@@ -99,7 +99,7 @@ export default function MobileTabBar({ onMenuClick, menuOpen }) {
         })}
         <button type="button" onClick={() => { haptic('select'); onMenuClick() }} className={itemClass(menuOpen)}
           aria-expanded={menuOpen}>
-          <span className={`flex items-center justify-center w-12 h-7 rounded-full ${menuOpen ? 'bg-primary-100/80 dark:bg-white/10' : ''}`}>
+          <span className={`flex items-center justify-center w-12 h-7 rounded-full ${menuOpen ? 'bg-lime-400 text-[#0a090d]' : ''}`}>
             <Menu size={20} />
           </span>
           <span>{label('menu')}</span>

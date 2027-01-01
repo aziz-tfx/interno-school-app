@@ -304,7 +304,7 @@ export function ClientLearning({ student }) {
                   <span className="text-xs text-slate-500 shrink-0">{t('client.lessons_done', { done: c.completed, total: c.total })} · {c.pct}%</span>
                 </div>
                 <div className="h-2 bg-slate-100 rounded-full mt-1.5 overflow-hidden">
-                  <div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-500" style={{ width: `${c.pct}%` }} />
+                  <div className="h-full rounded-full bg-emerald-500" style={{ width: `${c.pct}%` }} />
                 </div>
               </div>
             ))}

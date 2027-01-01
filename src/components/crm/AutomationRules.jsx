@@ -27,7 +27,7 @@ const RULES = [
   ['return_leads', ['perDay', 'maxReturns', 'maxAttempts', 'months']],
   ['analytics', []],
 ]
-const small = 'px-2.5 py-1.5 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
+const small = 'px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 const when = (iso) => new Date(iso).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })
 
 export default function AutomationRules({ settings, onSettings, onNeedsMapping }) {

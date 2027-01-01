@@ -15,27 +15,43 @@ const fullDay = (r) => formatDay(r.date)
 
 const Off = ({ name }) => <p className="text-sm text-amber-800 bg-amber-50 rounded-xl px-3 py-2">{t('rep.rule_off', { name })}</p>
 
+// How the figures under the large one share a row of six, by how many there are
+const WIDTH = {
+  4: ['lg:col-span-3', 'lg:col-span-3', 'lg:col-span-3', 'lg:col-span-3'],
+  5: ['lg:col-span-2', 'lg:col-span-2', 'lg:col-span-2', 'lg:col-span-3', 'lg:col-span-3'],
+  6: Array(6).fill('lg:col-span-2'),
+}
+
 export function Summary({ data: { now: n, before: b, days } }) {
   const [money, setMoney] = useState(false)
   const title = (k) => t(`rep.m.${k}`)
-  const tile = (k, value, as, cell, was, more) => (
-    <Tile key={k} label={title(k)} how={t(`rep.m.${k}.how`)} before={before(was, as)} more={more}>
+  const tile = (k, value, as, cell, was, more, look) => (
+    <Tile key={k} label={title(k)} how={t(`rep.m.${k}.how`)} before={before(was, as)} more={more} {...look}>
       <Num value={value} as={as} cell={cell} title={title(k)} />
     </Tile>
   )
   const of = (a, cellA, nameA, z, cellZ, nameZ, as = 'count') => <><Num value={a} as={as} cell={cellA} title={nameA} /> {t('rep.of')} <Num value={z} as={as} cell={cellZ} title={nameZ} /></>
+  const bought = of(n.bought, 'bought', title('conversion'), n.requests, 'requests', title('requests'))
+  const rest = [
+    n.revenue !== null && (look => tile('conversion', n.conversion, 'pct', 'bought', b.conversion, bought, look)),
+    look => tile('eventConversion', n.eventConversion, 'pct', 'sales', b.eventConversion, of(n.sales, 'sales', title('sales'), n.requests, 'requests', title('requests')), look),
+    look => tile('answer', n.answerMin, 'min', 'answered', b.answerMin, <><Num value={n.answered} cell="answered" title={title('answer')} /> {title('answered')}, <Num value={n.unanswered} cell="unanswered" title={title('unanswered')} /> {title('unanswered')}</>, look),
+    n.plan !== null && (look => tile('collected', n.collected, 'pct', 'parts', b.collected, of(n.got, 'parts', title('collected'), n.plan, 'parts', title('collected'), 'short'), look)),
+    look => tile('returned', n.returned, 'pct', 'returnSales', b.returned, of(n.returnSales, 'returnSales', title('returned'), n.returns, 'returns', t('rep.ret.returns')), look),
+    look => tile('reach', n.reach, 'pct', 'reached', b.reach, of(n.reached, 'reached', title('reach'), n.out, 'out', t('rep.call.out')), look),
+  ].filter(Boolean)
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-        {tile('requests', n.requests, 'count', 'requests', b.requests)}
-        {tile('sales', n.sales, 'count', 'sales', b.sales)}
-        {n.revenue !== null && tile('revenue', n.revenue, 'sum', 'revenue', b.revenue, <><Num value={n.extra} as="sum" cell="extra" title={title('extra')} /> — {title('extra')}</>)}
-        {tile('conversion', n.conversion, 'pct', 'bought', b.conversion, of(n.bought, 'bought', title('conversion'), n.requests, 'requests', title('requests')))}
-        {tile('eventConversion', n.eventConversion, 'pct', 'sales', b.eventConversion, of(n.sales, 'sales', title('sales'), n.requests, 'requests', title('requests')))}
-        {tile('answer', n.answerMin, 'min', 'answered', b.answerMin, <><Num value={n.answered} cell="answered" title={title('answer')} /> {title('answered')}, <Num value={n.unanswered} cell="unanswered" title={title('unanswered')} /> {title('unanswered')}</>)}
-        {n.plan !== null && tile('collected', n.collected, 'pct', 'parts', b.collected, of(n.got, 'parts', title('collected'), n.plan, 'parts', title('collected'), 'short'))}
-        {tile('returned', n.returned, 'pct', 'returnSales', b.returned, of(n.returnSales, 'returnSales', title('returned'), n.returns, 'returns', t('rep.ret.returns')))}
-        {tile('reach', n.reach, 'pct', 'reached', b.reach, of(n.reached, 'reached', title('reach'), n.out, 'out', t('rep.call.out')))}
+      {/* one sheet: the money (or the sales) large, the rest ruled beside and below */}
+      <div className="sheet grid-cols-2 lg:grid-cols-6">
+        {n.revenue !== null
+          ? tile('revenue', n.revenue, 'sum', 'revenue', b.revenue, <><Num value={n.extra} as="sum" cell="extra" title={title('extra')} /> — {title('extra')}</>, { hero: true, ticks: days.length > 1 && days.map(d => d.revenue || 0), className: 'col-span-2 lg:col-span-4 lg:row-span-2 lg:!p-7' })
+          : tile('sales', n.sales, 'count', 'sales', b.sales, null, { hero: true, ticks: days.length > 1 && days.map(d => d.sales || 0), className: 'col-span-2 lg:col-span-4 lg:row-span-2 lg:!p-7' })}
+        {tile('requests', n.requests, 'count', 'requests', b.requests, null, { className: 'lg:col-span-2', i: 1 })}
+        {n.revenue !== null
+          ? tile('sales', n.sales, 'count', 'sales', b.sales, null, { className: 'lg:col-span-2', i: 2 })
+          : tile('conversion', n.conversion, 'pct', 'bought', b.conversion, bought, { className: 'lg:col-span-2', i: 2 })}
+        {rest.map((cell, i) => cell({ i: i + 3, className: i === rest.length - 1 && rest.length % 2 ? 'max-lg:col-span-2 ' + WIDTH[rest.length][i] : WIDTH[rest.length][i] }))}
       </div>
       {days.length > 1 && (
         <Chart title={t('rep.daily')} hint={t('rep.daily.hint')} rows={days} label={day} full={fullDay} as={money ? 'sum' : 'count'}
@@ -173,11 +189,11 @@ export function Payments({ data }) {
   return (
     <div className="space-y-4">
       {!data.enabled && <Off name={t('rep.tab.payments')} />}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      <div className="sheet grid-cols-2 lg:grid-cols-5">
         {[['plan', 'parts'], ['got', 'got'], ['overdue', 'overdue'], ['expected', 'expected']].map(([k, cell]) => (
           <Tile key={k} label={t(`rep.pay.${k}`)}><Num value={total[k]} as="short" cell={cell} title={t(`rep.pay.${k}`)} /></Tile>
         ))}
-        <Tile label={t('rep.m.collected')} how={t('rep.m.collected.how')}><Num value={total.collected} as="pct" cell="parts" title={t('rep.m.collected')} /></Tile>
+        <Tile label={t('rep.m.collected')} how={t('rep.m.collected.how')} className="max-lg:col-span-2"><Num value={total.collected} as="pct" cell="parts" title={t('rep.m.collected')} /></Tile>
       </div>
       <Card title={t('rep.pay.ages')} action={settings?.paymentPlans && <Link to="/crm/payments" className="text-sm font-medium text-blue-600 hover:text-blue-700">{t('rep.pay.open')}</Link>}>
         <div className="space-y-2">
@@ -237,14 +253,14 @@ export function Calls({ data }) {
   return (
     <div className="space-y-4">
       {!data.enabled && <Off name={t('rep.tab.calls')} />}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      <div className="sheet grid-cols-2 lg:grid-cols-5">
         <Tile label={t('rep.call.accepted')}><Num value={total.accepted} cell="accepted" title={t('rep.call.accepted')} /></Tile>
         <Tile label={t('rep.call.missed')}><Num value={total.missed} cell="missed" title={t('rep.call.missed')} /></Tile>
         <Tile label={t('rep.call.back')} how={t('rep.call.back.how')} more={<><Num value={total.calledBack} cell="calledBack" title={t('rep.call.called_back')} /> {t('rep.call.called_back')}</>}>
           <Num value={total.backMin} as="min" cell="calledBack" title={t('rep.call.back')} />
         </Tile>
         <Tile label={t('rep.call.not_called')}><Num value={total.notCalledBack} cell="notCalledBack" title={t('rep.call.not_called')} /></Tile>
-        <Tile label={t('rep.m.reach')} how={t('rep.m.reach.how')} more={<><Num value={total.reached} cell="reached" title={t('rep.m.reach')} /> {t('rep.of')} <Num value={total.out} cell="out" title={t('rep.call.out')} /></>}>
+        <Tile className="max-lg:col-span-2" label={t('rep.m.reach')} how={t('rep.m.reach.how')} more={<><Num value={total.reached} cell="reached" title={t('rep.m.reach')} /> {t('rep.of')} <Num value={total.out} cell="out" title={t('rep.call.out')} /></>}>
           <Num value={total.reach} as="pct" cell="reached" title={t('rep.m.reach')} />
         </Tile>
       </div>
@@ -269,7 +285,7 @@ export function Ai({ data }) {
   return (
     <div className="space-y-4">
       {!data.enabled && <Off name={t('rep.tab.ai')} />}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="sheet grid-cols-2 lg:grid-cols-4">
         <Tile label={t('rep.ai.talks')} how={t('rep.ai.talks.how')}><Num value={data.talks} cell="talks" title={t('rep.ai.talks')} /></Tile>
         <Tile label={t('rep.ai.booked')} more={share(data.bookedShare)}><Num value={data.booked} cell="aiBooked" title={t('rep.ai.booked')} /></Tile>
         <Tile label={t('rep.ai.handed')} more={share(data.handedShare)}><Num value={data.handed} cell="handed" title={t('rep.ai.handed')} /></Tile>

@@ -8,11 +8,11 @@ import { toast } from '../Toaster'
 import { crm, formatPhone, formatDateTime } from '../../backend/crm'
 import { tr as t } from '../../i18n'
 import { useLive } from './useLive'
-import { useCrm, Spinner, Failed, Stale } from './common'
+import { useCrm, Spinner, Failed, Stale, PageHead, Empty } from './common'
 
 const PAGE = 50
-const inputCls = 'px-3 py-2 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
-const selectCls = 'bg-white/70 border border-slate-200 text-sm rounded-xl px-3 py-2 max-w-[200px] focus:outline-none focus:ring-2 focus:ring-blue-500'
+const inputCls = 'px-3 h-9 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
+const selectCls = 'bg-white border border-slate-200 text-sm rounded-xl px-3 py-2 max-w-[200px] focus:outline-none focus:ring-2 focus:ring-blue-500'
 
 export default function CrmContacts({ onOpenContact }) {
   const { can, staff, people } = useCrm()
@@ -55,11 +55,12 @@ export default function CrmContacts({ onOpenContact }) {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2 items-center">
-        <div className="relative flex-1 min-w-[200px]">
+      <PageHead title={t('crm.nav.contacts')} mark={total}>
+      <div className="flex flex-wrap gap-2 items-center md:justify-end w-full md:w-auto md:flex-1 md:max-w-4xl">
+        <div className="relative flex-1 min-w-[200px] md:max-w-xs">
           <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input value={q} onChange={e => setQ(e.target.value)} placeholder={t('crm.contacts.search')} aria-label={t('crm.contacts.search')}
-            className="w-full pl-10 pr-4 py-2 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            className="w-full pl-10 pr-4 h-9 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
         </div>
         <select value={responsibleId} aria-label={t('crm.field.responsible')} onChange={e => setResponsibleId(e.target.value)} className={selectCls}>
           <option value="">{t('crm.filter.who_all')}</option>
@@ -76,16 +77,16 @@ export default function CrmContacts({ onOpenContact }) {
             <CopyIcon size={15} /> {t('crm.contacts.duplicates', { n: dupCount })}
           </button>
         )}
-        {can.write && <button onClick={() => setNewOpen(true)} className="px-3 py-2 rounded-xl text-sm bg-white/70 border border-slate-200 hover:bg-white flex items-center gap-1.5">
+        {can.write && <button onClick={() => setNewOpen(true)} className="px-3 py-2 rounded-xl text-sm bg-white border border-slate-200 hover:bg-white flex items-center gap-1.5">
           <UserPlus size={15} /> {t('crm.contact')}
         </button>}
       </div>
+      </PageHead>
 
       {!data ? (error ? <Failed error={error} onRetry={reload} /> : <Spinner />) : (
         <div className={`space-y-3 ${loading ? 'opacity-60' : ''}`}>
           <Stale error={error} onRetry={reload} />
-          <div className="flex items-center justify-between gap-2 px-1">
-            <p className="text-sm text-slate-500">{t('crm.found', { n: total })}</p>
+          <div className="md:hidden flex justify-end">
             {/* phones: the column headers (sorting) are hidden in the card view */}
             <select value={`${sort.key}:${sort.direction}`} aria-label={t('crm.sort')}
               onChange={e => { const [key, direction] = e.target.value.split(':'); setSort({ key, direction }) }}
@@ -96,7 +97,7 @@ export default function CrmContacts({ onOpenContact }) {
               <option value="name:asc">{t('crm.sort.name')}</option>
             </select>
           </div>
-          <div className="glass-card rounded-2xl overflow-x-auto">
+          <div className="glass-card overflow-x-auto">
             <table className="table-cards w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-slate-500 border-b border-slate-100">
@@ -104,9 +105,9 @@ export default function CrmContacts({ onOpenContact }) {
                 </tr>
               </thead>
               <tbody>
-                {items.length === 0 && <tr><td colSpan={6} className="p-10 text-center text-slate-400">{t('crm.contacts.none')}</td></tr>}
+                {items.length === 0 && <tr><td colSpan={6}><Empty title={t('crm.contacts.none')} /></td></tr>}
                 {items.map(c => (
-                  <tr key={c.id} onClick={() => onOpenContact(c.id)} className="border-b border-slate-50 hover:bg-white/60 cursor-pointer">
+                  <tr key={c.id} onClick={() => onOpenContact(c.id)} className="border-b border-slate-50 hover:bg-slate-50 cursor-pointer">
                     <td data-card="title" className="p-3">
                       <span className="font-medium text-slate-800">{c.name || t('crm.no_name')}</span>
                       {c.studentId && (
@@ -134,9 +135,9 @@ export default function CrmContacts({ onOpenContact }) {
           </div>
           {total > PAGE && (
             <div className="flex items-center justify-center gap-3 text-sm text-slate-600">
-              <button disabled={page === 0} onClick={() => setPage(p => p - 1)} aria-label={t('crm.prev')} className="p-2 rounded-lg hover:bg-white/70 disabled:opacity-30"><ChevronLeft size={16} /></button>
+              <button disabled={page === 0} onClick={() => setPage(p => p - 1)} aria-label={t('crm.prev')} className="p-2 rounded-lg hover:bg-slate-100 disabled:opacity-30"><ChevronLeft size={16} /></button>
               <span>{t('crm.page', { from: page * PAGE + 1, to: Math.min(total, (page + 1) * PAGE), total })}</span>
-              <button disabled={(page + 1) * PAGE >= total} onClick={() => setPage(p => p + 1)} aria-label={t('crm.next')} className="p-2 rounded-lg hover:bg-white/70 disabled:opacity-30"><ChevronRight size={16} /></button>
+              <button disabled={(page + 1) * PAGE >= total} onClick={() => setPage(p => p + 1)} aria-label={t('crm.next')} className="p-2 rounded-lg hover:bg-slate-100 disabled:opacity-30"><ChevronRight size={16} /></button>
             </div>
           )}
         </div>

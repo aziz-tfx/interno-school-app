@@ -143,7 +143,7 @@ export default function AiAgentSettings({ tenantId, value, onChange, persist, sa
 
   return (
     <div className="glass rounded-2xl overflow-hidden">
-      <div className="bg-gradient-to-r from-fuchsia-500 to-pink-500 p-5 flex items-center justify-between">
+      <div className="bg-[#0a090d] dark:bg-[#24212c] p-5 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center backdrop-blur-sm">
             <Bot size={24} className="text-white" />

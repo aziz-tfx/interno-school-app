@@ -1,4 +1,3 @@
-import { Shield } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import Logo from './Logo'
 import { useAuth } from '../contexts/AuthContext'
@@ -24,16 +23,16 @@ export default function Header() {
   })
 
   return (
-    <header className="app-header glass-strong sticky top-0 z-30 shrink-0">
-      <div className="h-14 md:h-16 flex items-center justify-between gap-2 px-3 md:px-6">
+    <header className="app-header sticky top-0 z-30 shrink-0">
+      <div className="h-14 flex items-center justify-between gap-2 px-3 md:px-6">
         <div className="flex items-center gap-2 md:gap-4 min-w-0">
         {/* Phones: the logo (the tab bar has the menu); desktop: today's date */}
         <Link to="/" className="md:hidden shrink-0" aria-label={t('shell.home')}>
-          <Logo size="sm" variant="auto" className="!justify-start [&_img]:w-24" />
+          <Logo size="sm" variant="auto" className="!justify-start [&_img]:w-[72px]" />
         </Link>
-        <p className="hidden md:block text-sm text-slate-500 capitalize truncate">{today}</p>
+        <p className="hidden md:block text-sm text-slate-500 first-letter:uppercase truncate">{today}</p>
         {user?.branch !== 'all' && (
-          <span className="hidden md:inline text-xs bg-blue-500/10 text-blue-700 px-2.5 py-1 rounded-full font-medium backdrop-blur-sm">
+          <span className="hidden md:inline text-sm text-slate-900 font-medium truncate">
             {dataName(getBranchName(user.branch))}
           </span>
         )}
@@ -44,23 +43,23 @@ export default function Header() {
         <GlobalSearch />
 
         {/* RU / UZ Language Toggle */}
-        <div className="flex items-center rounded-xl overflow-hidden border border-slate-200/60 bg-white/40 backdrop-blur-sm">
+        <div className="flex items-center gap-0.5">
           <button
             onClick={() => setLanguage('ru')}
-            className={`px-2.5 py-1.5 text-xs font-bold transition-all ${
+            className={`h-8 px-2 rounded-lg text-xs font-medium ${
               language === 'ru'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-500 hover:text-slate-700 hover:bg-white/60'
+                ? 'text-slate-900 underline decoration-2 underline-offset-[6px]'
+                : 'text-slate-500 hover:text-slate-900'
             }`}
           >
             RU
           </button>
           <button
             onClick={() => setLanguage('uz')}
-            className={`px-2.5 py-1.5 text-xs font-bold transition-all ${
+            className={`h-8 px-2 rounded-lg text-xs font-medium ${
               language === 'uz'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-500 hover:text-slate-700 hover:bg-white/60'
+                ? 'text-slate-900 underline decoration-2 underline-offset-[6px]'
+                : 'text-slate-500 hover:text-slate-900'
             }`}
           >
             UZ
@@ -69,10 +68,6 @@ export default function Header() {
 
         {/* Students get their notifications inside the cabinet */}
         {user?.role !== 'student' && <NotificationCenter />}
-        <div className="hidden md:flex items-center gap-1.5 text-xs text-slate-500 glass-btn px-3 py-1.5 rounded-xl font-medium">
-          <Shield size={12} />
-          {user?.role ? t(`role.${user.role}`) : ''}
-        </div>
       </div>
       </div>
     </header>

@@ -258,7 +258,7 @@ function TelephonyBlock({ data }) {
     return (
       <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5">
         <div className="flex items-center gap-2 mb-3">
-          <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center">
+          <div className="w-9 h-9 rounded-lg bg-[#0a090d] dark:bg-[#24212c] flex items-center justify-center">
             <Phone size={18} className="text-white" />
           </div>
           <div>
@@ -287,7 +287,7 @@ function TelephonyBlock({ data }) {
     <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5">
       <div className="flex items-start justify-between mb-4 flex-wrap gap-3">
         <div className="flex items-center gap-2">
-          <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center">
+          <div className="w-9 h-9 rounded-lg bg-[#0a090d] dark:bg-[#24212c] flex items-center justify-center">
             <Phone size={18} className="text-white" />
           </div>
           <div>
@@ -785,7 +785,7 @@ export default function AmoPerformance() {
     <div className="max-w-[1600px] mx-auto">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-500 to-pink-600 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-[#0a090d] dark:bg-[#24212c] flex items-center justify-center">
             <Zap size={20} className="text-white" />
           </div>
           <div>

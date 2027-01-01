@@ -540,7 +540,7 @@ export default function Reports() {
   const funnelData = useMemo(() => {
     const keys = ['leads', 'conversations', 'signups', 'visited', 'sales']
     const labels = [t('reports.funnel_leads'), t('reports.funnel_conversations'), t('reports.funnel_signups'), t('reports.funnel_visited'), t('reports.funnel_sales')]
-    const colors = ['#3b82f6', '#8b5cf6', '#06b6d4', '#f59e0b', '#10b981']
+    const colors = ['#7a50f5', '#e8622a', '#06b6d4', '#f59e0b', '#10b981']
     return keys.map((key, i) => {
       let total = 0
       visibleManagers.forEach(mgr => { total += getMonthlyFact(mgr, key) })
@@ -741,7 +741,7 @@ export default function Reports() {
               key={p.key}
               onClick={() => setPeriodMode(p.key)}
               className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
-                periodMode === p.key ? 'bg-white shadow-sm text-blue-600' : 'text-slate-500 hover:text-slate-700'
+                periodMode === p.key ? 'inked' : 'text-slate-500 hover:text-slate-700'
               }`}
             >
               {p.label}
@@ -1073,8 +1073,8 @@ export default function Reports() {
                 contentStyle={{ borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12 }}
               />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar dataKey={t('reports.funnel_leads')} fill="#3b82f6" radius={[2, 2, 0, 0]} />
-              <Bar dataKey={t('reports.funnel_conversations')} fill="#8b5cf6" radius={[2, 2, 0, 0]} />
+              <Bar dataKey={t('reports.funnel_leads')} fill="var(--rep-1)" radius={[2, 2, 0, 0]} />
+              <Bar dataKey={t('reports.funnel_conversations')} fill="var(--rep-2)" radius={[2, 2, 0, 0]} />
               <Bar dataKey={t('reports.funnel_signups')} fill="#06b6d4" radius={[2, 2, 0, 0]} />
               <Bar dataKey={t('reports.funnel_visited')} fill="#f59e0b" radius={[2, 2, 0, 0]} />
               <Bar dataKey={t('reports.funnel_sales')} fill="#10b981" radius={[2, 2, 0, 0]} />
@@ -1107,7 +1107,7 @@ export default function Reports() {
             />
             <Legend wrapperStyle={{ fontSize: 11 }} />
             <Bar dataKey="План" fill="#93c5fd" radius={[4, 4, 0, 0]} />
-            <Bar dataKey="Факт" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="Факт" fill="var(--rep-1)" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>

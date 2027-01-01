@@ -12,7 +12,7 @@ import { useCrm, Failed, Spinner, inputCls, primaryBtn, quietBtn } from './commo
 import { LINE_EVENT } from './LineToggle'
 import { useLive } from './useLive'
 
-const small = 'px-2.5 py-1.5 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
+const small = 'px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 const Block = ({ title, text, children, ...props }) => (
   <section className="rounded-2xl bg-white/60 border border-slate-100 p-4" {...props}>
     <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
@@ -122,7 +122,7 @@ function Connection({ data, health, check, reload, settings, onSettings }) {
         <div className="rounded-xl bg-white/60 border border-slate-200 p-3 space-y-2" data-testid="pbx-code">
           <p className="text-sm text-slate-700">{t('crm.pbx.code_text')}</p>
           <div className="flex gap-2">
-            <input readOnly value={code} onFocus={e => e.target.select()} aria-label={t('crm.pbx.code')} className="flex-1 min-w-0 px-3 py-2 bg-white/70 border border-slate-200 rounded-xl text-xs font-mono text-slate-700" />
+            <input readOnly value={code} onFocus={e => e.target.select()} aria-label={t('crm.pbx.code')} className="flex-1 min-w-0 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono text-slate-700" />
             <button type="button" onClick={copy} className={quietBtn}><Copy size={14} /> <span className="max-sm:hidden">{t('crm.copy')}</span></button>
           </div>
           <p className="text-xs text-slate-500">{t('crm.pbx.code_secret')}</p>

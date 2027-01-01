@@ -7,14 +7,14 @@ import { PhoneIncoming, PhoneOutgoing, PhoneMissed, Search, X, Plus, Loader, Pin
 import { crm, formatPhone, dataName, payState, secondsText } from '../../backend/crm'
 import { tr as t } from '../../i18n'
 import { toast } from '../Toaster'
-import { useCrm, Spinner, Failed, Stale, CallButton, primaryBtn, quietBtn } from './common'
+import { useCrm, Spinner, Failed, Stale, CallButton, primaryBtn, quietBtn, PageHead, Empty } from './common'
 import { CallRecord } from './ActivityItem'
 import { useLive } from './useLive'
 import { usePhone, listenIn } from '../../phone/store'
 
 const TABS = ['todo', 'missed', 'all']
 const PERIODS = { today: 0, week: 6, month: 29 }
-const select = 'h-9 bg-white/70 border border-slate-200 text-sm rounded-xl px-2.5 max-w-[200px] focus:outline-none focus:ring-2 focus:ring-blue-500'
+const select = 'h-9 bg-white border border-slate-200 text-sm rounded-xl px-2.5 max-w-[200px] focus:outline-none focus:ring-2 focus:ring-blue-500'
 const tashkent = (ms) => new Date(ms + 5 * 3600_000).toISOString().slice(0, 10)
 const clock = (iso) => new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tashkent' })
 
@@ -30,12 +30,12 @@ export default function CrmCalls({ params, onParams, onOpenLead, onOpenContact, 
   const key = JSON.stringify(query)
   return (
     <div className="space-y-3" data-testid="calls">
+      <PageHead title={t('crm.nav.calls')} />
       <div className="flex flex-wrap gap-2 items-center">
-        <div className="flex gap-0.5 bg-white/60 border border-slate-200 rounded-xl p-0.5" role="group">
+        <div className="seg" role="group">
           {TABS.map(id => (
-            <button key={id} type="button" aria-pressed={tab === id} onClick={() => onParams({ tab: id })}
-              className={`h-8 px-3 text-sm rounded-lg whitespace-nowrap ${tab === id ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-500 hover:text-slate-800'}`}>
-              {t(`crm.calls.tab.${id}`)}{id === 'todo' && todo > 0 && <span className="ml-1.5 text-xs">{todo}</span>}
+            <button key={id} type="button" aria-pressed={tab === id} onClick={() => onParams({ tab: id })}>
+              {t(`crm.calls.tab.${id}`)}{id === 'todo' && todo > 0 && <span className="text-xs opacity-70">{todo}</span>}
             </button>
           ))}
         </div>
@@ -78,7 +78,7 @@ function SearchBox({ value, onChange }) {
     <label className="relative flex-1 min-w-[180px] max-w-xs">
       <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
       <input value={text} onChange={e => setText(e.target.value)} placeholder={t('crm.calls.search')} aria-label={t('crm.calls.search')}
-        className="w-full h-9 pl-8 pr-8 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        className="w-full h-9 pl-8 pr-8 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
       {text && <button type="button" onClick={() => setText('')} aria-label={t('crm.clear')} className="absolute right-1 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700"><X size={14} /></button>}
     </label>
   )
@@ -96,7 +96,7 @@ function LiveCalls({ onOpenLead, onOpenContact }) {
   const { data } = useLive(() => crm.liveCalls(), 'live', ['crm_calls'])
   if (!data?.length) return null
   return (
-    <section className="glass-card rounded-2xl px-4 py-3" data-testid="calls-live">
+    <section className="glass-card px-4 py-3" data-testid="calls-live">
       <h3 className="text-xs font-semibold text-emerald-700 mb-1">{t('crm.calls.now')} · {data.length}</h3>
       <ul className="divide-y divide-slate-100">
         {data.map(c => (
@@ -108,7 +108,7 @@ function LiveCalls({ onOpenLead, onOpenContact }) {
               <span className="flex gap-1 max-sm:w-full max-sm:pl-5">
                 {MODES.map(([mode, Icon]) => (
                   <button key={mode} type="button" disabled={!!mine} onClick={() => listen(c, mode)} title={t(`phone.mode.${mode}_text`)}
-                    className="btn inline-flex items-center gap-1 rounded-lg text-xs px-2 py-1.5 bg-white/70 border border-slate-200 text-slate-700 hover:bg-white disabled:opacity-40"><Icon size={13} /> {t(`phone.mode.${mode}_do`)}</button>
+                    className="btn inline-flex items-center gap-1 rounded-lg text-xs px-2 py-1.5 bg-white border border-slate-200 text-slate-700 hover:bg-white disabled:opacity-40"><Icon size={13} /> {t(`phone.mode.${mode}_do`)}</button>
                 ))}
               </span>
             )}
@@ -131,7 +131,7 @@ function Summary({ range, who }) {
   return (
     <dl className="grid grid-cols-2 lg:grid-cols-4 gap-2" data-testid="calls-summary">
       {cells.map(([id, value, hint]) => (
-        <div key={id} className="glass-card rounded-2xl px-4 py-3">
+        <div key={id} className="glass-card px-4 py-3">
           <dt className="text-xs text-slate-500">{t(`crm.calls.sum.${id}`, { n: s.norm })}</dt>
           <dd className="text-lg font-semibold text-slate-900 mt-0.5">{value}{hint && <span className="ml-2 text-xs font-normal text-slate-500">{hint}</span>}</dd>
         </div>
@@ -165,10 +165,10 @@ function CallList({ query, listKey, tab, onOpenLead, onOpenContact, onNewLead })
   return (
     <>
       <Stale error={error} onRetry={reload} />
-      {items.length === 0 && <div className="glass-card rounded-2xl p-10 text-center text-sm text-slate-500">{t(query.q ? 'crm.calls.not_found' : `crm.calls.none.${tab}`)}</div>}
+      {items.length === 0 && <div className="glass-card"><Empty title={t(query.q ? 'crm.calls.not_found' : `crm.calls.none.${tab}`)} /></div>}
       {days.map(d => (
-        <section key={d.day} className="glass-card rounded-2xl px-4 py-3">
-          <h3 className="text-xs font-semibold text-slate-500 mb-1">{dayTitle(d.day)}</h3>
+        <section key={d.day} className="glass-card px-4 py-3">
+          <h3 className="display text-lg text-slate-900 mb-1 pt-1">{dayTitle(d.day)}</h3>
           <ul className="divide-y divide-slate-100">{d.items.map(c => <CallRow key={c.id} call={c} {...{ onOpenLead, onOpenContact, onNewLead }} />)}</ul>
         </section>
       ))}
@@ -232,7 +232,7 @@ function CallRow({ call: c, onOpenLead, onOpenContact, onNewLead }) {
       </div>
       <div className="flex gap-1.5 max-md:w-full">
         {!c.contact && c.phone && can.write && (
-          <button type="button" onClick={() => onNewLead({ phone: `+${c.phone}`, source: 'call' })} className="btn inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-medium px-2.5 py-2 max-md:flex-1 bg-white/70 border border-slate-200 text-slate-700 hover:bg-white">
+          <button type="button" onClick={() => onNewLead({ phone: `+${c.phone}`, source: 'call' })} className="btn inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-medium px-2.5 py-2 max-md:flex-1 bg-white border border-slate-200 text-slate-700 hover:bg-white">
             <Plus size={14} /> {t('crm.calls.make_deal')}
           </button>
         )}

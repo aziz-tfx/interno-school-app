@@ -69,7 +69,7 @@ export default function Timeclock() {
           {tabs.map(t => (
             <button key={t.id} onClick={() => setTab(t.id)}
               className={`flex items-center gap-2 px-3 md:px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
-                tab === t.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
+                tab === t.id ? 'inked' : 'text-slate-500 hover:text-slate-700'}`}>
               <t.icon size={16} /> {t.label}
             </button>
           ))}

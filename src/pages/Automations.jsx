@@ -107,7 +107,6 @@ export default function Automations() {
     {
       id: 'payment',
       icon: Bell,
-      color: 'from-amber-500 to-orange-600',
       title: 'Напоминания о платежах',
       description: 'Telegram-уведомление в чат филиала за N дней до срока, в день платежа и при просрочке.',
       enabled: settings.paymentReminders,
@@ -127,7 +126,6 @@ export default function Automations() {
     {
       id: 'debtor',
       icon: AlertTriangle,
-      color: 'from-red-500 to-rose-600',
       title: 'Авто-статус «Должник»',
       description: 'Автоматически переводить учеников в статус «должник» при просроченной оплате.',
       enabled: settings.autoDebtor,
@@ -147,7 +145,6 @@ export default function Automations() {
     {
       id: 'lms',
       icon: Lock,
-      color: 'from-violet-500 to-purple-600',
       title: 'Авто-блокировка LMS',
       description: 'Автоматически блокировать доступ к урокам при истечении срока (6 мес. с оплаты).',
       enabled: settings.autoBlockLms,
@@ -166,7 +163,6 @@ export default function Automations() {
     {
       id: 'managerAlerts',
       icon: Bell,
-      color: 'from-blue-500 to-indigo-600',
       title: 'Уведомления менеджерам о доплатах',
       description: 'Каждый менеджер получает в Telegram личную сводку по доплатам своих студентов: просроченные, ближайшие, суммы долгов.',
       enabled: settings.managerDoplataAlerts,
@@ -185,7 +181,7 @@ export default function Automations() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-violet-500 to-purple-600 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-[#0a090d] dark:bg-[#24212c] flex items-center justify-center">
             <Zap size={20} className="text-white" />
           </div>
           <div>
@@ -238,7 +234,7 @@ export default function Automations() {
           return (
             <div key={rule.id} className="glass-card rounded-2xl overflow-hidden">
               <div className="flex items-start gap-4 p-5">
-                <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${rule.color} flex items-center justify-center flex-shrink-0`}>
+                <div className={`w-10 h-10 rounded-xl bg-[#0a090d] dark:bg-[#24212c] flex items-center justify-center flex-shrink-0`}>
                   <Icon size={18} className="text-white" />
                 </div>
                 <div className="flex-1 min-w-0">

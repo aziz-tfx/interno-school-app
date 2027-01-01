@@ -433,7 +433,7 @@ export default function Students() {
           <button key={tab.id} onClick={() => setActiveTab(tab.id)}
             className={`flex-1 px-4 py-2.5 text-sm font-medium rounded-lg transition-all ${
               activeTab === tab.id
-                ? 'bg-white text-slate-900 shadow-sm'
+                ? 'inked'
                 : 'text-slate-500 hover:text-slate-700'
             }`}>
             {tab.label}
@@ -843,7 +843,7 @@ export default function Students() {
                 return (
                   <div key={group.id} className="glass-card rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
                     {/* Header */}
-                    <div className={`px-5 py-4 ${isFull ? 'bg-gradient-to-r from-amber-500 to-orange-500' : 'bg-gradient-to-r from-blue-500 to-blue-600'} text-white cursor-pointer`}
+                    <div className={`px-5 py-4 ${isFull ? 'bg-amber-600' : 'bg-blue-600'} text-white cursor-pointer`}
                       onClick={() => setExpandedGroup(isExpanded ? null : group.id)}>
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
@@ -1056,7 +1056,7 @@ export default function Students() {
 
             // Course colors
             const courseColors = {}
-            const palette = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4', '#ec4899', '#84cc16', '#f97316', '#6366f1']
+            const palette = ['#7a50f5', '#10b981', '#f59e0b', '#0ea5e9', '#ef4444', '#06b6d4', '#ec4899', '#84cc16', '#f97316', '#64748b']
             const uniqueCourses = [...new Set(timelineGroups.map(g => g.course))]
             uniqueCourses.forEach((c, i) => { courseColors[c] = palette[i % palette.length] })
 

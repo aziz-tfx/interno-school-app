@@ -3,7 +3,7 @@
 // what waits for a decision. Data: server/src/crm/plansReport.js.
 
 import { useState } from 'react'
-import { ChevronLeft, ChevronRight, CheckCircle2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { crm, formatSum, formatDay, formatPhone, dataName } from '../../backend/crm'
 import { shortSum } from '../../utils/debts'
@@ -14,7 +14,7 @@ import { branchKey } from '../../utils/branchMatch'
 import { currentLanguage, tr as t } from '../../i18n'
 import { toast } from '../Toaster'
 import { useLive } from './useLive'
-import { useCrm, Spinner, Failed, Stale, CallButton, quietBtn, primaryBtn } from './common'
+import { useCrm, Spinner, Failed, Stale, CallButton, quietBtn, primaryBtn, PageHead, Empty } from './common'
 import { requestText } from './PlanBlock'
 import { PlanDialog, DecisionDialog, RefundDialog } from './PlanDialogs'
 
@@ -33,21 +33,22 @@ export default function CrmPayments({ tab, month, branchId, onParams, onOpenLead
   }
   return (
     <div className="space-y-3" data-testid="crm-payments">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex gap-1 overflow-x-auto no-scrollbar">
+      <PageHead title={t('crm.nav.payments')} />
+      <div className="tabline flex flex-wrap items-center gap-x-6 gap-y-2">
+        <div className="flex gap-5 overflow-x-auto no-scrollbar">
           {TABS.map(id => (
             <Link key={id} to={id === 'month' ? '/crm/payments' : `/crm/payments/${id}`} replace aria-current={id === now ? 'page' : undefined}
-              className={`shrink-0 px-3 py-2 text-sm rounded-xl whitespace-nowrap ${id === now ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'}`}>
-              {t(`crm.dop.tab.${id}`)}{count[id] > 0 && <span className="ml-1.5 text-xs">{count[id]}</span>}
+              className="tab">
+              {t(`crm.dop.tab.${id}`)}{count[id] > 0 && <span className="text-xs text-slate-500">{count[id]}</span>}
             </Link>
           ))}
         </div>
         {now === 'month' && (
-          <div className="flex items-center gap-2 md:ml-auto">
+          <div className="flex items-center gap-2 md:ml-auto pb-1.5">
             <MonthPicker value={month} onChange={(m) => onParams({ month: m })} />
             {branches.length > 1 && (
               <select value={branchId} aria-label={t('crm.field.branchId')} onChange={e => onParams({ branch: e.target.value })}
-                className="h-9 min-w-0 bg-white/70 border border-slate-200 text-sm rounded-xl px-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                className="h-9 min-w-0 bg-white border border-slate-200 text-sm rounded-xl px-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <option value="">{t('crm.dop.all_branches')}</option>
                 {branches.map(b => <option key={b.id} value={b.id}>{dataName(b.name)}</option>)}
               </select>
@@ -69,7 +70,7 @@ const monthName = (m) => (currentLanguage() === 'uz' ? `${UZ_MONTHS[m.slice(5) -
 
 function MonthPicker({ value, onChange }) {
   const go = (n) => onChange(addMonths(`${value}-01`, n).slice(0, 7))
-  const btn = 'p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-white/70'
+  const btn = 'p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100'
   return (
     <div className="flex items-center">
       <button type="button" className={btn} aria-label={t('crm.prev')} onClick={() => go(-1)}><ChevronLeft size={17} /></button>
@@ -79,7 +80,7 @@ function MonthPicker({ value, onChange }) {
   )
 }
 
-const card = 'glass-card rounded-2xl p-4'
+const card = 'glass-card p-4'
 const h3 = 'text-sm font-semibold text-slate-900'
 
 function Month({ month, branchId, onOpenLead }) {
@@ -101,16 +102,16 @@ function Month({ month, branchId, onOpenLead }) {
   return (
     <div className={`space-y-3 ${loading ? 'opacity-60' : ''}`}>
       <Stale error={error} onRetry={reload} />
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {tiles.map(([k, sum, tone, hint]) => (
-          <div key={k} className={card} data-tile={k}>
-            <p className="text-xs text-slate-500">{t(`crm.dop.${k}`)}</p>
-            <p className={`text-lg md:text-xl font-bold ${tone}`} title={formatSum(sum)}>{shortSum(sum)}</p>
+      <div className="sheet grid-cols-2 lg:grid-cols-4">
+        {tiles.map(([k, sum, tone, hint], i) => (
+          <div key={k} className="p-4 md:p-5" data-tile={k}>
+            <p className="text-sm text-slate-700">{t(`crm.dop.${k}`)}</p>
+            <p style={{ '--i': i }} className={`rise display figure text-[2rem] md:text-[2.75rem] mt-2 mb-1.5 ${tone}`} title={formatSum(sum)}>{shortSum(sum)}</p>
             <p className="text-xs text-slate-500">{hint || t(`crm.dop.${k}_hint`)}</p>
           </div>
         ))}
       </div>
-      {empty ? <p className={`${card} text-sm text-slate-500 text-center !py-10`}>{t('crm.dop.empty')}</p> : (
+      {empty ? <div className="glass-card"><Empty title={t('crm.dop.empty')} /></div> : (
         <>
           <div className="grid lg:grid-cols-2 gap-3 items-start">
             <section className={card}>
@@ -121,7 +122,7 @@ function Month({ month, branchId, onOpenLead }) {
                   {['week', 'month', 'older'].map(k => (
                     <div key={k}>
                       <div className="flex justify-between gap-2 text-sm"><span className="text-slate-700">{t(`crm.dop.age.${k}`)} <span className="text-xs text-slate-500">· {t('crm.dop.students', { n: ages[k].students })}</span></span><span className="font-medium text-slate-900">{formatSum(ages[k].sum)}</span></div>
-                      <div className="h-1.5 mt-1 rounded-full bg-slate-200 overflow-hidden"><div className={`h-full rounded-full ${k === 'week' ? 'bg-amber-500' : k === 'month' ? 'bg-orange-500' : 'bg-red-600'}`} style={{ width: `${ages[k].sum / debt * 100}%` }} /></div>
+                      <div className="h-2 mt-1.5 bar-track overflow-hidden"><div className={`h-full rounded-r-sm ${k === 'week' ? 'bg-amber-500' : k === 'month' ? 'bg-orange-500' : 'bg-red-600'}`} style={{ width: `${ages[k].sum / debt * 100}%` }} /></div>
                     </div>
                   ))}
                 </div>
@@ -134,7 +135,7 @@ function Month({ month, branchId, onOpenLead }) {
             </section>
           </div>
           {rows.length > 0 && (
-            <section className="glass-card rounded-2xl overflow-x-auto">
+            <section className="glass-card overflow-x-auto">
               <h3 className={`${h3} px-4 pt-3`}>{t('crm.dop.people')}</h3>
               <table className="table-cards w-full text-sm">
                 <thead><tr className="text-xs text-slate-500">
@@ -220,7 +221,7 @@ function WithoutSchedule({ live }) {
       {data.length === 0 ? <Done text={t('crm.dop.all_scheduled')} /> : (
         <>
           <p className="text-sm text-slate-600 px-1">{t('crm.dop.without_text', { n: data.length, sum: formatSum(data.reduce((s, r) => s + r.debt, 0)) })}</p>
-          <ul className="glass-card rounded-2xl divide-y divide-slate-100">
+          <ul className="glass-card divide-y divide-slate-100">
             {data.map(r => {
               const phone = normalizePhone(r.phone)
               return (
@@ -249,7 +250,7 @@ function WithoutSchedule({ live }) {
 }
 
 const Done = ({ text }) => (
-  <div className="glass-card rounded-2xl p-10 text-center"><CheckCircle2 size={30} className="mx-auto text-emerald-500 mb-2" /><p className="text-sm font-medium text-slate-700">{text}</p></div>
+  <div className="glass-card"><Empty title={text} /></div>
 )
 
 function Requests({ live, onOpenLead }) {

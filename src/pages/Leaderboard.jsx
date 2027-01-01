@@ -388,15 +388,9 @@ export default function Leaderboard() {
 // ─── Sub-components ─────────────────────────────────────────────────────────
 
 function KpiCard({ icon, color, label, value, hint }) {
-  const palette = {
-    emerald: 'from-emerald-500 to-teal-600 text-emerald-50',
-    violet:  'from-violet-500 to-purple-600 text-violet-50',
-    blue:    'from-blue-500 to-indigo-600 text-blue-50',
-    amber:   'from-amber-500 to-orange-600 text-amber-50',
-  }
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 sm:p-4 flex flex-col sm:flex-row items-start gap-2 sm:gap-3 hover:shadow-md transition-shadow">
-      <div className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br ${palette[color]} flex items-center justify-center shrink-0 shadow-md`}>
+      <div className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#0a090d] dark:bg-[#24212c] text-white flex items-center justify-center shrink-0`}>
         {icon}
       </div>
       <div className="min-w-0 flex-1">
@@ -480,7 +474,7 @@ function RankingRow({ row, achievements, isCurrent, t }) {
       {/* Avatar + name */}
       <div className="flex items-center gap-3 min-w-0 flex-1">
         {/* the avatar is only an initial — on phones the name needs the room more */}
-        <div className="hidden sm:flex w-11 h-11 rounded-xl bg-gradient-to-br from-violet-500 to-blue-600 items-center justify-center text-white font-bold text-base shrink-0 shadow-sm">
+        <div className="hidden sm:flex w-11 h-11 rounded-xl bg-[#0a090d] dark:bg-[#24212c] items-center justify-center text-white font-bold text-base shrink-0 shadow-sm">
           {manager.avatar || manager.name?.[0]}
         </div>
         <div className="min-w-0 flex-1">

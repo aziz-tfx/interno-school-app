@@ -106,7 +106,7 @@ export default function AIChat({ isOpen, onClose, context, mode = 'floating' }) 
   const chatContent = (
     <div className={`flex flex-col ${mode === 'floating' ? 'h-full' : 'h-[500px]'}`}>
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 bg-gradient-to-r from-violet-600 to-blue-600 text-white rounded-t-2xl shrink-0">
+      <div className="flex items-center justify-between px-4 py-3 bg-blue-600 text-white rounded-t-2xl shrink-0">
         <div className="flex items-center gap-2">
           <div className="w-8 h-8 bg-white/20 rounded-lg flex items-center justify-center">
             <Sparkles size={16} />

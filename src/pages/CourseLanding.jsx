@@ -268,7 +268,7 @@ export default function CourseLanding() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#f5f6f8] flex items-center justify-center">
+      <div className="min-h-screen bg-[#eee9e1] flex items-center justify-center">
         <div className="w-8 h-8 border-3 border-white/30 border-t-white rounded-full animate-spin" />
       </div>
     )
@@ -276,7 +276,7 @@ export default function CourseLanding() {
 
   if (!course) {
     return (
-      <div className="min-h-screen bg-[#f5f6f8] flex items-center justify-center text-[#333333] text-center p-4">
+      <div className="min-h-screen bg-[#eee9e1] flex items-center justify-center text-[#0a090d] text-center p-4">
         <div>
           <BookOpen size={48} className="mx-auto mb-4 opacity-50" />
           <p className="text-xl font-bold">Kurs topilmadi</p>
@@ -294,12 +294,12 @@ export default function CourseLanding() {
   const results = landing.results || []
 
   return (
-    <div className="min-h-screen bg-[#f5f6f8]">
+    <div className="min-h-screen bg-[#eee9e1]">
       <header className="sticky top-0 z-40 bg-white/85 backdrop-blur-xl border-b border-[#e6e7ea]">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
           <Logo size="sm" variant="dark" />
           <button onClick={() => registered ? goToCabinet() : setShowRegForm(true)}
-            className="px-5 py-2 bg-[#6161ff] text-[#ffffff] text-sm font-medium rounded-full hover:bg-[#4f4fe6] transition-colors">
+            className="px-5 py-2 bg-[#5b2be0] text-[#ffffff] text-sm font-medium rounded-full hover:bg-[#4a1fc2] transition-colors">
             {registered ? "✓ Shaxsiy kabinet" : "Bepul boshlash"}
           </button>
         </div>
@@ -312,36 +312,36 @@ export default function CourseLanding() {
           <div className="absolute bottom-[-20%] left-[-10%] w-[400px] h-[400px] bg-[#abf0ff] rounded-full blur-[128px]" />
         </div>
         <div className="relative max-w-6xl mx-auto px-4 pt-16 pb-20 text-center">
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 bg-[#dbdbff] border border-[#c9c9ff] rounded-full text-[#5151f0] text-sm mb-6">
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 bg-[#dbdbff] border border-[#c9c9ff] rounded-full text-[#5b2be0] text-sm mb-6">
             <Zap size={14} /> YANGI KURS
           </div>
           <div className="text-6xl mb-4">{course.icon || '📚'}</div>
-          <h1 className="text-4xl md:text-6xl font-extrabold text-[#333333] leading-tight mb-6">{course.name}</h1>
-          {tagline && <p className="text-lg md:text-xl text-[#535768] max-w-2xl mx-auto mb-8">{tagline}</p>}
+          <h1 className="text-4xl md:text-6xl font-extrabold text-[#0a090d] leading-tight mb-6">{course.name}</h1>
+          {tagline && <p className="text-lg md:text-xl text-[#524e48] max-w-2xl mx-auto mb-8">{tagline}</p>}
           <div className="flex items-center justify-center gap-6 text-[#6f7386] text-sm mb-10">
             <span className="flex items-center gap-1.5"><BookOpen size={16} /> {totalLessons} dars</span>
             <span className="flex items-center gap-1.5"><Clock size={16} /> {course.duration || '3 oy'}</span>
             <span className="flex items-center gap-1.5"><Award size={16} /> Sertifikat</span>
           </div>
           <button onClick={() => registered ? goToCabinet() : setShowRegForm(true)}
-            className="px-8 py-4 bg-[#6161ff] text-[#ffffff] text-lg font-bold rounded-full hover:scale-105 transition-transform shadow-monday-lift">
+            className="px-8 py-4 bg-[#5b2be0] text-[#ffffff] text-lg font-bold rounded-full hover:scale-105 transition-transform shadow-monday-lift">
             {registered ? "✓ Shaxsiy kabinetga o'tish" : "🎯 Bepul boshlash — 1-modul ochiq"}
           </button>
 
           {/* Credentials after registration */}
           {registered && credentials && (
-            <div className="mt-8 max-w-sm mx-auto bg-white border border-[#dddfeb] rounded-2xl shadow-monday p-5 text-left">
+            <div className="mt-8 max-w-sm mx-auto bg-white border border-[#d8d1c6] rounded-2xl shadow-monday p-5 text-left">
               <div className="flex items-center gap-2 mb-3">
                 <KeyRound size={16} className="text-[#1f7a33]" />
-                <p className="text-sm font-semibold text-[#333333]">Kirish ma'lumotlari</p>
+                <p className="text-sm font-semibold text-[#0a090d]">Kirish ma'lumotlari</p>
               </div>
               <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
                 <span className="text-[#6f7386]">Login:</span>
-                <span className="font-mono font-bold text-[#333333]">{credentials.login}</span>
+                <span className="font-mono font-bold text-[#0a090d]">{credentials.login}</span>
                 <span className="text-[#6f7386]">Parol:</span>
-                <span className="font-mono font-bold text-[#333333]">{credentials.password}</span>
+                <span className="font-mono font-bold text-[#0a090d]">{credentials.password}</span>
               </div>
-              <p className="text-xs text-[#808080] mt-3">Bu ma'lumotlarni saqlab qo'ying — keyingi safar kirish uchun kerak bo'ladi.</p>
+              <p className="text-xs text-[#7f7970] mt-3">Bu ma'lumotlarni saqlab qo'ying — keyingi safar kirish uchun kerak bo'ladi.</p>
             </div>
           )}
         </div>
@@ -349,23 +349,23 @@ export default function CourseLanding() {
 
       {landing.about && (
         <section className="max-w-3xl mx-auto px-4 py-12">
-          <div className="bg-white border border-[#eceef4] rounded-3xl shadow-monday p-8">
-            <h2 className="text-2xl font-bold text-[#333333] mb-4">Kurs haqida</h2>
-            <p className="text-[#535768] leading-relaxed whitespace-pre-wrap">{landing.about}</p>
+          <div className="bg-white border border-[#e9e4db] rounded-3xl shadow-monday p-8">
+            <h2 className="text-2xl font-bold text-[#0a090d] mb-4">Kurs haqida</h2>
+            <p className="text-[#524e48] leading-relaxed whitespace-pre-wrap">{landing.about}</p>
           </div>
         </section>
       )}
 
       {forWhom.length > 0 && (
         <section className="max-w-4xl mx-auto px-4 py-12">
-          <h2 className="text-2xl font-bold text-[#333333] mb-8 text-center">Bu kurs kimlar uchun</h2>
+          <h2 className="text-2xl font-bold text-[#0a090d] mb-8 text-center">Bu kurs kimlar uchun</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {forWhom.map((item, i) => (
-              <div key={i} className="flex items-start gap-3 p-5 bg-[#e7ecff] border border-[#dddfeb] rounded-2xl">
+              <div key={i} className="flex items-start gap-3 p-5 bg-[#e7ecff] border border-[#d8d1c6] rounded-2xl">
                 <div className="w-8 h-8 rounded-lg bg-[#dbdbff] flex items-center justify-center flex-shrink-0">
-                  <Users size={16} className="text-[#5151f0]" />
+                  <Users size={16} className="text-[#5b2be0]" />
                 </div>
-                <p className="text-sm text-[#43465a] leading-relaxed">{item}</p>
+                <p className="text-sm text-[#3a3735] leading-relaxed">{item}</p>
               </div>
             ))}
           </div>
@@ -374,12 +374,12 @@ export default function CourseLanding() {
 
       {results.length > 0 && (
         <section className="max-w-4xl mx-auto px-4 py-12">
-          <h2 className="text-2xl font-bold text-[#333333] mb-8 text-center">Nimaga erishasiz</h2>
+          <h2 className="text-2xl font-bold text-[#0a090d] mb-8 text-center">Nimaga erishasiz</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {results.map((item, i) => (
               <div key={i} className="flex items-start gap-3 p-5 bg-[#e9fbdd] border border-[#d4f0c0] rounded-2xl">
                 <Star size={18} className="text-[#1f7a33] flex-shrink-0 mt-0.5" />
-                <p className="text-sm text-[#43465a] leading-relaxed">{item}</p>
+                <p className="text-sm text-[#3a3735] leading-relaxed">{item}</p>
               </div>
             ))}
           </div>
@@ -388,44 +388,44 @@ export default function CourseLanding() {
 
       {/* Course Content */}
       <section className="max-w-4xl mx-auto px-4 py-16">
-        <h2 className="text-2xl font-bold text-[#333333] mb-8 text-center">Kurs dasturi</h2>
+        <h2 className="text-2xl font-bold text-[#0a090d] mb-8 text-center">Kurs dasturi</h2>
         <div className="space-y-3">
           {modules.length > 0 ? modules.map((mod, modIdx) => {
             const modLessons = lessons.filter(l => l.moduleId === mod.id)
             const isOpen = expandedModule === mod.id
             return (
-              <div key={mod.id} className="bg-[#eef0f5] backdrop-blur-sm border border-[#e6e7ea] rounded-2xl overflow-hidden">
+              <div key={mod.id} className="bg-[#f3efe8] backdrop-blur-sm border border-[#e6e7ea] rounded-2xl overflow-hidden">
                 <button onClick={() => setExpandedModule(isOpen ? null : mod.id)}
-                  className="w-full flex items-center gap-4 p-5 text-left hover:bg-[#eef0f5] transition-colors">
+                  className="w-full flex items-center gap-4 p-5 text-left hover:bg-[#f3efe8] transition-colors">
                   <div className={`w-12 h-12 rounded-xl flex items-center justify-center font-bold text-lg ${
-                    modIdx === 0 ? 'bg-[#6161ff] text-[#ffffff]' : 'bg-[#eef0f5] text-[#808080]'
+                    modIdx === 0 ? 'bg-[#5b2be0] text-[#ffffff]' : 'bg-[#f3efe8] text-[#7f7970]'
                   }`}>{modIdx + 1}</div>
                   <div className="flex-1">
-                    <p className="font-semibold text-[#333333]">{mod.title}</p>
-                    <p className="text-sm text-[#808080]">{modLessons.length} dars{modIdx === 0 ? ' · BEPUL' : ''}</p>
+                    <p className="font-semibold text-[#0a090d]">{mod.title}</p>
+                    <p className="text-sm text-[#7f7970]">{modLessons.length} dars{modIdx === 0 ? ' · BEPUL' : ''}</p>
                   </div>
-                  {isOpen ? <ChevronDown size={18} className="text-[#808080]" /> : <ChevronRight size={18} className="text-[#808080]" />}
+                  {isOpen ? <ChevronDown size={18} className="text-[#7f7970]" /> : <ChevronRight size={18} className="text-[#7f7970]" />}
                 </button>
                 {isOpen && (
-                  <div className="border-t border-[#e6e7ea] divide-y divide-[#eceef4]">
+                  <div className="border-t border-[#e6e7ea] divide-y divide-[#e9e4db]">
                     {modLessons.map((lesson) => {
                       const isFree = freeLessonIds.includes(lesson.id)
                       const canWatch = isFree && registered
                       return (
                         <button key={lesson.id} onClick={() => handleLessonClick(lesson)}
-                          className="w-full flex items-center gap-4 px-5 py-4 text-left hover:bg-[#eef0f5] transition-colors">
+                          className="w-full flex items-center gap-4 px-5 py-4 text-left hover:bg-[#f3efe8] transition-colors">
                           <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                            canWatch ? 'bg-[#d9f7d0] text-[#1f7a33]' : isFree ? 'bg-[#dbdbff] text-[#5151f0]' : 'bg-[#eef0f5] text-[#c3c6d1]'
+                            canWatch ? 'bg-[#d9f7d0] text-[#1f7a33]' : isFree ? 'bg-[#dbdbff] text-[#5b2be0]' : 'bg-[#f3efe8] text-[#c3c6d1]'
                           }`}>
                             {(canWatch || isFree) ? <Play size={16} /> : <Lock size={14} />}
                           </div>
                           <div className="flex-1 min-w-0">
-                            <p className={`text-sm font-medium ${canWatch || isFree ? 'text-[#333333]' : 'text-[#808080]'}`}>{lesson.title}</p>
+                            <p className={`text-sm font-medium ${canWatch || isFree ? 'text-[#0a090d]' : 'text-[#7f7970]'}`}>{lesson.title}</p>
                             {lesson.description && <p className="text-xs text-[#9095a5] truncate">{lesson.description}</p>}
                           </div>
                           <div className="flex items-center gap-2 flex-shrink-0">
                             {(lesson.videoUrl || lesson.hasVideo) && <span className="text-xs text-[#9095a5] flex items-center gap-1"><Video size={12} /> Video</span>}
-                            {isFree && !registered && <span className="text-[10px] bg-[#dbdbff] text-[#5151f0] px-2 py-0.5 rounded-full font-semibold">BEPUL</span>}
+                            {isFree && !registered && <span className="text-[10px] bg-[#dbdbff] text-[#5b2be0] px-2 py-0.5 rounded-full font-semibold">BEPUL</span>}
                             {canWatch && <span className="text-[10px] bg-[#d9f7d0] text-[#1f7a33] px-2 py-0.5 rounded-full font-semibold">KO'RISH</span>}
                           </div>
                         </button>
@@ -440,12 +440,12 @@ export default function CourseLanding() {
             const canWatch = isFree && registered
             return (
               <button key={lesson.id} onClick={() => handleLessonClick(lesson)}
-                className="w-full flex items-center gap-4 p-5 bg-white border border-[#eceef4] rounded-2xl text-left hover:bg-[#f5f6f8] transition-colors">
+                className="w-full flex items-center gap-4 p-5 bg-white border border-[#e9e4db] rounded-2xl text-left hover:bg-[#eee9e1] transition-colors">
                 <div className={`w-10 h-10 rounded-lg flex items-center justify-center font-bold ${
-                  canWatch ? 'bg-[#d9f7d0] text-[#1f7a33]' : isFree ? 'bg-[#dbdbff] text-[#5151f0]' : 'bg-[#eef0f5] text-[#c3c6d1]'
+                  canWatch ? 'bg-[#d9f7d0] text-[#1f7a33]' : isFree ? 'bg-[#dbdbff] text-[#5b2be0]' : 'bg-[#f3efe8] text-[#c3c6d1]'
                 }`}>{(canWatch || isFree) ? <Play size={18} /> : <Lock size={16} />}</div>
-                <div className="flex-1"><p className={`font-medium ${canWatch || isFree ? 'text-[#333333]' : 'text-[#808080]'}`}>{lesson.title}</p></div>
-                {isFree && !registered && <span className="text-xs bg-[#dbdbff] text-[#5151f0] px-2 py-0.5 rounded-full">BEPUL</span>}
+                <div className="flex-1"><p className={`font-medium ${canWatch || isFree ? 'text-[#0a090d]' : 'text-[#7f7970]'}`}>{lesson.title}</p></div>
+                {isFree && !registered && <span className="text-xs bg-[#dbdbff] text-[#5b2be0] px-2 py-0.5 rounded-full">BEPUL</span>}
               </button>
             )
           })}
@@ -454,12 +454,12 @@ export default function CourseLanding() {
 
       {features.length > 0 && (
         <section className="max-w-4xl mx-auto px-4 py-16">
-          <h2 className="text-2xl font-bold text-[#333333] mb-8 text-center">Nimani o'rganasiz</h2>
+          <h2 className="text-2xl font-bold text-[#0a090d] mb-8 text-center">Nimani o'rganasiz</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {features.map((f, i) => (
-              <div key={i} className="flex items-start gap-3 p-4 bg-white border border-[#eceef4] rounded-xl">
+              <div key={i} className="flex items-start gap-3 p-4 bg-white border border-[#e9e4db] rounded-xl">
                 <CheckCircle2 size={18} className="text-[#1f7a33] flex-shrink-0 mt-0.5" />
-                <p className="text-sm text-[#43465a]">{f}</p>
+                <p className="text-sm text-[#3a3735]">{f}</p>
               </div>
             ))}
           </div>
@@ -468,20 +468,20 @@ export default function CourseLanding() {
 
       {Object.keys(pricing).length > 0 && (
         <section className="max-w-4xl mx-auto px-4 py-16">
-          <h2 className="text-2xl font-bold text-[#333333] mb-8 text-center">Tariflar</h2>
+          <h2 className="text-2xl font-bold text-[#0a090d] mb-8 text-center">Tariflar</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {Object.entries(pricing).map(([region, tariffs]) => (
-              <div key={region} className="bg-white border border-[#eceef4] rounded-2xl p-6">
-                <p className="text-xs font-semibold text-[#5151f0] uppercase tracking-wide mb-4">
+              <div key={region} className="bg-white border border-[#e9e4db] rounded-2xl p-6">
+                <p className="text-xs font-semibold text-[#5b2be0] uppercase tracking-wide mb-4">
                   {region === 'tashkent' ? 'Toshkent' : region === 'fergana' ? 'Viloyatlar' : region === 'online' ? 'Onlayn' : region}
                 </p>
                 <div className="space-y-3">
                   {Object.entries(tariffs).map(([tariff, prices]) => (
                     <div key={tariff} className="flex justify-between items-center">
-                      <span className="text-sm text-[#535768] capitalize">{tariff === 'standard' ? 'Standart' : tariff}</span>
-                      <span className="text-lg font-bold text-[#333333]">
+                      <span className="text-sm text-[#524e48] capitalize">{tariff === 'standard' ? 'Standart' : tariff}</span>
+                      <span className="text-lg font-bold text-[#0a090d]">
                         {typeof prices === 'object' ? (prices.full || prices.monthly || '—').toLocaleString('ru-RU') : prices.toLocaleString('ru-RU')}
-                        <span className="text-xs text-[#808080] ml-1">so'm</span>
+                        <span className="text-xs text-[#7f7970] ml-1">so'm</span>
                       </span>
                     </div>
                   ))}
@@ -494,15 +494,15 @@ export default function CourseLanding() {
 
       {/* CTA */}
       <section className="max-w-4xl mx-auto px-4 py-16 text-center">
-        <div className="bg-[#e7ecff] border border-[#dddfeb] rounded-3xl p-10">
-          <h2 className="text-2xl font-bold text-[#333333] mb-4">
+        <div className="bg-[#e7ecff] border border-[#d8d1c6] rounded-3xl p-10">
+          <h2 className="text-2xl font-bold text-[#0a090d] mb-4">
             {registered ? "1-modulga ruxsat ochildi!" : "Bepul o'rganishni boshlang"}
           </h2>
           <p className="text-[#6f7386] mb-6">
             {registered ? "Yuqoriga o'ting va ochiq darslarni bosing yoki shaxsiy kabinetga kiring" : "Ro'yxatdan o'ting va kursning birinchi moduliga bepul ruxsat oling"}
           </p>
           <button onClick={() => registered ? goToCabinet() : setShowRegForm(true)}
-            className="px-8 py-4 bg-[#6161ff] text-[#ffffff] text-lg font-bold rounded-full hover:scale-105 transition-transform shadow-monday-lift">
+            className="px-8 py-4 bg-[#5b2be0] text-[#ffffff] text-lg font-bold rounded-full hover:scale-105 transition-transform shadow-monday-lift">
             {registered ? "Shaxsiy kabinetga o'tish" : "Bepul ruxsat olish"}
           </button>
         </div>
@@ -518,7 +518,7 @@ export default function CourseLanding() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setShowRegForm(false)} />
           <div className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden animate-[scaleIn_200ms_ease-out]">
-            <div className="bg-[#6161ff] px-8 pt-8 pb-6 text-center">
+            <div className="bg-[#5b2be0] px-8 pt-8 pb-6 text-center">
               <GraduationCap size={40} className="mx-auto text-[rgba(255,255,255,0.85)] mb-3" />
               <h3 className="text-xl font-bold text-[#ffffff]">Bepul ruxsat</h3>
               <p className="text-[rgba(255,255,255,0.8)] text-sm mt-1">«{course.name}» kursining 1-modulini bepul oling</p>
@@ -547,7 +547,7 @@ export default function CourseLanding() {
                 </div>
               </div>
               <button type="submit" disabled={submitting}
-                className="w-full py-3.5 bg-[#6161ff] text-[#ffffff] font-bold rounded-full hover:bg-[#4f4fe6] disabled:opacity-50 flex items-center justify-center gap-2 transition-opacity shadow-lg shadow-violet-500/25">
+                className="w-full py-3.5 bg-[#5b2be0] text-[#ffffff] font-bold rounded-full hover:bg-[#4a1fc2] disabled:opacity-50 flex items-center justify-center gap-2 transition-opacity shadow-lg shadow-violet-500/25">
                 {submitting ? (
                   <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                 ) : (

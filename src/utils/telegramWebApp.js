@@ -94,7 +94,7 @@ export function initWebApp() {
 export function applyTelegramChrome(theme) {
   const tg = getWebApp()
   if (!tg || !versionAtLeast(tg, '6.1')) return
-  const bg = theme === 'dark' ? '#0a0614' : '#f5f6f8'
+  const bg = theme === 'dark' ? '#0a090d' : '#eee9e1'
   const header = theme === 'dark' ? '#0d0b1a' : '#ffffff'
   safe(() => tg.setHeaderColor(header))
   safe(() => tg.setBackgroundColor(bg))

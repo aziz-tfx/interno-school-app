@@ -933,7 +933,7 @@ export default function LMSGroupView() {
         </p>
         {unsignedPaymentId && (
           <button onClick={() => navigate(`/contract/${unsignedPaymentId}`)}
-            className="px-6 py-2.5 bg-gradient-to-r from-blue-600 to-violet-600 text-white rounded-xl text-sm font-medium hover:from-blue-700 hover:to-violet-700 transition-all">
+            className="px-6 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-medium hover:bg-blue-700 transition-all">
             Подписать договор
           </button>
         )}
@@ -1040,7 +1040,7 @@ export default function LMSGroupView() {
                 )
               }}
                 title="Скопировать публичную ссылку на лендинг курса для рекламы"
-                className="flex items-center gap-1.5 px-3 py-2 bg-gradient-to-r from-violet-600 to-blue-600 text-white text-sm rounded-xl hover:opacity-90">
+                className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white text-sm rounded-xl hover:opacity-90">
                 <Megaphone size={14} /> <span className="hidden sm:inline">Лидмагнит</span>
               </button>
             )}
@@ -1064,7 +1064,7 @@ export default function LMSGroupView() {
             onClick={() => setActiveTab(tab.id)}
             title={tab.label}
             className={`flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-sm font-medium transition-all flex-1 flex-shrink-0 justify-center whitespace-nowrap ${
-              activeTab === tab.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+              activeTab === tab.id ? 'inked' : 'text-slate-500 hover:text-slate-700'
             }`}
           >
             <tab.icon size={14} />

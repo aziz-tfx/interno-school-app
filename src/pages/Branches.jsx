@@ -113,7 +113,7 @@ export default function Branches() {
   })
 
   // Colors for chart bars
-  const CHART_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4', '#ec4899', '#84cc16']
+  const CHART_COLORS = ['#7a50f5', '#10b981', '#f59e0b', '#0ea5e9', '#ef4444', '#06b6d4', '#ec4899', '#84cc16']
 
   return (
     <div className="space-y-6">
@@ -144,7 +144,7 @@ export default function Branches() {
 
           return (
             <div key={branch.id} className="glass-card rounded-2xl overflow-hidden">
-              <div className="bg-gradient-to-r from-blue-600 to-blue-700 p-4 md:p-6 text-white relative">
+              <div className="bg-[#0a090d] dark:bg-[#24212c] p-4 md:p-6 text-white relative">
                 <h3 className="text-xl font-bold">{branch.name}</h3>
                 <div className="flex items-center gap-2 mt-2 text-blue-100">
                   <MapPin size={14} />

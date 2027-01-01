@@ -1036,7 +1036,7 @@ export default function LMSDashboard() {
           </p>
           {blockReason === 'contract' && unsignedPaymentId && (
             <button onClick={() => navigate(`/contract/${unsignedPaymentId}`)}
-              className="px-6 py-3 bg-gradient-to-r from-blue-600 to-violet-600 text-white rounded-xl text-sm font-medium hover:from-blue-700 hover:to-violet-700 transition-all mb-4">
+              className="px-6 py-3 bg-blue-600 text-white rounded-xl text-sm font-medium hover:bg-blue-700 transition-all mb-4">
               Подписать договор
             </button>
           )}
@@ -1119,7 +1119,7 @@ export default function LMSDashboard() {
                     <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
                       fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="3" />
                     <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                      fill="none" stroke={overallProgress.percentage === 100 ? '#10b981' : '#60a5fa'}
+                      fill="none" stroke={overallProgress.percentage === 100 ? '#10b981' : '#8f6cf0'}
                       strokeWidth="3" strokeDasharray={`${overallProgress.percentage}, 100`} strokeLinecap="round" />
                   </svg>
                   <span className="absolute inset-0 flex items-center justify-center text-xs font-bold text-white">

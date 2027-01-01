@@ -60,7 +60,7 @@ export function toQuery(f, { me, branches }) {
 
 const MORE = ['source', 'status', 'period', 'tasks']
 const moreCount = (f) => MORE.filter(k => f[k]).length + (f.tags.length ? 1 : 0)
-const selectCls = 'h-9 bg-white/70 border border-slate-200 text-sm rounded-xl px-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500'
+const selectCls = 'h-9 bg-white border border-slate-200 text-sm rounded-xl pl-3 hover:border-slate-400'
 
 export default function CrmFilters({ value, onChange, view, onView }) {
   const { staff, branches } = useCrm()
@@ -97,18 +97,18 @@ export default function CrmFilters({ value, onChange, view, onView }) {
   )
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center md:justify-end gap-2">
       <div className="relative flex-1 min-w-0 md:max-w-xs">
-        <Search size={16} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
         <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={t('crm.filter.search')} aria-label={t('crm.filter.search')}
-          className="w-full h-9 pl-8 pr-2 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          className="w-full h-9 pl-9 pr-2 bg-white border border-slate-200 rounded-xl text-sm hover:border-slate-400" />
       </div>
       <span className="hidden md:contents">
         {who(`${selectCls} max-w-[170px]`)}
         {branch(`${selectCls} max-w-[150px]`)}
       </span>
       <button type="button" onClick={() => setOpen(true)} aria-label={t('crm.filter.more')}
-        className={`h-9 shrink-0 flex items-center gap-1.5 px-3 rounded-xl text-sm border ${count ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-white/70 border-slate-200 text-slate-700'}`}>
+        className={`h-9 shrink-0 flex items-center gap-1.5 px-3 rounded-xl text-sm border ${count ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-white border-slate-200 text-slate-800 hover:border-slate-400'}`}>
         <SlidersHorizontal size={15} /> <span className="hidden md:inline">{t('crm.filter.more')}</span>
         {count > 0 && <span className="hidden md:inline">({count})</span>}
         {phoneCount > 0 && <span className="md:hidden font-semibold">{phoneCount}</span>}
@@ -116,12 +116,11 @@ export default function CrmFilters({ value, onChange, view, onView }) {
       </button>
       {any && (
         <button type="button" onClick={() => onChange(filtersFrom(new URLSearchParams()))} title={t('crm.filter.reset')} aria-label={t('crm.filter.reset')}
-          className="h-9 w-9 shrink-0 flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-800 hover:bg-white/70"><X size={16} /></button>
+          className="h-9 w-9 shrink-0 flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100"><X size={16} /></button>
       )}
-      <div className="md:ml-auto shrink-0 flex gap-0.5 bg-white/60 border border-slate-200 rounded-xl p-0.5" role="group" aria-label={t('crm.view.label')}>
+      <div className="seg shrink-0" role="group" aria-label={t('crm.view.label')}>
         {[['board', Columns3], ['list', Rows3]].map(([id, Icon]) => (
-          <button key={id} type="button" onClick={() => onView(id)} aria-pressed={view === id} title={t(`crm.view.${id}`)} aria-label={t(`crm.view.${id}`)}
-            className={`h-8 flex items-center gap-1.5 px-2.5 rounded-lg text-sm ${view === id ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-500 hover:text-slate-800'}`}>
+          <button key={id} type="button" onClick={() => onView(id)} aria-pressed={view === id} title={t(`crm.view.${id}`)} aria-label={t(`crm.view.${id}`)}>
             <Icon size={15} /> <span className="hidden lg:inline">{t(`crm.view.${id}`)}</span>
           </button>
         ))}
@@ -166,7 +165,7 @@ function MoreFilters({ value, set, onClose, phone }) {
                 const on = value.tags.includes(x.name)
                 return (
                   <button key={x.name} type="button" aria-pressed={on} onClick={() => toggleTag(x.name)}
-                    className={`text-xs px-2.5 py-1.5 rounded-lg border ${on ? 'bg-blue-600 text-white border-transparent' : 'bg-white/70 border-slate-200 text-slate-600'}`}>
+                    className={`text-xs px-2.5 py-1.5 rounded-lg border ${on ? 'bg-blue-600 text-white border-transparent' : 'bg-white border-slate-200 text-slate-700'}`}>
                     {x.name} <span className="opacity-60">{x.count}</span>
                   </button>
                 )

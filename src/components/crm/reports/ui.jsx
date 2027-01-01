@@ -30,7 +30,7 @@ export function Num({ value, as = 'count', cell, title, className = '' }) {
   if (!cell || empty) return <span className={`tabular-nums ${empty ? 'text-slate-400' : ''} ${className}`}>{text}</span>
   return (
     <button type="button" onClick={() => open(cell, title)} aria-label={`${text}. ${t('rep.open_list', { title })}`}
-      className={`btn tabular-nums text-left underline decoration-dotted decoration-slate-300 underline-offset-4 hover:text-blue-700 hover:decoration-blue-500 ${className}`}>
+      className={`btn tabular-nums num text-left hover:text-blue-700 ${className}`}>
       {text}
     </button>
   )
@@ -38,12 +38,12 @@ export function Num({ value, as = 'count', cell, title, className = '' }) {
 
 export function Card({ title, hint, action, children, className = '' }) {
   return (
-    <section className={`glass-card rounded-2xl p-4 md:p-5 ${className}`}>
+    <section className={`glass-card p-4 md:p-6 ${className}`}>
       {(title || action) && (
-        <div className="flex max-sm:flex-wrap items-start justify-between gap-3 mb-3">
+        <div className="flex max-sm:flex-wrap items-start justify-between gap-3 mb-4">
           <div className="min-w-0 flex-1 basis-[200px]">
-            <h3 className="text-sm font-semibold text-slate-800">{title}</h3>
-            {hint && <p className="text-xs text-slate-500 mt-0.5 max-w-3xl">{hint}</p>}
+            <h3 className="display text-lg text-slate-900">{title}</h3>
+            {hint && <p className="text-xs text-slate-500 mt-1.5 max-w-2xl leading-relaxed">{hint}</p>}
           </div>
           {action}
         </div>
@@ -54,14 +54,27 @@ export function Card({ title, hint, action, children, className = '' }) {
 }
 
 /** A headline figure: what it is, the number, what it is made of. */
-export function Tile({ label, how, children, more, before }) {
+export function Tile({ label, how, children, more, before, hero, ticks, className = '', i = 0 }) {
   return (
-    <div className="glass-card rounded-2xl p-4 flex flex-col">
-      <p className="text-sm font-medium text-slate-700">{label}</p>
-      <p className="text-2xl font-bold text-slate-900 leading-tight mt-1.5 break-words">{children}</p>
-      {before && <p className="text-xs text-slate-500 mt-0.5">{before}</p>}
+    <div className={`p-4 md:p-5 flex flex-col ${className}`}>
+      <p className="text-sm text-slate-700">{label}</p>
+      <p className={`rise display figure text-slate-900 mt-2 break-words ${hero ? 'text-[2.75rem] md:text-[4.5rem]' : 'text-[2rem]'}`} style={{ '--i': i }}>{children}</p>
+      {before && <p className="text-xs text-slate-500 mt-1.5">{before}</p>}
       {more && <p className="text-xs text-slate-600 mt-1.5">{more}</p>}
-      {how && <p className="text-[11px] leading-snug text-slate-500 mt-auto pt-2">{how}</p>}
+      {ticks && <Ticks values={ticks} />}
+      {how && <p className={`text-[11px] leading-snug text-slate-500 pt-2 ${ticks ? '' : 'mt-auto'}`}>{how}</p>}
+    </div>
+  )
+}
+
+/** The days of the period as the marks of a ruler under the large figure; the chart below has the numbers. */
+function Ticks({ values }) {
+  const max = Math.max(...values, 1)
+  return (
+    <div className="mt-auto pt-6 flex items-end gap-[3px] h-28 md:h-32" aria-hidden="true">
+      {values.map((v, i) => (
+        <span key={i} className="rise flex-1 max-w-5" style={{ height: v ? `${Math.max(8, (v / max) * 100)}%` : 5, '--i': i * 0.35, background: v ? 'var(--rep-1)' : 'var(--line-strong)' }} />
+      ))}
     </div>
   )
 }
@@ -101,8 +114,8 @@ export function BarRow({ name, share, children, tone = 'var(--rep-1)' }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(120px,210px)_1fr_auto] items-center gap-x-3 gap-y-1">
       <span className="text-sm text-slate-700 truncate" title={name}>{name}</span>
-      <div className="h-4 rounded-r col-span-2 sm:col-span-1 order-last sm:order-none bg-slate-100 overflow-hidden">
-        <div className="h-full rounded-r" style={{ width: `${Math.min(100, share || 0)}%`, minWidth: share ? 4 : 0, background: tone }} />
+      <div className="h-3 col-span-2 sm:col-span-1 order-last sm:order-none bar-track overflow-hidden">
+        <div className="h-full rounded-r-sm" style={{ width: `${Math.min(100, share || 0)}%`, minWidth: share ? 4 : 0, background: tone }} />
       </div>
       <span className="text-sm text-slate-800 text-right sm:min-w-[7rem] whitespace-nowrap">{children}</span>
     </div>
@@ -125,7 +138,7 @@ export function Chart({ title, hint, rows, series, label, full = label, as = 'co
       <div className="flex items-center gap-1 shrink-0">
         {action}
         <button type="button" onClick={() => setTable(v => !v)} aria-pressed={table} title={t(table ? 'rep.as_chart' : 'rep.as_table')} aria-label={t(table ? 'rep.as_chart' : 'rep.as_table')}
-          className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-white/70">
+          className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100">
           {table ? <BarChart3 size={16} /> : <Table2 size={16} />}
         </button>
       </div>
@@ -164,7 +177,7 @@ function Tip({ active, payload, series, full, as }) {
   const row = active && payload?.[0]?.payload
   if (!row) return null
   return (
-    <div className="rounded-xl bg-white border border-slate-200 shadow-lg px-3 py-2 text-xs text-slate-700">
+    <div className="rounded-lg bg-white border border-slate-200 shadow-lg px-3 py-2 text-xs text-slate-700">
       <p className="font-medium text-slate-900 mb-1">{full(row)}</p>
       {series.map(s => (
         <p key={s.key} className="flex items-center gap-1.5">
@@ -177,10 +190,9 @@ function Tip({ active, payload, series, full, as }) {
 
 export function Switch({ value, options, onChange, label }) {
   return (
-    <div className="flex gap-0.5 bg-white/60 border border-slate-200 rounded-xl p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar" role="group" aria-label={label}>
+    <div className="seg" role="group" aria-label={label}>
       {options.map(([id, name]) => (
-        <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)}
-          className={`shrink-0 h-8 px-3 rounded-lg text-sm whitespace-nowrap ${value === id ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-500 hover:text-slate-800'}`}>{name}</button>
+        <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)}>{name}</button>
       ))}
     </div>
   )

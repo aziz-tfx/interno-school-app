@@ -14,7 +14,7 @@ import { TransferReport } from './CrmPayments'
 import AutomationRules from './AutomationRules'
 import { forgetPlansStatus } from '../../backend/paymentPlans'
 
-const inputCls = 'px-3 py-2 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
+const inputCls = 'px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 const primaryCls = 'px-4 py-2 rounded-xl text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40'
 /** Data loaded once on opening: [data, error, reload, setData]. */
 function useLoaded(fetcher) {

@@ -232,7 +232,7 @@ export default function LMSAnalytics({ scopeStudentIds = null }) {
                     <p className="text-[11px] text-slate-400">{s.group || '—'}</p>
                   </div>
                   <div className="flex-1 h-4 bg-slate-100 rounded overflow-hidden max-w-[120px]">
-                    <div className="h-full bg-gradient-to-r from-emerald-400 to-teal-500" style={{ width: `${(s.completed / maxCompleted) * 100}%` }} />
+                    <div className="h-full bg-emerald-500" style={{ width: `${(s.completed / maxCompleted) * 100}%` }} />
                   </div>
                   <span className="text-xs font-semibold text-slate-600 w-16 text-right">{s.completed} ур.</span>
                 </div>
