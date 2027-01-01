@@ -219,6 +219,21 @@ const ERRORS = compile([
   ['Пустое примечание', "Eslatma bo'sh"], ['Пустой файл', "Fayl bo'sh"], ['Период больше 400 дней', 'Davr 400 kundan uzun'],
   ['Укажите текст и срок задачи', 'Vazifa matni va muddatini yozing'], ['Укажите текст задачи', 'Vazifa matnini yozing'],
   ['Укажите срок задачи', "Vazifa muddatini ko'rsating"], ['Неверный срок', "Muddat noto'g'ri"],
+  // the school's own telephony
+  ['Своя АТС выключена', "O'z ATS o'chirilgan"], ['Вам не назначен внутренний номер', "Sizga ichki raqam berilmagan"], ['Разговор уже закончился', 'Suhbat allaqachon tugagan'],
+  ['Звонок ещё не дошёл до CRM. Попробуйте через минуту', "Qo'ng'iroq hali CRMga yetib kelmadi. Bir daqiqadan keyin urinib ko'ring"],
+  ['Заметку некуда записать: сначала создайте сделку в «Звонках»', "Eslatmani yozadigan joy yo'q: avval «Qo'ng'iroqlar»da bitim yarating"],
+  ['Сначала подключите сервер АТС', 'Avval ATS serverini ulang'], ['Сервер АТС не отвечает', 'ATS serveri javob bermayapti'], ['Своя АТС не подключена', "O'z ATS ulanmagan"],
+  ['Адрес сервера АТС не подходит', "ATS serveri manzili to'g'ri kelmaydi"], ['Адрес сервера АТС должен начинаться с https://', "ATS serveri manzili https:// bilan boshlanishi kerak"],
+  ['Укажите адрес сервера АТС, например pbx.вашсайт.uz', 'ATS serveri manzilini kiriting, masalan pbx.saytingiz.uz'], ['Нужно имя сервера, например pbx.вашсайт.uz', 'Server nomi kerak, masalan pbx.saytingiz.uz'],
+  ['На сервере CRM не задан её адрес (API_DOMAIN)', "CRM serverida uning manzili ko'rsatilmagan (API_DOMAIN)"],
+  ['Сначала включите раздел «Звонки»', "Avval «Qo'ng'iroqlar» bo'limini yoqing"], ['Сначала выключите свою АТС', "Avval o'z ATSni o'chiring"],
+  ['Подпись не подходит', "Imzo to'g'ri kelmadi"], ['АТС не отвечает', 'ATS javob bermayapti'], ['Сотрудника нет в телефонии', "Xodim telefoniyada yo'q"], ['Записи нет', "Yozuv yo'q"],
+  ['Запись ещё готовится, попробуйте через минуту', "Yozuv hali tayyorlanmoqda, bir daqiqadan keyin urinib ko'ring"], ['Не получилось прочитать звук из файла', "Fayldagi ovozni o'qib bo'lmadi"], ['Нет такого сообщения', "Bunday xabar yo'q"],
+  ['Номер школы: нужен номер Узбекистана, например +998 71 123 45 67', "Maktab raqami: O'zbekiston raqami kerak, masalan +998 71 123 45 67"], ['Мобильный: нужен номер Узбекистана, например +998 71 123 45 67', "Mobil: O'zbekiston raqami kerak, masalan +998 90 123 45 67"],
+  ['Один номер указан дважды', "Bitta raqam ikki marta ko'rsatilgan"], ['Внутренний номер — от 200 до 499', 'Ichki raqam — 200 dan 499 gacha'], ['Один внутренний номер указан у двух сотрудников', "Bitta ichki raqam ikki xodimda ko'rsatilgan"],
+  ['Праздник: дата в виде ГГГГ-ММ-ДД', 'Bayram: sana YYYY-OO-KK shaklida'], ['Разрешённый номер: цифры, в конце можно поставить *', "Ruxsat etilgan raqam: raqamlar, oxirida * qo'yish mumkin"],
+  ['Чтобы считать расход в сумах, укажите цену минуты', "Xarajatni so'mda hisoblash uchun daqiqa narxini kiriting"], ['{w}: число от {a} до {b}', "{2} dan {3} gacha bo'lgan son kerak"],
   ['«{f}»: нужно число', '«{1}»: son kerak'], ['«{f}»: нет такого варианта', "«{1}»: bunday variant yo'q"],
 ])
 export function errorUz(message) {

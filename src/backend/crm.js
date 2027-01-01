@@ -35,7 +35,7 @@ export const crm = {
   updateRule: (key, body) => api(`/api/crm/settings/rules/${key}`, json('PATCH', body)),
   saveWorkHours: (days) => api('/api/crm/settings/work-hours', json('PUT', { days })),
   line: () => api('/api/crm/line'),
-  setLine: (online, employeeId) => api('/api/crm/line', json('POST', { online, employeeId })),
+  setLine: (online, employeeId, pause) => api('/api/crm/line', json('POST', { online, employeeId, pause })),
   mapping: () => api('/api/crm/mapping'),
   applyMapping: (body) => api('/api/crm/mapping', json('POST', body)),
   lossReasons: () => api('/api/crm/loss-reasons'),
@@ -160,10 +160,26 @@ export const crm = {
     return sound(`/api/crm/activities/${activityId}/recording`)
   }),
   syncCalls: () => api('/api/crm/calls/sync', { method: 'POST' }),
+
+  // The phone in the browser and «Своя АТС» — see server/src/routes/crm/phone.js, phoneSetup.js
+  phone: (states) => api(`/api/crm/phone${states ? '?states=1' : ''}`),
+  phoneSession: () => api('/api/crm/phone/session', json('POST', {})),
+  phoneCard: (phone) => api(`/api/crm/phone/card${qs({ phone })}`),
+  callOutcome: (callId, body) => api(`/api/crm/phone/calls/${callId}/outcome`, json('POST', body)),
+  listen: (callId, mode) => api(`/api/crm/calls/${callId}/listen`, json('POST', { mode })),
+  pinCall: (callId, pinned) => api(`/api/crm/calls/${callId}/pin`, json('POST', { pinned })),
+  pbxSetup: () => api('/api/crm/phone/setup'),
+  savePbx: (body) => api('/api/crm/phone/setup', json('PATCH', body)),
+  connectPbx: (url) => api('/api/crm/phone/setup/connect', json('POST', { url })),
+  forgetPbx: () => api('/api/crm/phone/setup', { method: 'DELETE' }),
+  pbxHealth: () => api('/api/crm/phone/setup/health'),
+  pbxSound: (slot) => sound(`/api/crm/phone/setup/sounds/${slot}`),
+  putPbxSound: (slot, file) => upload(`/api/crm/phone/setup/sounds/${slot}`, file, 'PUT'),
+  deletePbxSound: (slot) => api(`/api/crm/phone/setup/sounds/${slot}`, { method: 'DELETE' }),
 }
 
-async function upload(path, file) {
-  const res = await apiFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file })
+async function upload(path, file, method = 'POST') {
+  const res = await apiFetch(path, { method, headers: { 'Content-Type': 'application/octet-stream' }, body: file })
   const data = await res.json().catch(() => null)
   if (!res.ok) throw new ApiError(res.status, res.status === 413 ? tr('crm.err.file_big') : data?.error ? inLanguage(data.error, res.status) : tr('crm.err.upload'), data)
   return data

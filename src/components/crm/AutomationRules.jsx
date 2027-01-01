@@ -22,6 +22,7 @@ const RULES = [
   ['stuck', ['in_work', 'qualified', 'lesson_visited', 'terms', 'booking']],
   ['lessons', ['dayBefore', 'hoursBefore', 'unmarkedHours']],
   ['calls', ['dial']],
+  ['own_pbx', []],
   ['chats', ['ai', 'aiPauseHours']],
   ['return_leads', ['perDay', 'maxReturns', 'maxAttempts', 'months']],
 ]
@@ -38,7 +39,7 @@ export default function AutomationRules({ settings, onSettings, onNeedsMapping }
     try {
       const rule = await crm.updateRule(key, body)
       onSettings(s => ({ ...s, automation: { ...s.automation, [key]: rule } }))
-      if (key === 'distribution') window.dispatchEvent(new Event(LINE_EVENT))
+      if (['distribution', 'calls', 'own_pbx'].includes(key)) window.dispatchEvent(new Event(LINE_EVENT))
       return true
     } catch (err) {
       toast(err.message, 'error')
@@ -80,7 +81,8 @@ export default function AutomationRules({ settings, onSettings, onNeedsMapping }
                 })}
               </div>
             )}
-            {key === 'calls' && rule.enabled && isOwner && <CallsSetup />}
+            {key === 'calls' && rule.enabled && isOwner && <CallsSetup own={settings.automation.own_pbx?.enabled} />}
+            {key === 'own_pbx' && settings.automation.calls?.enabled && <p className="mt-3 md:ml-7 text-sm"><Link to="/crm/settings/pbx" className="font-medium text-blue-600 hover:text-blue-700">{t('crm.pbx.setup')}</Link></p>}
             {key === 'chats' && rule.enabled && <p className="mt-3 md:ml-7 text-sm"><Link to="/crm/settings/channels" className="font-medium text-blue-600 hover:text-blue-700">{t('crm.ch.setup')}</Link></p>}
             {key === 'distribution' && <People value={rule.params.people} busy={busy} onSave={people => save(key, { params: { people } })} />}
           </section>

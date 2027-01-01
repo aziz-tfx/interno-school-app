@@ -3,13 +3,14 @@
 // address. The server decides who sees what — server/src/routes/crm/telephony.js.
 
 import { useState, useEffect, useRef } from 'react'
-import { PhoneIncoming, PhoneOutgoing, PhoneMissed, Search, X, Plus, Loader } from 'lucide-react'
+import { PhoneIncoming, PhoneOutgoing, PhoneMissed, Search, X, Plus, Loader, Pin, PinOff, Headphones, Ear, Users } from 'lucide-react'
 import { crm, formatPhone, dataName, payState, secondsText } from '../../backend/crm'
 import { tr as t } from '../../i18n'
 import { toast } from '../Toaster'
 import { useCrm, Spinner, Failed, Stale, CallButton, primaryBtn, quietBtn } from './common'
 import { CallRecord } from './ActivityItem'
 import { useLive } from './useLive'
+import { usePhone, listenIn } from '../../phone/store'
 
 const TABS = ['todo', 'missed', 'all']
 const PERIODS = { today: 0, week: 6, month: 29 }
@@ -83,9 +84,15 @@ function SearchBox({ value, onChange }) {
   )
 }
 
-/** Calls going on now. Nothing is shown while OnlinePBX sends no events. */
+const MODES = [['listen', Headphones], ['whisper', Ear], ['join', Users]]
+
+/** Calls going on now. Nothing is shown while OnlinePBX sends no events. Heads may listen in by the school's own telephony. */
 function LiveCalls({ onOpenLead, onOpenContact }) {
-  const { people } = useCrm()
+  const { me, people } = useCrm()
+  const { listens, call: mine } = usePhone()
+  const listen = async (c, mode) => {
+    try { listenIn((await crm.listen(c.id, mode)).dial, mode, [people[c.employeeId]?.name, c.contact?.name || formatPhone(c.phone)].filter(Boolean).join(' — ')) } catch (err) { toast(err.message, 'error') }
+  }
   const { data } = useLive(() => crm.liveCalls(), 'live', ['crm_calls'])
   if (!data?.length) return null
   return (
@@ -93,10 +100,18 @@ function LiveCalls({ onOpenLead, onOpenContact }) {
       <h3 className="text-xs font-semibold text-emerald-700 mb-1">{t('crm.calls.now')} · {data.length}</h3>
       <ul className="divide-y divide-slate-100">
         {data.map(c => (
-          <li key={c.id} className="flex items-center gap-3 py-2 text-sm">
+          <li key={c.id} className="flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1.5 py-2 text-sm">
             <span className={`w-2 h-2 rounded-full shrink-0 ${c.status === 'talking' ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}`} />
             <span className="flex-1 min-w-0 truncate"><Who call={c} {...{ onOpenLead, onOpenContact }} /></span>
             <span className="text-slate-500 text-xs text-right">{t(`crm.calls.live.${c.status}_${c.direction}`)}{people[c.employeeId]?.name ? ` · ${people[c.employeeId].name}` : ''}</span>
+            {listens && c.own && c.status === 'talking' && c.employeeId !== me && (
+              <span className="flex gap-1 max-sm:w-full max-sm:pl-5">
+                {MODES.map(([mode, Icon]) => (
+                  <button key={mode} type="button" disabled={!!mine} onClick={() => listen(c, mode)} title={t(`phone.mode.${mode}_text`)}
+                    className="btn inline-flex items-center gap-1 rounded-lg text-xs px-2 py-1.5 bg-white/70 border border-slate-200 text-slate-700 hover:bg-white disabled:opacity-40"><Icon size={13} /> {t(`phone.mode.${mode}_do`)}</button>
+                ))}
+              </span>
+            )}
           </li>
         ))}
       </ul>
@@ -176,21 +191,44 @@ function Who({ call: c, onOpenLead, onOpenContact }) {
     : <span className="font-medium text-slate-800">{name}</span>
 }
 
+/** A pinned recording outlives the time the school keeps the others for. */
+function PinRecord({ call }) {
+  const [pinned, setPinned] = useState(call.pinned)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => setPinned(call.pinned), [call.pinned])
+  const toggle = async () => {
+    setBusy(true)
+    try { setPinned((await crm.pinCall(call.id, !pinned)).pinned) } catch (err) { toast(err.message, 'error') }
+    setBusy(false)
+  }
+  return (
+    <button type="button" aria-pressed={pinned} disabled={busy} onClick={toggle} title={t('phone.pin_text')} className={`mt-1 text-xs flex items-center gap-1 disabled:opacity-50 ${pinned ? 'text-amber-700' : 'text-slate-500 hover:text-slate-700'}`}>
+      {pinned ? <PinOff size={12} /> : <Pin size={12} />} {t(pinned ? 'phone.unpin' : 'phone.pin')}
+    </button>
+  )
+}
+
 function CallRow({ call: c, onOpenLead, onOpenContact, onNewLead }) {
-  const { people, can } = useCrm()
+  const { people, can, isHead, isOwner } = useCrm()
   const missed = c.direction === 'in' && c.status === 'unanswered'
   const [Icon, color] = missed ? [PhoneMissed, 'bg-red-100 text-red-600'] : c.direction === 'in' ? [PhoneIncoming, 'bg-sky-100 text-sky-600'] : [PhoneOutgoing, 'bg-sky-100 text-sky-600']
   const what = missed ? t(c.times ? 'crm.calls.missed_times' : 'crm.act.missed', { n: c.times })
     : c.status === 'unanswered' ? t('crm.act.not_reached') : `${t(c.direction === 'in' ? 'crm.act.call_in' : 'crm.act.call_out')} · ${secondsText(c.talkSec)}`
+  const facts = [c.voicemail && t('phone.voicemail'), c.outcome && !(missed || (c.outcome === 'reached' && c.status === 'answered')) && t(`phone.outcome.${c.outcome}`)].filter(Boolean)
   const person = people[c.employeeId]?.name || (missed && people[c.lead?.responsibleId]?.name)
   return (
     <li className="py-2.5 flex flex-wrap md:flex-nowrap items-start gap-x-3 gap-y-2" data-call={c.id}>
       <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${color}`}><Icon size={15} /></div>
       <div className="flex-1 min-w-0 basis-52">
         <p className="text-sm"><Who call={c} {...{ onOpenLead, onOpenContact }} />{c.contact?.name && c.phone && <span className="text-slate-500 whitespace-nowrap"> · {formatPhone(c.phone)}</span>}</p>
-        <p className="text-xs text-slate-500 mt-0.5">{clock(c.at)} · {what}{person ? ` · ${person}` : ''}</p>
+        <p className="text-xs text-slate-500 mt-0.5">{clock(c.at)} · {what}{facts.map(f => ` · ${f}`)}{person ? ` · ${person}` : ''}</p>
         {missed && c.back && <p className={`text-xs mt-0.5 ${c.back.reached ? 'text-emerald-700' : 'text-amber-700'}`}>{backText(c, people)}</p>}
-        {c.hasRecord && <CallRecord load={() => crm.callSound(c.id)} />}
+        {c.hasRecord && (
+          <div className="flex flex-wrap items-center gap-x-4">
+            <CallRecord load={() => crm.callSound(c.id)} />
+            {c.own && (isHead || isOwner ? <PinRecord call={c} /> : c.pinned && <span className="mt-1 text-xs text-slate-500">{t('phone.pinned')}</span>)}
+          </div>
+        )}
       </div>
       <div className="flex gap-1.5 max-md:w-full">
         {!c.contact && c.phone && can.write && (

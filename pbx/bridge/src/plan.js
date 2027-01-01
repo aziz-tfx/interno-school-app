@@ -30,7 +30,7 @@ export function createPlan({ cfg, crm, agents, calls, limits, sounds }) {
       const known = employeeId && agents.byId(employeeId)
       calls.note(uniqueid, { queue })
       return {
-        __CALLID: c.id, __QUEUE: queue, QUEUE_SEC: S().queueSec || 45, CLOSED: closed ? 1 : 0, __NO_RECORD: S().record === false ? 1 : 0,
+        __CALLID: c.id, __CLIENT: c.phone, __QUEUE: queue, QUEUE_SEC: S().queueSec || 45, CLOSED: closed ? 1 : 0, __NO_RECORD: S().record === false ? 1 : 0,
         ...speech(), MENU: sounds.say('menu'),
         // busy or away — straight to the others
         FIRST: known?.online && agents.free(known.ext) ? `e${known.ext}` : '', FIRST_SEC: S().firstSec || 15,
@@ -67,7 +67,7 @@ export function createPlan({ cfg, crm, agents, calls, limits, sounds }) {
       const from = shown(number)
       calls.begin({ id: asked, dir: 'out', uniqueid, channel, phone: to, number: from, ext: person.ext, employeeId: person.id, free })
       return {
-        ALLOW: 1, __CALLID: asked, __NO_RECORD: S().record === false ? 1 : 0, MAX_SEC: free ? CALL_MAX_SEC : limits.maxSec(),
+        ALLOW: 1, __CALLID: asked, __CLIENT: to, __NO_RECORD: S().record === false ? 1 : 0, MAX_SEC: free ? CALL_MAX_SEC : limits.maxSec(),
         DIAL_NUMBER: forTrunk(to, cfg.trunkFormat), SHOW_NUMBER: forTrunk(from, cfg.trunkFormat),
       }
     },

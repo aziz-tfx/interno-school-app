@@ -9,7 +9,7 @@ import { tr as t } from '../../i18n'
 import { inputCls, primaryBtn } from './common'
 
 const at = (days, hour) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(hour, 0, 0, 0); return d }
-const quickTimes = () => [
+export const quickTimes = () => [
   ['1h', new Date(Date.now() + 3600_000)],
   ...(new Date().getHours() < 17 ? [['evening', at(0, 18)]] : []),
   ['tomorrow', at(1, 10)],
@@ -17,7 +17,7 @@ const quickTimes = () => [
   ['week', at(7, 10)],
 ]
 const QUICK_TEXTS = ['call', 'program', 'lesson', 'payment']
-const chip = (on) => `px-2.5 py-1.5 rounded-lg text-xs border transition-colors ${on ? 'bg-blue-600 text-white border-transparent' : 'bg-white/70 border-slate-200 text-slate-600 hover:bg-white'}`
+export const chip = (on) => `px-2.5 py-1.5 rounded-lg text-xs border transition-colors ${on ? 'bg-blue-600 text-white border-transparent' : 'bg-white/70 border-slate-200 text-slate-600 hover:bg-white'}`
 
 export const emptyTask = (assigneeId) => ({ text: '', dueAt: toInputTime(at(1, 10)), assigneeId: assigneeId || '' })
 export const taskReady = (f) => !!f.text.trim() && !Number.isNaN(Date.parse(f.dueAt))

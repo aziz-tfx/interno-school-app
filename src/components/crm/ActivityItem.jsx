@@ -21,9 +21,10 @@ const LOOK = {
 
 function describe(a, allStages) {
   if (a.type === 'call') {
-    if (a.meta?.answered === false) return t(a.direction === 'in' ? 'crm.act.missed' : 'crm.act.not_reached')
+    const outcome = a.meta?.outcome && a.meta.outcome !== 'reached' ? ` · ${t(`phone.outcome.${a.meta.outcome}`)}` : ''
+    if (a.meta?.answered === false) return `${t(a.direction === 'in' ? 'crm.act.missed' : 'crm.act.not_reached')}${a.meta.voicemail ? ` · ${t('phone.voicemail')}` : ''}${a.meta.outcome === 'no_answer' ? '' : outcome}`
     const min = a.meta?.duration ? ` · ${a.meta.duration < 60 ? t('crm.time.sec', { n: a.meta.duration }) : t('crm.time.min', { n: Math.round(a.meta.duration / 60) })}` : ''
-    return `${t(a.direction === 'in' ? 'crm.act.call_in' : 'crm.act.call_out')}${min}${a.body ? ` — ${a.body}` : ''}`
+    return `${t(a.direction === 'in' ? 'crm.act.call_in' : 'crm.act.call_out')}${min}${outcome}${a.body ? ` — ${a.body}` : ''}`
   }
   if (a.type === 'stage_change') {
     const from = allStages[a.meta?.from]?.name
@@ -48,7 +49,7 @@ export default function ActivityItem({ a, allStages, people, showLead = false, o
       <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${color}`}><Icon size={15} /></div>
       <div className="flex-1 min-w-0">
         <p className="text-sm text-slate-700 whitespace-pre-wrap [overflow-wrap:anywhere]">{describe(a, allStages)}</p>
-        {a.type === 'call' && (a.meta?.hasRecord ?? (a.meta?.link || a.meta?.uuid)) && !missed && <CallRecord load={() => crm.callRecord(a.id)} />}
+        {a.type === 'call' && (a.meta?.hasRecord ?? (a.meta?.link || a.meta?.uuid)) && (!missed || a.meta.voicemail) && <CallRecord load={() => crm.callRecord(a.id)} />}
         <p className="text-[11px] text-slate-500 mt-0.5">
           {formatDateTime(a.createdAt)}{author ? ` · ${author}` : ''}
           {a.conversationId && <> · <Link to={`/crm/chats?chat=${a.conversationId}`} className="text-blue-600 hover:underline">{t('crm.chat.open')}</Link></>}

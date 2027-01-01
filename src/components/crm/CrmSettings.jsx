@@ -11,6 +11,7 @@ import AutomationRules from './AutomationRules'
 import StageEditor from './StageEditor'
 import FieldSettings from './FieldSettings'
 import EraseData from './EraseData'
+import PbxSettings from './PbxSettings'
 import ChannelSettings from './ChannelSettings'
 import TemplateSettings from './TemplateSettings'
 import { FunnelMapping, CrmRules, LossReasons, SalesCheck } from './CrmSetup'
@@ -22,6 +23,7 @@ export default function CrmSettings({ tab, pipeline, onSettings, onChanged, onFi
   const tabs = [
     can.configure && 'stages', can.configure && 'fields', can.editReasons && 'reasons',
     isOwner && ruleOf(settings, 'chats') && 'channels', can.templates && ruleOf(settings, 'chats') && 'templates',
+    isOwner && settings?.automation?.own_pbx && (ruleOf(settings, 'calls') || ruleOf(settings, 'own_pbx')) && 'pbx',
     isOwner && 'mapping', (isOwner || (user?.role === 'rop' && settings?.automation)) && 'rules', isOwner && 'check', isOwner && 'erase',
   ].filter(Boolean)
   // what a person may set is known only with the settings
@@ -44,6 +46,7 @@ export default function CrmSettings({ tab, pipeline, onSettings, onChanged, onFi
       {tab === 'mapping' && <FunnelMapping onApplied={onMapped} />}
       {tab === 'rules' && (isOwner ? <CrmRules settings={settings} onSettings={onSettings} /> : <AutomationRules settings={settings} onSettings={onSettings} />)}
       {tab === 'channels' && <ChannelSettings />}
+      {tab === 'pbx' && <PbxSettings settings={settings} onSettings={onSettings} />}
       {tab === 'templates' && <TemplateSettings />}
       {tab === 'erase' && <EraseData />}
       {tab === 'check' && <SalesCheck onOpenLead={onOpenLead} />}

@@ -38,6 +38,7 @@ import CrmAnalytics from '../components/crm/CrmAnalytics'
 import CrmSettings from '../components/crm/CrmSettings'
 import CrmPayments, { thisMonth } from '../components/crm/CrmPayments'
 import CrmChats from '../components/crm/CrmChats'
+import { usePhone } from '../phone/store'
 import CrmCalls, { IncomingCall } from '../components/crm/CrmCalls'
 import { useLive } from '../components/crm/useLive'
 import CrmLessons, { BookLessonDialog } from '../components/crm/CrmLessons'
@@ -82,6 +83,15 @@ export default function Crm() {
   const [reasons, setReasons] = useState([])
   const [newLeadOpen, setNewLeadOpen] = useState(false) // true, or what is known already: { phone, source }
   // Stage moves that need a question first
+  // «Создать сделку» from the phone's window: /crm?newCall=998…
+  const newCall = params.get('newCall')
+  useEffect(() => {
+    if (!newCall || !pipelines) return
+    setNewLeadOpen({ phone: `+${newCall}`, source: 'call' })
+    const rest = new URLSearchParams(params)
+    rest.delete('newCall')
+    navigate(`${location.pathname}${rest.size ? `?${rest}` : ''}`, { replace: true })
+  }, [newCall, !!pipelines]) // eslint-disable-line react-hooks/exhaustive-deps
   const [pendingMove, setPendingMove] = useState(null) // { lead, stage, missing?, ask?, preset? }
   const [stageFor, setStageFor] = useState(null) // the deal whose stage is being chosen (phones)
   const [saleFor, setSaleFor] = useState(null) // { lead, stage? }
@@ -91,6 +101,7 @@ export default function Crm() {
   const refresh = useCallback(() => setRefreshKey(k => k + 1), [])
 
   const me = user?._docId
+  const { on: phoneOn } = usePhone()
   const can = settings?.can || rolePermissions(user?.role)
   const isOwner = user?.role === 'owner' || user?.role === 'admin'
   const isHead = MANAGER_ROLES.includes(user?.role) && can.write // decides on postponements, freezes, terminations
@@ -389,7 +400,8 @@ export default function Crm() {
       {leadId && <DealPanel key={leadId} leadId={leadId} onClose={closeOver} {...dealProps} />}
       {contactId && <ContactModal key={contactId} contactId={contactId} onClose={closeOver} onOpenLead={openLead} onOpenContact={openContact} />}
 
-      {showCalls && people[me]?.pbxExt && <IncomingCall onOpenLead={openLead} onNewLead={setNewLeadOpen} />}
+      {/* with the phone in the browser its own window rings */}
+      {showCalls && people[me]?.pbxExt && !phoneOn && <IncomingCall onOpenLead={openLead} onNewLead={setNewLeadOpen} />}
 
       {newLeadOpen && (
         <Modal isOpen onClose={() => setNewLeadOpen(false)} title={t('crm.new_deal')}>

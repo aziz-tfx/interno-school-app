@@ -17,10 +17,11 @@ const Line = ({ ok, children }) => (
   </p>
 )
 
-export default function CallsSetup() {
+export default function CallsSetup({ own }) {
   const { data: s, error, reload } = useLive(() => crm.callsSetup(), 'setup', ['crm_calls'], { delay: 3000 })
   const [busy, setBusy] = useState(false)
   if (!s) return error ? <Failed error={error} onRetry={reload} /> : <Spinner className="py-4" />
+  if (own && !s.connected) return <p className="mt-3 md:ml-7 text-sm text-slate-500">{t('crm.pbx.instead')}</p>
   const copy = () => navigator.clipboard.writeText(s.eventUrl).then(() => toast(t('crm.copied'), 'success', 1500), () => toast(t('crm.calls.setup.copy_failed'), 'error'))
   const sync = async () => {
     setBusy(true)

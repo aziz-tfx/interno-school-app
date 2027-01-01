@@ -23,9 +23,12 @@ import { todayISO, isoDaysFromNow, nowHHMM, DAY_KEYS } from '../utils/dates'
 // What the automation rules did (server: crm_notices) → the look in the bell
 const NOTICES = {
   line_full: 'line', line_empty: 'line', no_answer: 'passed', lead_passed: 'passed', no_answer_stop: 'line', came_back: 'back', lesson_unmarked: 'attendance',
-  channel_error: 'line', channel_expires: 'line',
+  channel_error: 'line', channel_expires: 'line', pbx_limit: 'line', pbx_trunk: 'line', pbx_disk: 'line',
 }
-const NOTICE_LINKS = { lesson_unmarked: '/crm/lessons?period=past', channel_error: '/crm/settings/channels', channel_expires: '/crm/settings/channels' }
+const NOTICE_LINKS = {
+  lesson_unmarked: '/crm/lessons?period=past', channel_error: '/crm/settings/channels', channel_expires: '/crm/settings/channels',
+  pbx_limit: '/crm/settings/pbx', pbx_trunk: '/crm/settings/pbx', pbx_disk: '/crm/settings/pbx',
+}
 const RECENT_DAYS = 7       // how far back payments / contracts count as news
 const MAX_DUE_ITEMS = 15    // individual «ждём оплату» rows; the rest go into one summary row
 const REFRESH_MS = 2 * 60 * 1000

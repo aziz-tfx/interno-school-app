@@ -87,16 +87,17 @@ export default async function crmPhoneRoutes(app, { pool }) {
     const calling = `EXISTS (SELECT 1 FROM crm_calls k WHERE k.tenant_id = $1 AND k.provider = 'own' AND k.phone = $2 AND k.started_at > now() - interval '2 hours'
       AND (k.status = 'ringing' OR k.employee_id = $${params.push(me(req))}))`
     const { rows: [r] } = await pool.query(
-      `SELECT c.id, c.name, c.responsible_id AS of_contact, ${scope.contact(params)} AS seen, l.id AS lead_id, l.title, l.stage_id, l.responsible_id, l.sale_state, l.sees
+      `SELECT c.id, c.name, c.responsible_id AS of_contact, ${scope.contact(params)} AS seen, l.id AS lead_id, l.title, l.stage_id, l.stage, l.responsible_id, l.sale_state, l.sees,
+              (SELECT e.data->>'name' FROM employees e WHERE e.id = coalesce(l.responsible_id, c.responsible_id) AND e.tenant_id = $1) AS responsible
          FROM crm_contacts c LEFT JOIN LATERAL (
-           SELECT l.id, l.title, l.stage_id, l.responsible_id, l.sale_state, ${scope.lead(params)} AS sees FROM crm_leads l JOIN crm_stages s ON s.id = l.stage_id
+           SELECT l.id, l.title, l.stage_id, s.name AS stage, l.responsible_id, l.sale_state, ${scope.lead(params)} AS sees FROM crm_leads l JOIN crm_stages s ON s.id = l.stage_id
             WHERE l.contact_id = c.id AND l.deleted_at IS NULL ORDER BY (s.kind = 'open') DESC, l.created_at DESC LIMIT 1) l ON true
         WHERE c.tenant_id = $1 AND c.deleted_at IS NULL AND c.phones @> ARRAY[$2] AND (${scope.contact(params)} OR ${calling})
         ORDER BY c.created_at LIMIT 1`, params)
     if (!r) return { contact: null, lead: null }
     return {
-      contact: { id: r.id, name: r.name || '', seen: r.seen }, responsibleId: r.responsible_id || r.of_contact || null,
-      lead: r.lead_id && r.sees ? redactLead(scope, { id: r.lead_id, title: r.title, stageId: r.stage_id, responsibleId: r.responsible_id, saleState: r.sale_state }) : null,
+      contact: { id: r.id, name: r.name || '', seen: r.seen }, responsibleId: r.responsible_id || r.of_contact || null, responsible: r.responsible || null,
+      lead: r.lead_id && r.sees ? redactLead(scope, { id: r.lead_id, title: r.title, stageId: r.stage_id, stage: r.stage, responsibleId: r.responsible_id, saleState: r.sale_state }) : null,
     }
   })
 
@@ -117,11 +118,12 @@ export default async function crmPhoneRoutes(app, { pool }) {
       const params = [T(req), req.params.callId.toLowerCase(), me(req)]
       const { rows: [k] } = await db.query(
         `SELECT k.id, k.contact_id, k.lead_id, k.activity_id FROM crm_calls k WHERE k.tenant_id = $1 AND k.provider = 'own' AND k.external_id = $2 AND k.employee_id = $3 FOR UPDATE`, params)
-      if (!k) throw notFound('Звонок не найден')
+      if (!k) throw notFound('Звонок ещё не дошёл до CRM. Попробуйте через минуту')
+      if (note && !k.contact_id) throw badRequest('Заметку некуда записать: сначала создайте сделку в «Звонках»')
       await db.query('UPDATE crm_calls SET outcome = $2 WHERE id = $1', [k.id, outcome])
       await db.query(`UPDATE crm_activities SET meta = meta || jsonb_build_object('outcome', $2::text) WHERE id = $1`, [k.activity_id, outcome])
       // the client may be a colleague's: my words go to them, the deal stays closed to me
-      if (note && k.contact_id) await addActivity(db, T(req), { leadId: k.lead_id, contactId: k.contact_id, type: 'note', direction: 'out', authorId: me(req), body: note })
+      if (note) await addActivity(db, T(req), { leadId: k.lead_id, contactId: k.contact_id, type: 'note', direction: 'out', authorId: me(req), body: note })
       let made = null
       if (task) {
         const visible = [T(req), k.lead_id]

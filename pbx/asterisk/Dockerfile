@@ -25,7 +25,7 @@ RUN make menuselect.makeopts > /dev/null \
       --enable func_periodic_hook --enable func_uuid \
       --enable pbx_config --enable res_agi --enable res_crypto --enable res_http_websocket --enable res_musiconhold --enable res_clioriginate \
       --enable res_rtp_asterisk --enable res_srtp --enable res_sorcery_astdb --enable res_sorcery_config --enable res_sorcery_memory \
-      --enable res_sorcery_memory_cache --enable res_timing_timerfd --enable res_security_log --enable res_pjproject --enable res_mutestream \
+      --enable res_sorcery_memory_cache --enable res_timing_timerfd --enable res_security_log --enable res_manager_devicestate --enable res_pjproject --enable res_mutestream \
       --enable res_pjsip --enable res_pjsip_acl --enable res_pjsip_authenticator_digest --enable res_pjsip_caller_id --enable res_pjsip_dtmf_info \
       --enable res_pjsip_endpoint_identifier_ip --enable res_pjsip_endpoint_identifier_user --enable res_pjsip_header_funcs --enable res_pjsip_logger \
       --enable res_pjsip_nat --enable res_pjsip_outbound_authenticator_digest --enable res_pjsip_outbound_registration --enable res_pjsip_path \

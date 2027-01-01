@@ -5,6 +5,7 @@ import Header from './Header'
 import MobileTabBar from './MobileTabBar'
 import { tr } from '../i18n'
 import StaffOnboarding from './StaffOnboarding'
+import PhoneHost from './phone/PhoneHost'
 import { useTableCardLabels } from '../utils/tableCards'
 
 // Dialogs render in a portal on <body>, so captions are kept in sync there, not just in <main>
@@ -52,6 +53,7 @@ export default function Layout() {
         </main>
       </div>
       <MobileTabBar menuOpen={sidebarOpen} onMenuClick={() => setSidebarOpen(v => !v)} />
+      <PhoneHost />
       <StaffOnboarding />
     </div>
   )
