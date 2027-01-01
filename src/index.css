@@ -100,6 +100,8 @@ table, time, .tabular { font-variant-numeric: tabular-nums; }
   transform-origin: left;
   animation: tapeOn 420ms cubic-bezier(0.22, 1, 0.36, 1) 120ms backwards;
 }
+/* words with tails (У, Д, g) */
+.tape-deep::before { inset-block: -0.03em -0.17em; }
 @keyframes tapeOn { from { transform: rotate(-1.4deg) scaleX(0); } }
 /* The violet label stuck on slightly askew */
 .sticker { display: inline-block; background: #5b2be0; color: #fff; font-size: 0.71875rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; padding: 6px 12px; transform: rotate(-2deg); }
@@ -273,7 +275,7 @@ html.dark .seg > button { color: #9c99a6; }
 .seg > button:hover { color: var(--ink); }
 .seg > button:is([aria-pressed="true"], [aria-selected="true"]) { background: var(--ink); color: var(--surface) !important; }
 
-/* A figure that opens its list: a thin rule under it that turns cobalt */
+/* A figure that opens its list: a thin rule under it that turns violet */
 .num { background: linear-gradient(var(--line-strong), var(--line-strong)) 0 100% / 100% 1px no-repeat; padding-bottom: 1px; }
 .num:hover { background-image: linear-gradient(var(--accent), var(--accent)); }
 .bar-track { background: linear-gradient(var(--line), var(--line)) 0 50% / 100% 1px no-repeat; }
@@ -349,6 +351,7 @@ html.dark :is(.text-cyan-700, .text-teal-700, .text-cyan-600, .text-sky-600, .te
 html.dark :where(.border-slate-50, .border-slate-100) { border-color: var(--line-soft); }
 html.dark :where(.border-slate-200) { border-color: var(--line); }
 html.dark :where(.border-slate-300) { border-color: #3a3645; }
+html.dark :where([class*="border-slate-50/"], [class*="border-slate-100/"], [class*="border-slate-200/"], [class*="border-slate-300/"]) { border-color: var(--line); }
 html.dark :where(.border-white, [class^="border-white/"], [class*=" border-white/"]) { border-color: var(--line); }
 html.dark :where([class^="border-blue-1"], [class*=" border-blue-1"], [class^="border-blue-2"], [class*=" border-blue-2"], [class^="border-blue-3"], [class*=" border-blue-3"]) { border-color: rgba(185, 162, 255, 0.35); }
 html.dark :where([class^="border-amber-1"], [class*=" border-amber-1"], [class^="border-amber-2"], [class*=" border-amber-2"], [class^="border-amber-3"], [class*=" border-amber-3"]) { border-color: rgba(242, 185, 90, 0.35); }
@@ -366,7 +369,7 @@ html.dark :where(.bg-amber-50, .bg-yellow-50, .bg-orange-50, [class^="bg-amber-5
 html.dark :where(.bg-purple-50, .bg-violet-50, [class^="bg-purple-50/"], [class*=" bg-purple-50/"], [class^="bg-violet-50/"], [class*=" bg-violet-50/"]) { background-color: rgba(150, 125, 240, 0.14); }
 html.dark :where(.bg-cyan-50, .bg-sky-50, [class^="bg-cyan-50/"], [class*=" bg-cyan-50/"], [class^="bg-sky-50/"], [class*=" bg-sky-50/"]) { background-color: rgba(80, 180, 210, 0.13); }
 
-/* Actions: a lighter cobalt, white stays readable on it */
+/* Actions: a lighter violet, white stays readable on it */
 html.dark :where(.bg-blue-600, .bg-indigo-600) { background-color: #6a3cf0; }
 html.dark :where(.hover\:bg-blue-700:hover, .hover\:bg-indigo-700:hover) { background-color: #7a50f5; }
 html.dark :where(.border-blue-500, .border-blue-600) { border-color: #8f6cf0; }

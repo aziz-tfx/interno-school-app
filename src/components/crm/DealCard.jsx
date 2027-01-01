@@ -237,7 +237,7 @@ function StageStrip({ pipeline, lead, stage, disabled, locked, onMove, onPick })
         <span className="flex-1 min-w-0 truncate text-left"><span className="text-slate-500">{t('crm.stage')}: </span>{dataName(stage?.name) || '—'}</span>
         {!fixed && <ChevronDown size={16} className="shrink-0 text-slate-400" />}
       </button>
-      {/* the deal's way drawn as a dimension line: a tick per stage */}
+      {/* the deal's way drawn as a strip: a cell per stage */}
       <div ref={strip} role="group" aria-label={t('crm.stages')} title={fixed ? t('crm.pay.stage_locked') : undefined} className="max-md:hidden flex-1 min-w-0 flex overflow-x-auto no-scrollbar -mb-px">
         {pipeline.stages.map((s, i) => {
           const now = s.id === lead.stageId

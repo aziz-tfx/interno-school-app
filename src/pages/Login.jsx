@@ -42,8 +42,8 @@ export default function Login() {
     <AuthShell>
       <form onSubmit={handleSubmit} className="space-y-6">
         <div>
-          <h1 className="display text-[2.625rem] lg:text-[3.25rem] text-slate-900"><span className="tape">{t('login.heading')}</span></h1>
-          <p className="text-sm text-slate-700 mt-4">{t('login.subtitle')}</p>
+          <h1 className="display text-[2.625rem] lg:text-[3.25rem] text-slate-900"><span className="tape tape-deep">{t('login.heading')}</span></h1>
+          <p className="text-sm text-slate-700 mt-6">{t('login.subtitle')}</p>
         </div>
 
         {error && <div role="alert" className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm">{error}</div>}
