@@ -66,6 +66,11 @@ export function createRecordings({ cfg, log, tell, keepDays }) {
       }
     },
     hasVoice: async (name) => ((await stat(wav(name)).catch(() => null))?.size || 0) > VOICE_BYTES,
+    /** How long people talked by the file Asterisk wrote: { sec, at } or null. */
+    async wave(name) {
+      const s = await stat(wav(name)).catch(() => null)
+      return s && s.size > VOICE_BYTES ? { sec: Math.round((s.size - 44) / 16_000), at: s.mtimeMs } : null
+    },
     finish(id, { voice, keep }) {
       const name = voice ? `${id}-vm` : id
       drop(voice ? id : `${id}-vm`)

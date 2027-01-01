@@ -92,7 +92,7 @@ function Call({ phone: { call, people } }) {
       {ringing ? (
         <div className="grid grid-cols-2 gap-2 mt-3">
           <button type="button" onClick={hangup} className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-medium bg-red-600 text-white hover:bg-red-700"><PhoneOff size={16} /> {t('phone.decline')}</button>
-          <button type="button" autoFocus onClick={answer} className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-medium bg-emerald-600 text-white hover:bg-emerald-700"><Phone size={16} /> {t('phone.answer')}</button>
+          <button type="button" autoFocus={document.activeElement === document.body /* not under the hands of who is typing */} onClick={answer} className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-medium bg-emerald-600 text-white hover:bg-emerald-700"><Phone size={16} /> {t('phone.answer')}</button>
         </div>
       ) : (
         <>

@@ -6,13 +6,25 @@ import { forTrunk, isEmergency, isUzbek, normal } from './phone.js'
 import { CALL_MAX_SEC, CAUSE } from './limits.js'
 import { extOf } from './agents.js'
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const FRESH_MS = 5 * 60_000
 const PASS_MS = 30_000
 export const SPY = { listen: 'qES', whisper: 'qwES', join: 'qBES' } // S, E: ends with the conversation
 
 export function createPlan({ cfg, crm, agents, calls, limits, sounds }) {
   const spies = new Map() // one-time pass → { ext, callId, mode, until }
   const S = () => crm.settings
+  // The browser names its outgoing call so that it can write down the outcome. The id of
+  // another call would hide this one and replace that one's recording: so it must
+  // carry the time of now (UUID v7) and is taken once.
+  const named = new Map() // id → when it may be forgotten
+  function ownId(said) {
+    const id = String(said || '').toLowerCase(), now = Date.now()
+    for (const [k, until] of named) if (until < now) named.delete(k)
+    if (!UUID.test(id) || named.has(id) || Math.abs(parseInt(id.slice(0, 8) + id.slice(9, 13), 16) - now) > FRESH_MS) return randomUUID()
+    named.set(id, now + 3 * FRESH_MS)
+    return id
+  }
   /** The school's number that was called. */
   const numberOf = (...said) => { const all = said.map(normal); return S().numbers.find(n => all.includes(n.number)) || null }
   const own = (number) => S().numbers.find(n => n.number === number)?.number
@@ -61,11 +73,14 @@ export function createPlan({ cfg, crm, agents, calls, limits, sounds }) {
       if (!cfg.trunk) return { ALLOW: 0, WHY: CAUSE.trunk }
       const why = limits.refuse(person.ext, to)
       if (why) return { ALLOW: 0, WHY: CAUSE[why] }
-      const asked = UUID.test(args[1] || '') && !calls.byId(args[1]) ? args[1].toLowerCase() : randomUUID()
+      const asked = ownId(args[1])
       const free = isEmergency(to)
+      // before the question to the CRM: the person may hang up meanwhile, and a second call must see this one
+      calls.begin({ id: asked, dir: 'out', uniqueid, channel, phone: to, number: null, ext: person.ext, employeeId: person.id, free })
       const { number } = free ? {} : await crm.route({ direction: 'out', callId: asked, phone: to, employeeId: person.id })
       const from = shown(number)
-      calls.begin({ id: asked, dir: 'out', uniqueid, channel, phone: to, number: from, ext: person.ext, employeeId: person.id, free })
+      calls.note(uniqueid, { number: from })
+      if (!free && limits.maxSec() < 60) return { ALLOW: 0, WHY: CAUSE.limit } // others have talked it out in that second
       return {
         ALLOW: 1, __CALLID: asked, __CLIENT: to, __NO_RECORD: S().record === false ? 1 : 0, MAX_SEC: free ? CALL_MAX_SEC : limits.maxSec(),
         DIAL_NUMBER: forTrunk(to, cfg.trunkFormat), SHOW_NUMBER: forTrunk(from, cfg.trunkFormat),

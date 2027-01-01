@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { timingSafeEqual } from 'node:crypto'
-import { createChecker } from './sign.js'
+import { createChecker, sha } from './sign.js'
 import { SLOTS } from './sounds.js'
 
 const MAX_BODY = 25 * 1024 * 1024
@@ -50,8 +50,11 @@ export function createHttp({ cfg, log, crm, agents, plan, calls, recordings, sou
       bad.set(ip, [...wrong, Date.now()].slice(-MAX_BAD))
       return res.writeHead(wrong.length >= MAX_BAD ? 429 : 403).end()
     }
+    // strangers are turned away before their body takes any memory
+    const no = () => { res.setHeader('connection', 'close'); return json(res, 403, { error: 'Подпись не подходит' }) }
+    if (!check(cfg.secret, { method: req.method, path: req.url, headers: req.headers })) return no()
     const body = await read(req)
-    if (!check(cfg.secret, { method: req.method, path: req.url, headers: req.headers, body })) return json(res, 403, { error: 'Подпись не подходит' })
+    if (sha(body) !== req.headers['x-pbx-hash']) return no()
     const sound = /^\/api\/sounds\/(\w+)$/.exec(url.pathname)?.[1]
     if (sound) {
       if (!SLOTS.includes(sound)) return json(res, 404, { error: 'Нет такого сообщения' })

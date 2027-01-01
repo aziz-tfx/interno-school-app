@@ -267,10 +267,11 @@ export async function erase(db, tenantId, selection, user) {
   await db.query(
     `INSERT INTO erased_refs (tenant_id, kind, ref) SELECT DISTINCT tenant_id, 'call', external_id FROM crm_calls
       WHERE tenant_id = $1 AND provider <> 'amocrm' AND started_at > now() - interval '14 days' AND ${theirCalls} ON CONFLICT DO NOTHING`, [tenantId, ...theirParams])
-  // recordings on the school's own telephony server: crm/pbx/own.js
+  // recordings on the school's own telephony server: crm/pbx/own.js. A fresh call may have
+  // one that we haven't been told about yet
   await db.query(
     `INSERT INTO outbox_events (tenant_id, topic, entity_id) SELECT tenant_id, 'pbx.erase', external_id FROM crm_calls
-      WHERE tenant_id = $1 AND provider = 'own' AND recording_key IS NOT NULL AND ${theirCalls}`, [tenantId, ...theirParams])
+      WHERE tenant_id = $1 AND provider = 'own' AND (recording_key IS NOT NULL OR started_at > now() - interval '1 day') AND ${theirCalls}`, [tenantId, ...theirParams])
   for (const [, table, where, params] of parts(p)) {
     await db.query(`DELETE FROM ${table} WHERE tenant_id = $1 AND ${where}`, [tenantId, ...params])
   }

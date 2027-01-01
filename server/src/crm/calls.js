@@ -65,10 +65,12 @@ export async function saveCall(db, tenantId, provider, call, { byExt, rules, aut
   if (!client.contactId && !makeLead && !rules.calls.enabled) return none
 
   const employeeId = call.employeeId || byExt[call.ext] || null
-  if (!live) {
-    // the client asked to erase everything about them, this call included
-    const { rows: [erased] } = await db.query(`SELECT 1 FROM erased_refs WHERE tenant_id = $1 AND kind = 'call' AND ref = $2`, [tenantId, call.id])
-    if (erased) return none
+  // the client asked to erase everything about them, this call included
+  const { rows: [erased] } = await db.query(`SELECT 1 FROM erased_refs WHERE tenant_id = $1 AND kind = 'call' AND ref = $2`, [tenantId, call.id])
+  if (erased) {
+    // asked while they talked: the recording has appeared only now
+    if (provider === 'own' && call.recordingKey) await db.query(`INSERT INTO outbox_events (tenant_id, topic, entity_id) VALUES ($1, 'pbx.erase', $2)`, [tenantId, call.id])
+    return none
   }
   const { rows: [fresh] } = await db.query(
     `INSERT INTO crm_calls (tenant_id, provider, external_id, direction, status, phone, ext, employee_id, contact_id, lead_id,
@@ -85,10 +87,10 @@ export async function saveCall(db, tenantId, provider, call, { byExt, rules, aut
     if (!client.contactId) client = { contactId: known.contact_id, leadId: known.lead_id }
     row = (await db.query(
       `UPDATE crm_calls SET status = $2, ext = coalesce($3, ext), employee_id = coalesce($4, employee_id), contact_id = $5, lead_id = $6,
-              answered_at = coalesce($7, answered_at), ended_at = $8, wait_sec = $9, talk_sec = $10, recording_key = $11, lang = coalesce($12, lang), voicemail = $13${live ? '' : ', started_at = $14'}
+              answered_at = coalesce($7, answered_at), ended_at = $8, wait_sec = $9, talk_sec = $10, recording_key = $11, lang = coalesce($12, lang), voicemail = $13, number = coalesce($14, number)${live ? '' : ', started_at = $15'}
         WHERE id = $1 RETURNING *`,
       [known.id, call.status, call.ext || null, employeeId, client.contactId, client.leadId, call.answeredAt || null, call.endedAt || null,
-       call.waitSec || 0, call.talkSec || 0, call.recordingKey || null, call.lang || null, call.voicemail === true, ...(live ? [] : [call.startedAt])])).rows[0]
+       call.waitSec || 0, call.talkSec || 0, call.recordingKey || null, call.lang || null, call.voicemail === true, call.number || null, ...(live ? [] : [call.startedAt])])).rows[0]
   }
   if (live) return { call: row, stored: false, leadCreated: false }
   // amoCRM's note about the same call came first: the telephony knows better

@@ -61,7 +61,7 @@ export function createCrm({ cfg, log, onSettings, fetch = globalThis.fetch }) {
   }
 
   // ─── Events ──────────────────────────────────────────────────────────
-  let n = 0, sending = false, wait = null, failures = 0, writes = Promise.resolve()
+  let n = 0, sending = false, again = false, wait = null, failures = 0, writes = Promise.resolve()
   const names = async () => (await readdir(cfg.dirs.outbox).catch(() => [])).filter(f => f.endsWith('.json')).sort()
   crm.tell = (event) => {
     const name = `${String(Date.now()).padStart(15, '0')}-${String(n++ % 1e6).padStart(6, '0')}.json`
@@ -69,8 +69,9 @@ export function createCrm({ cfg, log, onSettings, fetch = globalThis.fetch }) {
     return writes.then(() => { if (!wait) send() })
   }
   async function send() {
-    if (sending) return
+    if (sending) { again = true; return }
     sending = true
+    again = false
     try {
       for (let files; (files = await names()).length;) {
         crm.waiting = files.length
@@ -85,6 +86,7 @@ export function createCrm({ cfg, log, onSettings, fetch = globalThis.fetch }) {
       if (!failures) log.error(`события для CRM ждут: ${err.message}`)
       wait = setTimeout(() => { wait = null; send() }, WAITS[Math.min(failures++, WAITS.length - 1)] * 1000)
     } finally { sending = false }
+    if (again && !wait) send() // it was written after the last look at the folder
   }
 
   crm.start = async () => {

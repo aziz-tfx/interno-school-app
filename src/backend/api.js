@@ -16,7 +16,7 @@ if (USE_SERVER && !API_URL) {
   console.error('VITE_BACKEND=server needs VITE_API_URL (e.g. https://api.interno.uz)')
 }
 
-const TOKEN_KEY = 'interno_token'
+export const TOKEN_KEY = 'interno_token'
 
 export function getToken() {
   try { return localStorage.getItem(TOKEN_KEY) || '' } catch { return '' }

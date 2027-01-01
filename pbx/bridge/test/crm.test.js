@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { readdir, utimes, writeFile, mkdir } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { request } from 'node:http'
 import { createServer } from 'node:net'
 import { createAmi } from '../src/ami.js'
 import { createCrm } from '../src/crm.js'
@@ -90,6 +91,14 @@ test('the door: a good pass opens even after many bad ones from the same office;
   assert.equal((await fetch(`${base}/api/health`)).status, 403)
   assert.equal((await fetch(`${base}/api/health`, { headers })).status, 200)
   assert.equal((await fetch(`${base}/api/health`, { headers })).status, 403) // a copy of a request is useless
+  // a stranger's body is not even read
+  const big = await new Promise((resolve, no) => {
+    const req = request(`${base}/api/sounds/hold`, { method: 'PUT', headers: { 'content-length': 20e6 } }, r => resolve([r.statusCode, r.headers.connection]))
+    req.on('error', no); req.write('x')
+  })
+  assert.deepEqual(big, [403, 'close'])
+  const real = signed(cfg.secret, 'POST', '/api/sync', '{}')
+  assert.equal((await fetch(`${base}/api/sync`, { method: 'POST', body: '{"a":1}', headers: real })).status, 403) // another body under a good signature
   server.close(); server.closeAllConnections()
 })
 

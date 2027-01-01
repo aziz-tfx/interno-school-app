@@ -7,7 +7,7 @@ import { setup } from './helpers.js'
 import { createChecker, signed } from '../src/crm/pbx/sign.js'
 import { callPbx, initOwnPbx, ownPbx, queueOf } from '../src/crm/pbx/own.js'
 import { patchPbxConfig } from '../shared/pbxConfig.js'
-import { drainOutbox } from '../src/crm/outbox.js'
+import { drainErasures } from '../src/crm/outbox.js'
 import { erase } from '../src/crm/erase.js'
 import { tx } from '../src/db.js'
 import { suggestedPlan } from './mapping.js'
@@ -311,10 +311,44 @@ test('erasing a person erases their recordings on the telephony server, and the 
   const { contact_id } = await row(id)
   await tx(ctx.pool, db => erase(db, T, [{ kind: 'contact', id: contact_id }], { employeeId: 'e-owner', tenantId: T, role: 'owner' }))
   pbx.asked.length = 0
-  await drainOutbox(ctx.pool, ctx.app.log)
-  assert.deepEqual(pbx.asked.filter(a => a.what === 'POST /api/recordings/erase').map(a => JSON.parse(a.body)), [{ ids: [id] }])
+  const erased = async () => { pbx.asked.length = 0; await drainErasures(ctx.pool, ctx.app.log); return pbx.asked.filter(a => a.what === 'POST /api/recordings/erase').map(a => JSON.parse(a.body)) }
+  assert.deepEqual(await erased(), [{ ids: [id] }])
   await events(gone)
   assert.equal(await row(id), undefined)
+  // asked for while they were still talking: the recording is told of afterwards
+  await erased()
+  const live = randomUUID(), p2 = '998903330004'
+  await ctx.app.inject({ method: 'POST', url: '/api/crm/leads', payload: { title: 'Клиент', contact: { name: 'Клиент', phone: p2 } }, headers: { authorization: `Bearer ${ctx.tokens.owner}` } })
+  await events(event({ id: live, phone: p2, status: 'talking', endedAt: null, talkSec: 0, recordingKey: null }))
+  const talk = await row(live)
+  assert.ok(talk.contact_id)
+  await tx(ctx.pool, db => erase(db, T, [{ kind: 'contact', id: talk.contact_id }], { employeeId: 'e-owner', tenantId: T, role: 'owner' }))
+  await erased()
+  await events(event({ id: live, phone: p2, status: 'talking', endedAt: null, recordingKey: null }))
+  assert.equal(await row(live), undefined)
+  await events(event({ id: live, phone: p2, recordingKey: live }))
+  assert.equal(await row(live), undefined)
+  assert.deepEqual(await erased(), [{ ids: [live] }])
+})
+
+test('a call that no deal can be made for is kept, and the next ones are not held up', async () => {
+  const [a, b] = [randomUUID(), randomUUID()]
+  await events(event({ id: a, phone: '998903330005', employeeId: 'nobody-such' }), event({ id: b, phone: '998903330006' }))
+  const first = await row(a)
+  assert.ok(first && !first.lead_id)
+  assert.ok(await row(b))
+})
+
+test('open browsers hear that the telephony is switched off', async () => {
+  const c = await ctx.pool.connect(), heard = []
+  c.on('notification', n => heard.push(n.payload))
+  const { rows } = await c.query("SELECT pg_get_functiondef('notify_change'::regproc) AS f")
+  await c.query(`LISTEN ${/pg_notify\('(\w+)'/.exec(rows[0].f)[1]}`)
+  await rule('own_pbx', { enabled: false })
+  await sleep(200)
+  await rule('own_pbx', { enabled: true })
+  c.release(true)
+  assert.ok(heard.some(p => p.includes('crm_pbx')), heard.join())
 })
 
 test('never into the server\'s own network', async () => {

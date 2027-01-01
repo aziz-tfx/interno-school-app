@@ -5,7 +5,7 @@
 import { useEffect, lazy, Suspense } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { watchCrm } from '../../backend/crm'
-import { USE_SERVER } from '../../backend/api'
+import { USE_SERVER, TOKEN_KEY } from '../../backend/api'
 import { tr as t } from '../../i18n'
 import { toast } from '../Toaster'
 import { LINE_EVENT } from '../crm/LineToggle'
@@ -20,12 +20,16 @@ export default function PhoneHost() {
 
   useEffect(() => {
     if (!id) return
-    const load = () => loadPhone(id)
+    let off = false
+    const load = () => { if (!off) loadPhone(id) }
     load()
     const stop = watchCrm(['crm_pbx'], load) // the owner gave me an extension or switched the telephony off
     window.addEventListener(LINE_EVENT, load)
     window.addEventListener('online', load)
-    return () => { stop(); window.removeEventListener(LINE_EVENT, load); window.removeEventListener('online', load); stopPhone() }
+    // signed out, or in as somebody else, in another tab: this phone is nobody's now
+    const left = (e) => { if (e.key === TOKEN_KEY || e.key === null) { off = true; stopPhone() } }
+    window.addEventListener('storage', left)
+    return () => { stop(); window.removeEventListener(LINE_EVENT, load); window.removeEventListener('online', load); window.removeEventListener('storage', left); stopPhone() }
   }, [id])
 
   useEffect(() => {

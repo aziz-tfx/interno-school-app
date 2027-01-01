@@ -94,7 +94,7 @@ password = ${sessions[p.ext].password}
       await writeConf('agents.conf', agentsConf(), { Action: 'Reload', Module: 'res_pjsip.so' })
       const user = `${Math.floor(until / 1000)}:${ext}`
       return {
-        ws: `${cfg.wsUrl}?pass=${pass(ext, until)}`, user: `e${ext}`, password: sessions[ext].password, domain: cfg.domain, until,
+        ws: `${cfg.wsUrl}?pass=${pass(ext, until)}`, user: `e${ext}`, password: sessions[ext].password, domain: cfg.domain, until, now,
         ice: [{
           urls: ['udp', 'tcp'].map(t => `turn:${cfg.domain}:${cfg.turnPort}?transport=${t}`),
           username: user, credential: createHmac('sha1', cfg.turnSecret).update(user).digest('base64'),

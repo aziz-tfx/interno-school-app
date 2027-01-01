@@ -250,11 +250,11 @@ function backText(c, people) {
 }
 
 /** A card over any CRM screen while my extension rings. */
-export function IncomingCall({ onOpenLead, onNewLead }) {
+export function IncomingCall({ onOpenLead, onNewLead, skipOwn }) {
   const { me, people, allStages, can } = useCrm()
   const [closed, setClosed] = useState(null)
   const { data, reload } = useLive(() => crm.liveCalls(), 'incoming', ['crm_calls'], { delay: 50 })
-  const c = data?.find(x => x.direction === 'in' && x.status === 'ringing' && x.employeeId === me && x.id !== closed)
+  const c = data?.find(x => x.direction === 'in' && x.status === 'ringing' && x.employeeId === me && x.id !== closed && !(skipOwn && x.own))
   useEffect(() => { // an end that never came
     if (!c) return
     const timer = setInterval(reload, 20_000)

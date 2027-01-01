@@ -23,7 +23,7 @@ export async function startBridge({ cfg, log }) {
     onSettings: async (s) => { limits.set(s); await agents.set(s).catch(err => log.error(`телефоны: ${err.message}`)) },
   })
   const tell = crm.tell
-  const limits = createLimits({ cfg, log, onLimit: (e) => problem('limit', `limit:${e.day}`, e) })
+  const limits = createLimits({ cfg, log, onLimit: (e) => problem('limit', `limit:${e.day}`, e), hangup: (channel) => ami.action({ Action: 'Hangup', Channel: channel, Cause: 21 }).catch(() => {}) })
   const sounds = createSounds({ cfg })
   const recordings = createRecordings({ cfg, log, tell, keepDays: () => crm.settings.keepDays || KEEP_DAYS })
   const calls = createCalls({ cfg, ami, log, tell, limits, recordings, personOf: agents.person })
@@ -64,7 +64,8 @@ export async function startBridge({ cfg, log }) {
     waitingEvents: crm.waiting, disk: await recordings.disk(), usage: limits.usage(), sounds: await sounds.list(), time: new Date().toISOString(),
   })
 
-  await Promise.all([sounds.start(), recordings.start(), agents.start(), calls.start(), limits.start()])
+  await Promise.all([sounds.start(), recordings.start(), agents.start(), limits.start()])
+  await calls.start()
   const collect = () => recordings.collect(id => !!calls.byId(id)).catch(err => log.error(`забытые записи: ${err.message}`))
   await collect()
   await crm.start()
@@ -78,6 +79,6 @@ export async function startBridge({ cfg, log }) {
 
   return {
     ami, crm, agents, calls, limits, recordings, plan, ports: { http: http.address().port, agi: agi.address().port },
-    async stop() { clearInterval(timer); clearInterval(hourly); crm.stop(); recordings.stop(); ami.stop(); agi.close(); http.closeAllConnections(); http.close() },
+    async stop() { clearInterval(timer); clearInterval(hourly); crm.stop(); limits.stop(); recordings.stop(); ami.stop(); agi.close(); http.closeAllConnections(); http.close() },
   }
 }

@@ -24,12 +24,14 @@ if ss -ltnH '( sport = :80 or sport = :443 )' | grep -qv caddy && [ -z "$(docker
 
 step "Обновление системы (несколько минут)"
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
-apt-get update -q
-apt-get -yq -o Dpkg::Options::=--force-confold upgrade
-apt-get -yq install ca-certificates curl git ufw fail2ban unattended-upgrades openssl jq
+# a new server updates itself in its first minutes and holds the lock
+apt() { command apt-get -o DPkg::Lock::Timeout=600 "$@"; }
+for i in $(seq 40); do apt update -q && break; [ "$i" -lt 40 ] || die "Не получилось обновить список программ. Запустите установщик ещё раз через 10 минут"; echo "Сервер сам ставит обновления, ждём…"; sleep 15; done
+apt -yq -o Dpkg::Options::=--force-confold upgrade
+apt -yq install ca-certificates curl git ufw fail2ban unattended-upgrades openssl jq
 timedatectl set-timezone Asia/Tashkent || true
 # the CRM refuses a server whose clock is wrong
-timedatectl set-ntp true 2>/dev/null || apt-get -yq install chrony
+timedatectl set-ntp true 2>/dev/null || apt -yq install chrony
 echo 'APT::Periodic::Update-Package-Lists "1"; APT::Periodic::Unattended-Upgrade "1";' > /etc/apt/apt.conf.d/20auto-upgrades
 
 if [ "$RAM_MB" -lt 3500 ] && ! swapon --show=NAME --noheadings | grep -qx /swapfile; then
@@ -84,12 +86,15 @@ fi
 
 step "Файрвол"
 # whatever port the way in is on, it must stay open
-for port in $(sshd -T 2>/dev/null | awk '/^port /{print $2}' | grep . || echo 22); do ufw allow "$port/tcp" >/dev/null; done
+for port in $( { echo 22; echo "${SSH_CONNECTION:-}" | awk '{print $4}'; sshd -T 2>/dev/null | sed -n 's/^port //p; s/^listenaddress .*:\([0-9]*\)$/\1/p'; } | grep -x '[0-9]\+' | sort -u); do ufw allow "$port/tcp" >/dev/null; done
 for rule in 80/tcp 443/tcp 3478/tcp 3478/udp 10000:10999/udp 11000:11999/udp; do ufw allow "$rule" >/dev/null; done
 firewall_operator
 ufw --force enable >/dev/null
 systemctl enable --now fail2ban >/dev/null
 echo "Открыто: вход на сервер, сайт АТС, звук. Порт телефонии 5060 — только адресам оператора"
+
+N=$(calls_now)
+if [ "$N" -gt 0 ]; then [ "$(ask "Сейчас идёт разговоров: $N, они могут оборваться. Продолжить? (да/нет) ")" = да ] || exit 0; fi
 
 step "Сборка и запуск (первый раз 10–20 минут, это нормально)"
 mkdir -p "$PBX_DIR"/data/{shared,bridge,caddy}

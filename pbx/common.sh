@@ -11,15 +11,16 @@ ask()  { local a; read -rp "$1" a </dev/tty; printf '%s' "$a" | tr -d '\r' | sed
 # .env is read and written only here: values are in single quotes, so docker
 # compose takes them as they are, and nothing in them is ever run
 env_get() { sed -n "s/^$1='\(.*\)'\$/\1/p" "$ENV_FILE" 2>/dev/null | tail -1; }
+env_ok() { case "$2" in *"'"*|*$'\n'*) die "В значении $1 не должно быть апострофа. Ничего не изменено: попросите оператора другой пароль" ;; esac; }
 env_set() {
   local key=$1 value=$2 aside
-  case "$value" in *"'"*|*$'\n'*) die "В значении $key не должно быть апострофа и переноса строки" ;; esac
+  env_ok "$key" "$value"
   aside=$(mktemp "$ENV_FILE.XXXX"); chmod 600 "$aside"
   grep -v "^$key=" "$ENV_FILE" 2>/dev/null > "$aside" || true
   printf "%s='%s'\n" "$key" "$value" >> "$aside"
   mv "$aside" "$ENV_FILE"
 }
-compose() { (cd "$PBX_DIR" && docker compose "$@"); }
+compose() { (cd "$PBX_DIR" && export CADDY_HASH="$(sha256sum caddy/Caddyfile | cut -c1-12)" && docker compose "$@"); }
 
 is_ip() { [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; }
 is_host() { [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]; }

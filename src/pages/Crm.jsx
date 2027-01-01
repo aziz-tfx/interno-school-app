@@ -400,8 +400,8 @@ export default function Crm() {
       {leadId && <DealPanel key={leadId} leadId={leadId} onClose={closeOver} {...dealProps} />}
       {contactId && <ContactModal key={contactId} contactId={contactId} onClose={closeOver} onOpenLead={openLead} onOpenContact={openContact} />}
 
-      {/* with the phone in the browser its own window rings */}
-      {showCalls && people[me]?.pbxExt && !phoneOn && <IncomingCall onOpenLead={openLead} onNewLead={setNewLeadOpen} />}
+      {/* calls of the school's own telephony ring in their own window when the phone is in the browser */}
+      {showCalls && people[me]?.pbxExt && <IncomingCall skipOwn={phoneOn} onOpenLead={openLead} onNewLead={setNewLeadOpen} />}
 
       {newLeadOpen && (
         <Modal isOpen onClose={() => setNewLeadOpen(false)} title={t('crm.new_deal')}>

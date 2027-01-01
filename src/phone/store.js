@@ -17,12 +17,14 @@ import { crm } from '../backend/crm'
 const EMPTY = { ext: null, listens: false, people: [], on: false, status: 'off', error: null, call: null, after: null, pad: false }
 let state = EMPTY
 let owner = null // whose phone it is: the employee's id
+let closing = false // switched off by the owner in the middle of a conversation: let it end
 const readers = new Set()
 
 export const getPhone = () => state
 export function setPhone(patch) {
   state = { ...state, ...patch }
   readers.forEach(fn => fn())
+  if (closing && !state.call) { closing = false; shut() }
 }
 const subscribe = (fn) => { readers.add(fn); return () => readers.delete(fn) }
 export const usePhone = () => useSyncExternalStore(subscribe, getPhone)
@@ -41,20 +43,31 @@ const loadLine = () => (line ||= import('./line.js').catch((err) => { line = nul
 export async function loadPhone(userId) {
   if (owner !== userId) { stopPhone(); owner = userId }
   let p
-  try { p = await crm.phone() } catch { return } // an older server, or no network: as it was
+  try { p = await crm.phone() } catch (err) {
+    if (err?.status !== 403) return // an older server, or no network: as it was
+    p = {} // «Звонки» are switched off
+  }
   if (owner !== userId) return
+  const had = state.ext
+  closing = false
   setPhone({ ext: p.enabled ? p.ext : null, listens: !!p.listens, people: p.people || [] })
-  if (!state.ext) return void shut()
+  if (!state.ext) {
+    if (state.call) closing = true; else shut()
+    return
+  }
+  if (had && had !== state.ext && state.on) (await loadLine()).run('renew') // another extension: another login
   if (isOn() && !state.on) { setPhone({ on: true, status: 'starting' }); (await loadLine()).start(userId) }
 }
 async function shut() {
-  if (state.on) (await loadLine()).stop()
+  closing = false
+  line?.then(l => l.stop(), () => {})
   setPhone({ on: false, status: 'off', call: null, after: null, pad: false })
 }
 /** Logged out, or somebody else signed in. */
 export function stopPhone() {
   owner = null
-  if (state.on) line?.then(l => l.stop(), () => {})
+  closing = false
+  line?.then(l => l.stop(), () => {})
   setPhone(EMPTY)
 }
 
@@ -62,7 +75,7 @@ export function stopPhone() {
 export async function turnOn() {
   if (state.on && ['ready', 'connecting', 'starting'].includes(state.status)) return
   const user = owner
-  setPhone({ on: true, status: 'starting', error: null })
+  setPhone({ on: true, status: state.call ? state.status : 'starting', error: null })
   try {
     const l = await loadLine()
     await l.allowSound()

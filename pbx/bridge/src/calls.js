@@ -28,10 +28,18 @@ export function createCalls({ cfg, ami, log, tell, limits, recordings, personOf 
     const c = calls.get(key)
     if (!c || c.over) return
     c.over = true
-    for (const id of c.paid) limits.end(id)
-    const end = c.clientGoneAt || Date.now()
-    const talkSec = c.answeredAt ? Math.max(0, Math.round((end - c.answeredAt) / 1000)) : 0
+    for (const id of Object.keys(c.paid)) limits.end(id)
+    limits.release(c.id)
+    let end = c.clientGoneAt || Date.now()
     await new Promise(r => setTimeout(r, 400)) // Asterisk closes the file of the recording
+    // it writes only while people are connected: sound means they talked, even if the bridge was away and didn't see it
+    const wave = c.answeredAt ? null : await recordings.wave(c.id)
+    if (wave) {
+      end = Math.min(end, wave.at)
+      c.answeredAt = end - wave.sec * 1000
+      if (c.dir === 'out' && !c.free && !c.spent) limits.spend(Math.ceil(wave.sec / 60))
+    }
+    const talkSec = c.answeredAt ? Math.max(0, Math.round((end - c.answeredAt) / 1000)) : 0
     const voice = !c.answeredAt && await recordings.hasVoice(`${c.id}-vm`)
     const recorded = voice || (!!c.answeredAt && await recordings.hasVoice(c.id))
     await tell({
@@ -45,7 +53,7 @@ export function createCalls({ cfg, ami, log, tell, limits, recordings, personOf 
 
   ami.on('Newchannel', (e) => { const c = calls.get(e.Linkedid); if (c) { c.channels[e.Uniqueid] = e.Channel; save() } })
 
-  ami.on('BridgeEnter', (e) => {
+  const entered = (e, since = Date.now()) => {
     const c = calls.get(e.Linkedid)
     if (!c || c.over) return
     c.channels[e.Uniqueid] = e.Channel
@@ -53,25 +61,26 @@ export function createCalls({ cfg, ami, log, tell, limits, recordings, personOf 
     const outside = isTrunk(e.Channel) && !(c.dir === 'in' && e.Uniqueid === key(e))
     if (outside) {
       if (c.dir === 'out') c.client = e.Uniqueid
-      if (!c.free && !c.paid.includes(e.Uniqueid)) { c.paid.push(e.Uniqueid); limits.begin(e.Uniqueid, c.dir === 'out' ? c.ext : null) }
+      if (!c.free && !c.paid[e.Uniqueid]) { c.paid[e.Uniqueid] = since; c.spent = true; limits.begin(e.Uniqueid, e.Channel, since) }
     }
     const who = ext ? { ext, employeeId: personOf(ext)?.id || null } : outside && c.dir === 'in' ? { ext: null, employeeId: c.duty || null } : null
     if (who) {
       const same = c.answeredAt && c.employeeId === who.employeeId && c.ext === who.ext
-      c.answeredAt ??= Date.now()
+      c.answeredAt ??= since
       Object.assign(c, who)
       if (ext) c.agentChannel = e.Channel
       if (!same) tell(shape(c, 'talking'))
     }
     save()
-  })
+  }
   const key = (e) => e.Linkedid
+  ami.on('BridgeEnter', (e) => entered(e))
 
   ami.on('Hangup', (e) => {
     for (const [k, c] of calls) {
       if (!(e.Uniqueid in c.channels)) continue
       delete c.channels[e.Uniqueid]
-      if (c.paid.includes(e.Uniqueid)) { limits.end(e.Uniqueid); c.paid = c.paid.filter(x => x !== e.Uniqueid) }
+      if (c.paid[e.Uniqueid]) { limits.end(e.Uniqueid); delete c.paid[e.Uniqueid] }
       if (e.Uniqueid === c.client) c.clientGoneAt = Date.now()
       if (!Object.keys(c.channels).length || c.clientGoneAt) finish(k).catch(err => log.error(`звонок не закрыт: ${err.stack}`))
       else save()
@@ -81,20 +90,35 @@ export function createCalls({ cfg, ami, log, tell, limits, recordings, personOf 
   // After a break in the connection: what ended meanwhile
   ami.on('ready', async () => {
     try {
-      const alive = new Set((await ami.list({ Action: 'CoreShowChannels' }, 'CoreShowChannel')).map(x => x.Uniqueid))
-      for (const [k, c] of calls) {
-        for (const id of Object.keys(c.channels)) if (!alive.has(id)) delete c.channels[id]
-        if (!Object.keys(c.channels).length || (c.client && !alive.has(c.client))) await finish(k)
-      }
+      // as of now: what begins while the list is on its way is not in it, but is seen anyway
+      const known = [...calls].map(([k, c]) => [k, c, Object.keys(c.channels)])
+      const channels = await ami.list({ Action: 'CoreShowChannels' }, 'CoreShowChannel')
+      const alive = new Set(channels.map(x => x.Uniqueid))
+      await Promise.all(known.map(async ([k, c, ids]) => {
+        for (const id of ids) if (!alive.has(id)) { delete c.channels[id]; if (c.paid[id]) { limits.end(id); delete c.paid[id] } }
+        const here = channels.filter(x => x.Linkedid === k)
+        for (const x of here) c.channels[x.Uniqueid] = x.Channel
+        if (!here.length || (c.client && !alive.has(c.client))) return finish(k)
+        // picked up while the bridge was away: since when, tells the recording
+        const wave = await recordings.wave(c.id)
+        for (const x of here) if (x.BridgeId) entered(x, wave ? Date.now() - wave.sec * 1000 : undefined)
+      }))
     } catch (err) { log.error(`сверка звонков: ${err.message}`) }
   })
 
   return {
-    async start() { for (const [k, c] of await readJson(file, [])) calls.set(k, c) },
+    async start() {
+      for (const [k, c] of await readJson(file, [])) {
+        delete c.over
+        calls.set(k, c)
+        if (c.dir === 'out' && !c.free) limits.hold(c.id, c.ext)
+        for (const [id, since] of Object.entries(c.paid)) limits.begin(id, c.channels[id], since)
+      }
+    },
     /** dir: 'in' — the channel is the client's; 'out' — the employee's. */
     begin({ id, dir, uniqueid, channel, phone, number, ext = null, employeeId = null, free = false }) {
-      const c = { id, dir, phone, number, ext, employeeId, free, startedAt: Date.now(), answeredAt: null, client: dir === 'in' ? uniqueid : null, channels: { [uniqueid]: channel }, paid: [] }
-      if (dir === 'out') c.agentChannel = channel
+      const c = { id, dir, phone, number, ext, employeeId, free, startedAt: Date.now(), answeredAt: null, client: dir === 'in' ? uniqueid : null, channels: { [uniqueid]: channel }, paid: {} }
+      if (dir === 'out') { c.agentChannel = channel; if (!free) limits.hold(id, ext) }
       calls.set(uniqueid, c)
       save()
       tell(shape(c, 'ringing'))

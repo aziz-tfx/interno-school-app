@@ -228,6 +228,7 @@ const ERRORS = compile([
   ['Укажите адрес сервера АТС, например pbx.вашсайт.uz', 'ATS serveri manzilini kiriting, masalan pbx.saytingiz.uz'], ['Нужно имя сервера, например pbx.вашсайт.uz', 'Server nomi kerak, masalan pbx.saytingiz.uz'],
   ['На сервере CRM не задан её адрес (API_DOMAIN)', "CRM serverida uning manzili ko'rsatilmagan (API_DOMAIN)"],
   ['Сначала включите раздел «Звонки»', "Avval «Qo'ng'iroqlar» bo'limini yoqing"], ['Сначала выключите свою АТС', "Avval o'z ATSni o'chiring"],
+  ['Сервер АТС не принял подпись: подключите его заново', "ATS serveri imzoni qabul qilmadi: uni qaytadan ulang"], ['Записи своей АТС открываются в разделе «Звонки»: включите его', "O'z ATS yozuvlari «Qo'ng'iroqlar» bo'limida ochiladi: uni yoqing"],
   ['Подпись не подходит', "Imzo to'g'ri kelmadi"], ['АТС не отвечает', 'ATS javob bermayapti'], ['Сотрудника нет в телефонии', "Xodim telefoniyada yo'q"], ['Записи нет', "Yozuv yo'q"],
   ['Запись ещё готовится, попробуйте через минуту', "Yozuv hali tayyorlanmoqda, bir daqiqadan keyin urinib ko'ring"], ['Не получилось прочитать звук из файла', "Fayldagi ovozni o'qib bo'lmadi"], ['Нет такого сообщения', "Bunday xabar yo'q"],
   ['Номер школы: нужен номер Узбекистана, например +998 71 123 45 67', "Maktab raqami: O'zbekiston raqami kerak, masalan +998 71 123 45 67"], ['Мобильный: нужен номер Узбекистана, например +998 71 123 45 67', "Mobil: O'zbekiston raqami kerak, masalan +998 90 123 45 67"],

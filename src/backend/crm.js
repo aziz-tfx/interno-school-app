@@ -172,7 +172,7 @@ export const crm = {
   savePbx: (body) => api('/api/crm/phone/setup', json('PATCH', body)),
   connectPbx: (url) => api('/api/crm/phone/setup/connect', json('POST', { url })),
   forgetPbx: () => api('/api/crm/phone/setup', { method: 'DELETE' }),
-  pbxHealth: () => api('/api/crm/phone/setup/health'),
+  pbxHealth: async () => { const h = await api('/api/crm/phone/setup/health'); return h?.error ? { ...h, error: inLanguage(h.error, 502) } : h },
   pbxSound: (slot) => sound(`/api/crm/phone/setup/sounds/${slot}`),
   putPbxSound: (slot, file) => upload(`/api/crm/phone/setup/sounds/${slot}`, file, 'PUT'),
   deletePbxSound: (slot) => api(`/api/crm/phone/setup/sounds/${slot}`, { method: 'DELETE' }),

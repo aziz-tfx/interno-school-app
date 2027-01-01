@@ -139,7 +139,7 @@ const sec = (v) => Math.min(Math.max(Math.round(Number(v) || 0), 0), 86_400)
 const UUID = /^[0-9a-f-]{36}$/i
 
 const HANDLE = {
-  async call(pool, tenantId, e, { rules, config }) {
+  async call(pool, tenantId, e, { rules, config, log }) {
     if (!UUID.test(e.id) || !['in', 'out'].includes(e.direction) || !['ringing', 'talking', 'answered', 'unanswered'].includes(e.status) || !date(e.startedAt)) return
     const call = {
       id: e.id.toLowerCase(), direction: e.direction, status: e.status, phone: e.phone, ext: e.ext, employeeId: e.employeeId || null,
@@ -147,7 +147,12 @@ const HANDLE = {
       startedAt: date(e.startedAt), answeredAt: date(e.answeredAt), endedAt: date(e.endedAt), waitSec: sec(e.waitSec), talkSec: sec(e.talkSec),
       recordingKey: UUID.test(e.recordingKey || '') ? e.recordingKey.toLowerCase() : null,
     }
-    await tx(pool, db => saveCall(db, tenantId, 'own', call, { byExt: {}, rules, autoLeads: config.autoLeads }))
+    const save = (autoLeads) => tx(pool, db => saveCall(db, tenantId, 'own', call, { byExt: {}, rules, autoLeads }))
+    try { await save(config.autoLeads) } catch (err) {
+      if (!config.autoLeads || !permanent(err)) throw err
+      log.error({ err: err.message, id: call.id }, 'own pbx: no deal made for a call') // the funnel has no open stage…
+      await save(false)
+    }
   },
   async expired(pool, tenantId, e) {
     const ids = (Array.isArray(e.ids) ? e.ids : []).filter(x => UUID.test(x))
@@ -162,21 +167,24 @@ const HANDLE = {
   },
 }
 
-/** An event the database can't take (bad data) is skipped; any other failure is thrown: they come again. */
+/** It will be the same next time: bad data, or a rule of the CRM says no. */
+const permanent = (err) => /^2[23]/.test(err.code || '') || (err.statusCode >= 400 && err.statusCode < 500)
+
+/** An event that can't be taken is skipped; any other failure is thrown: they come again. */
 export async function takeEvents(pool, tenantId, pbx, events, log) {
   const rules = await loadRules(pool, tenantId)
   for (const e of events) {
-    try { await HANDLE[e?.type]?.(pool, tenantId, e, { rules, config: pbx.config }) } catch (err) {
-      if (!/^2[23]/.test(err.code || '')) throw err
+    try { await HANDLE[e?.type]?.(pool, tenantId, e, { rules, config: pbx.config, log }) } catch (err) {
+      if (!permanent(err)) throw err
       log.error({ err: err.message, type: e.type, id: e.id }, 'own pbx: event skipped')
     }
   }
 }
 
-/** One recording of a person who asked to erase everything (crm/erase.js) — through the queue, until it is done. */
-export async function eraseRecording(db, tenantId, id) {
+/** Recordings of people who asked to erase everything (crm/erase.js) — through the queue, until it is done. */
+export async function eraseRecordings(db, tenantId, ids) {
   const pbx = await ownPbx(db, tenantId)
-  if (pbx) await callPbx(pbx, 'POST', '/api/recordings/erase', { ids: [id] })
+  if (pbx) await callPbx(pbx, 'POST', '/api/recordings/erase', { ids })
 }
 
 // ─── Telling the telephony that settings changed ─────────────────────────

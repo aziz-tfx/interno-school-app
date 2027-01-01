@@ -40,6 +40,7 @@ services:
     <<: *common
     build: ./bridge
     image: interno/pbx-bridge
+    mem_limit: 1g
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     depends_on: [asterisk]
@@ -79,6 +80,8 @@ services:
       - --no-tls
       - --no-dtls
       - --no-multicast-peers
+      # sound only: no TCP connections to anywhere, this server included
+      - --no-tcp-relay
       - --denied-peer-ip=0.0.0.0-255.255.255.255
       - --denied-peer-ip=::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
       - --allowed-peer-ip=${EXTERNAL_IP}
@@ -92,7 +95,9 @@ services:
     <<: *common
     image: caddy:2-alpine
     environment:
+      # changes with the file, so that "up" starts Caddy again (common.sh)
+      CADDY_HASH: ${CADDY_HASH:-}
       PBX_DOMAIN: ${PBX_DOMAIN:?}
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy:/etc/caddy:ro
       - ./data/caddy:/data

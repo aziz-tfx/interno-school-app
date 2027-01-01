@@ -2,6 +2,7 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { forTrunk, normal } from '../src/phone.js'
 import { isOpen } from '../src/time.js'
 import { createLimits } from '../src/limits.js'
@@ -27,13 +28,13 @@ test('the limit of a day stops calls, except emergency ones', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-01T08:00:00Z') })
   let told = null
   const l = await limits({ limits: { minutes: 3, cost: 1000, price: 200 } }, x => { told = x })
-  l.begin('c1', '201')
+  l.begin('c1', 'PJSIP/trunk-1')
   assert.equal(l.maxSec(), 180)
   t.mock.timers.tick(61_000)
   assert.equal(l.maxSec(), 60) // a minute that has begun is paid in full
   l.end('c1')
   assert.deepEqual([l.usage().minutes, l.usage().cost], [2, 400])
-  l.begin('c2', '201'); t.mock.timers.tick(30_000); l.end('c2')
+  l.begin('c2', 'PJSIP/trunk-2'); t.mock.timers.tick(30_000); l.end('c2')
   assert.equal(l.refuse('202', '998901234567'), 'limit')
   assert.equal(told.minutes, 3)
   assert.equal(l.refuse('202', '103'), null)
@@ -48,8 +49,10 @@ test('the limit of money counts by the price', async () => {
 
 test('one person: two calls at once, ten a minute', async () => {
   const l = await limits({})
-  l.begin('a', '201'); l.begin('b', '201')
+  l.hold('a', '201'); l.hold('b', '201') // from the first ring, not from the answer
   assert.equal(l.refuse('201', '998901234567'), 'busy')
+  l.release('a')
+  assert.equal(l.refuse('201', '998901234567'), null)
   assert.equal(l.refuse('202', '998901234567'), null)
   const l2 = await limits({})
   for (let i = 0; i < 10; i++) assert.equal(l2.refuse('201', '998901234567'), null)
@@ -129,4 +132,38 @@ test('listening: one pass, one person, one time', async () => {
   const again = r.plan.allowSpy({ callId: 'c1', mode: 'whisper', ext: '202' }).slice(4)
   assert.deepEqual(await r.plan.spy({ channel: 'PJSIP/e202-1', args: [again] }), { SPY: 'PJSIP/e201-0001', SPY_MODE: 'qwES' })
   assert.equal((await r.plan.spy({ channel: 'PJSIP/e202-1', args: [again] })).SPY, '')
+})
+
+test('several calls at once don\'t overrun the limit: they are ended', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.parse('2026-12-01T08:00:00Z') })
+  const ended = []
+  const l = createLimits({ cfg: await config(), log, onLimit() {}, hangup: c => ended.push(c) })
+  await l.start()
+  l.set({ limits: { minutes: 10 } })
+  for (const n of [1, 2, 3]) l.begin(`c${n}`, `PJSIP/trunk-${n}`)
+  t.mock.timers.tick(3 * 60_000)
+  assert.deepEqual(ended, [])
+  t.mock.timers.tick(20_000)
+  assert.deepEqual([...new Set(ended)], ['PJSIP/trunk-1', 'PJSIP/trunk-2', 'PJSIP/trunk-3'])
+  l.stop()
+})
+
+test('the browser names only its own new call', async () => {
+  const r = await plan()
+  const v7 = (ms) => { const h = ms.toString(16).padStart(12, '0'); return `${h.slice(0, 8)}-${h.slice(8)}-7abc-8abc-0123456789ab` }
+  const call = async (id, u) => { const a = await r.plan.out({ uniqueid: u, channel: 'PJSIP/e201-1', args: ['998901234567', id] }); r.limits.release(a.__CALLID); return a.__CALLID }
+  const mine = v7(Date.now())
+  assert.equal(await call(mine.toUpperCase(), 'u1'), mine)
+  assert.notEqual(await call(mine, 'u2'), mine) // taken once
+  const old = v7(Date.now() - 600_000)
+  assert.notEqual(await call(old, 'u3'), old)
+  const other = '3f2504e0-4f89-41d3-9a0c-0305e82c3301' // of a call that came in
+  assert.notEqual(await call(other, 'u4'), other)
+})
+
+test('no dial follows a phone that says "moved": the way around every limit', async () => {
+  const text = await readFile(new URL('../../asterisk/conf/extensions.conf', import.meta.url), 'utf8')
+  const dials = text.split('\n').filter(l => !l.trim().startsWith(';')).flatMap(l => l.match(/\b(Dial|Queue)\(.*/g) || [])
+  assert.equal(dials.length, 8)
+  for (const d of dials) assert.match(d, /^Dial\([^,]+,[^,]+,i|^Queue\(.*,rib\(/, d)
 })

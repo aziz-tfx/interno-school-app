@@ -31,7 +31,8 @@ else
     PASS=${PASS:-$(env_get TRUNK_PASSWORD)}; REG=yes
   fi
   # the addresses voice and calls come from; the operator may name several
-  GUESS=$(is_ip "$HOST" && echo "$HOST" || getent ahostsv4 "$HOST" | awk '{print $1}' | sort -u | paste -sd, -)
+  GUESS=$(is_ip "$HOST" && echo "$HOST" || getent ahostsv4 "$HOST" | awk '{print $1}' | sort -u | paste -sd, - || true)
+  [ -n "$GUESS" ] || warn "Имя $HOST не находится в интернете. Проверьте, нет ли в нём ошибки"
   [ "$HOST" = "$(env_get TRUNK_HOST)" ] && [ -n "$(env_get TRUNK_IPS)" ] && GUESS=$(env_get TRUNK_IPS)
   while :; do
     IPS=$(ask "IP-адреса, с которых оператор присылает звонки, через запятую [$GUESS]: " | tr -d ' '); IPS=${IPS:-$GUESS}
@@ -42,6 +43,7 @@ else
     FORMAT=$(ask "Как набирать номер: 998 (998901234567), +998 или 9 (901234567) [$(env_get TRUNK_FORMAT | grep . || echo 998)]: "); FORMAT=${FORMAT:-$(env_get TRUNK_FORMAT | grep . || echo 998)}
     case "$FORMAT" in 998|+998|9) break ;; *) warn "Введите 998, +998 или 9" ;; esac
   done
+  env_ok TRUNK_USER "$USER_"; env_ok TRUNK_PASSWORD "$PASS" # before anything is written
   env_set TRUNK_HOST "$HOST"; env_set TRUNK_PORT "$PORT"; env_set TRUNK_IPS "$IPS"; env_set TRUNK_USER "$USER_"
   env_set TRUNK_PASSWORD "$PASS"; env_set TRUNK_REGISTER "$REG"; env_set TRUNK_FORMAT "$FORMAT"
 fi

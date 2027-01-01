@@ -2,7 +2,7 @@
 # Writes the settings that depend on the server (.env) and starts Asterisk.
 set -euo pipefail
 cp /etc/asterisk.tmpl/* /etc/asterisk/
-esc() { printf '%s' "$1" | tr -d '\r\n' | sed 's/\\/\\\\/g; s/;/\\;/g'; } # ";" starts a comment there
+esc() { printf '%s' "$1" | tr -d '\r\n' | sed 's/;/\\;/g'; } # ";" starts a comment there
 
 { cat <<END
 [general]

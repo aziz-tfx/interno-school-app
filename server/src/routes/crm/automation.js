@@ -72,6 +72,8 @@ export default async function crmAutomationRoutes(app, { pool }) {
         next.since = new Date().toISOString() // rules leave alone what happened before them
       }
       await setRule(db, T(req), key, on, next, req.user.employeeId)
+      // phones in open browsers look again whether they are still there
+      if (['calls', 'own_pbx'].includes(key)) await db.query('UPDATE crm_pbx SET config = config WHERE tenant_id = $1', [T(req)])
       if (before.enabled && !on && ['distribution', 'calls', 'own_pbx'].includes(key) && !lineUsed(await loadRules(db, T(req)))) { // nothing needs the line any more
         await db.query(`UPDATE crm_agent_status SET online = false, pause = NULL, source = 'schedule', since = now() WHERE tenant_id = $1 AND (online OR pause IS NOT NULL)`, [T(req)])
       }

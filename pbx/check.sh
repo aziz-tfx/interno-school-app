@@ -13,7 +13,7 @@ for s in asterisk bridge turn caddy; do
 done
 # after a start it takes up to a minute for everything to connect
 TRIES=1; ONLY=
-for a in "$@"; do case "$a" in --wait) TRIES=20 ;; --calls) ONLY=--calls ;; esac; done
+for a in "$@"; do case "$a" in --wait) TRIES=20 ;; --calls|--no-trunk) ONLY="$ONLY $a" ;; esac; done
 for i in $(seq "$TRIES"); do
   if OUT=$(compose exec -T bridge node src/check.js $ONLY 2>&1); then OK=yes; break; else OK=no; fi
   [ "$i" = "$TRIES" ] || sleep 3

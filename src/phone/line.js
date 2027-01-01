@@ -8,16 +8,18 @@
 
 import { crm, formatPhone } from '../backend/crm'
 import { tr } from '../i18n'
-import { getPhone, setPhone, forget } from './store'
+import { getPhone, setPhone, forget, loadPhone } from './store'
 import { ringing, waiting, silence, allowSound as unlock } from './tones'
 
 const RETRY = [3, 5, 10, 30] // seconds
 const ICE_WAIT_MS = 1200 // for a relay address; without one the call still goes straight
 const SHARED = ['status', 'error', 'call', 'after']
 
-let run_ = null // what goes on while the phone is on: { user, channel, leader, abort }
+let run_ = null // what goes on while the phone is on: { user, channel, leader, heard, queue, abort }
+let wish = false // connect anew as soon as the conversation is over
+let ahead = 0 // the telephony's clock minus ours
 let ua = null, JsSIP = null, session = null, ice = [], until = 0
-let timer = null, retries = 0
+let timer = null, retries = 0, attempt = 0
 const sound = typeof Audio === 'undefined' ? null : new Audio()
 
 // ─── One tab holds the line ──────────────────────────────────────────────
@@ -32,12 +34,13 @@ export function start(user, { takeOver = false } = {}) {
     if (takeOver) run('reconnect')
     return
   }
-  const mine = { user, leader: false, abort: new AbortController(), channel: typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(`interno-phone-${user}`) }
+  const mine = { user, leader: false, heard: false, queue: [], abort: new AbortController(), channel: typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(`interno-phone-${user}`) }
   run_ = mine
   if (mine.channel) {
     mine.channel.onmessage = ({ data }) => {
       if (data.hello && mine.leader) share({})
-      if (data.state && !mine.leader) setPhone(data.state)
+      if (data.state && !mine.leader) { setPhone(data.state); mine.heard = true; flush() }
+      if (data.problem) tellProblem(data.problem)
       if (data.run && mine.leader) COMMANDS[data.run]?.(...data.args)
     }
     mine.channel.postMessage({ hello: true })
@@ -48,6 +51,7 @@ export function start(user, { takeOver = false } = {}) {
     mine.release = release
     share({ call: null })
     connect()
+    flush()
   })
   if (!navigator.locks) return void lead()
   navigator.locks.request(`interno-phone-${user}`, { signal: mine.abort.signal }, lead).catch(() => {})
@@ -59,6 +63,7 @@ export function stop() {
   const was = run_
   run_ = null
   if (!was) return
+  wish = false
   disconnect()
   was.abort.abort()
   was.release?.()
@@ -67,8 +72,17 @@ export function stop() {
 
 export function run(command, ...args) {
   if (!run_) return
-  if (run_.leader) COMMANDS[command]?.(...args)
-  else run_.channel?.postMessage({ run: command, args })
+  // just turned on: which tab holds the line becomes known in a moment
+  run_.queue.push([command, args])
+  flush()
+}
+function flush() {
+  const mine = run_
+  if (!mine || (!mine.leader && !mine.heard)) return
+  for (const [command, args] of mine.queue.splice(0)) {
+    if (mine.leader) COMMANDS[command]?.(...args)
+    else mine.channel?.postMessage({ run: command, args })
+  }
 }
 
 /** The microphone and the sound, asked by a button. Throws { code: 'mic' }. */
@@ -89,15 +103,18 @@ async function connect() {
   const mine = run_
   clearTimeout(timer)
   if (!mine?.leader) return
+  const nth = ++attempt // several reasons to connect may come at once: the last one counts
   drop()
+  wish = false
   share({ status: getPhone().status === 'ready' ? 'connecting' : 'starting', error: null })
   try {
     const [s, lib] = await Promise.all([crm.phoneSession(), JsSIP || import('jssip')])
-    if (run_ !== mine) return
+    if (run_ !== mine || nth !== attempt) return
     JsSIP = lib.default?.UA ? lib.default : lib
     JsSIP.debug?.disable?.()
     ice = s.ice || []
     until = s.until
+    ahead = s.now ? s.now - Date.now() : 0
     const mineUa = ua = new JsSIP.UA({
       sockets: [new JsSIP.WebSocketInterface(s.ws)], uri: `sip:${s.user}@${s.domain}`, password: s.password,
       register_expires: 60, session_timers: false, user_agent: 'CRM', connection_recovery_min_interval: 2, connection_recovery_max_interval: 20,
@@ -105,11 +122,15 @@ async function connect() {
     const on = (name, fn) => ua.on(name, (e) => { if (ua === mineUa) fn(e) })
     let worked = false
     on('registered', () => { worked = true; retries = 0; share({ status: 'ready', error: null }) })
-    on('disconnected', () => { if (getPhone().status !== 'replaced') share({ status: 'connecting' }) })
-    on('registrationFailed', ({ response }) => {
+    on('disconnected', () => { if (getPhone().status !== 'replaced') share({ status: 'connecting' }); awake() })
+    on('registrationFailed', async ({ response }) => {
       const wait = RETRY[Math.min(retries++, RETRY.length - 1)]
       const refused = [401, 403, 407].includes(response?.status_code)
-      if (refused && worked) { // the password was changed: the phone has been opened on another device
+      if (refused && worked) { // the password is not good any more: switched off, another extension, or opened on another device
+        const now = await crm.phone().catch(err => (err?.status === 403 ? {} : null))
+        if (ua !== mineUa) return
+        if (!now) return later(wait)
+        if (!now.enabled || now.ext !== getPhone().ext) return void loadPhone(mine.user)
         forget() // or a reload of this page would take the line back from it
         share({ status: 'replaced' })
         if (!session) drop()
@@ -118,16 +139,19 @@ async function connect() {
     })
     on('newRTCSession', (e) => { if (e.originator === 'remote') incoming(e.session, e.request) })
     ua.start()
-    // the shift ends: a new password, but never in the middle of a conversation
-    const renew = () => { if (session) timer = setTimeout(renew, 30_000); else connect() }
+    // the shift ends
     timer = setTimeout(renew, Math.max(60_000, until - Date.now() - 5 * 60_000))
   } catch (err) {
-    if (run_ !== mine) return
+    if (run_ !== mine || nth !== attempt) return
     if (err.status >= 400 && err.status < 500 && err.status !== 429) return share({ status: 'error', error: err.message })
     share({ status: 'connecting', error: err.message || null })
     later(RETRY[Math.min(retries++, RETRY.length - 1)])
   }
 }
+/** A new password, but never in the middle of a conversation. */
+function renew() { if (session) wish = true; else connect() }
+/** A computer that slept past the end of the shift: its timer is late and the pass is no good. */
+function awake() { if (run_?.leader && ua && until && Date.now() > until - 60_000 && getPhone().status !== 'replaced') renew() }
 function drop() {
   const was = ua
   ua = null
@@ -180,15 +204,16 @@ function follow(s, call) {
     const answered = c?.state === 'talking'
     const ask = c?.kind === 'client' && c.id && !c.passed && (answered || (c.dir === 'out' && !e.refused))
     share({ call: null, after: ask ? { id: c.id, phone: c.phone, dir: c.dir, answered } : null })
+    if (wish) connect()
     // replaced while talking: now it may stop
-    if (getPhone().status === 'replaced') drop()
+    else if (getPhone().status === 'replaced') drop()
   }
   s.on('ended', over)
   s.on('failed', (e) => {
     const code = e.message?.status_code
     const why = e.cause === 'User Denied Media Access' ? 'mic' : e.originator === 'local' || call.dir === 'in' ? null
       : { 484: 'number', 403: 'limit', 486: 'busy', 503: 'trunk', 480: 'silent', 408: 'silent', 404: 'absent' }[code] || 'failed'
-    if (why) window.dispatchEvent(new CustomEvent('phone-problem', { detail: why }))
+    if (why) problem(why)
     over({ refused: ['number', 'limit', 'trunk', 'mic'].includes(why) })
   })
 }
@@ -221,16 +246,25 @@ async function whenReady() {
   }
   return false
 }
-const problem = (why) => window.dispatchEvent(new CustomEvent('phone-problem', { detail: why }))
+/** Said in the tab that is being looked at: the line may be held by another one. */
+const tellProblem = (why) => { if (document.visibilityState === 'visible') window.dispatchEvent(new CustomEvent('phone-problem', { detail: why })) }
+const problem = (why) => { tellProblem(why); run_?.channel?.postMessage({ problem: why }) }
+
+/** The id of an outgoing call carries its time (UUID v7): the telephony takes only fresh ones. */
+function callId() {
+  const time = (Date.now() + ahead).toString(16).padStart(12, '0')
+  return `${time.slice(0, 8)}-${time.slice(8)}-7${crypto.randomUUID().slice(15)}`
+}
 
 const COMMANDS = {
-  reconnect: () => { if (!session && getPhone().status !== 'ready') connect() },
+  reconnect() { if (getPhone().status !== 'ready') renew() },
+  renew,
   async dial(phone) {
     if (session) return problem('in_call')
     if (!await whenReady()) return problem('not_ready')
     const number = phone.replace(/[^\d]/g, '')
     if (isExt(number)) return void (out(number, { kind: 'mate', id: null, dir: 'out', phone: number, state: 'dialing' }) || problem('failed'))
-    const id = crypto.randomUUID()
+    const id = callId()
     if (!out(number, { kind: 'client', id, dir: 'out', phone: number.length === 9 ? `998${number}` : number, state: 'dialing' }, [`X-Call-Id: ${id}`])) problem('failed')
   },
   async spy(pass, mode, title) {
@@ -277,5 +311,7 @@ function notice(phone) {
 }
 function closeNotice() { shown?.close(); shown = null }
 
+for (const e of ['online', 'focus']) window.addEventListener(e, awake)
+document.addEventListener('visibilitychange', awake)
 window.addEventListener('beforeunload', (e) => { if (session) { e.preventDefault(); e.returnValue = '' } })
 window.addEventListener('pagehide', (e) => { if (!e.persisted && run_?.leader) disconnect() })
