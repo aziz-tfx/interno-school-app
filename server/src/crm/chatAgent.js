@@ -44,6 +44,7 @@ async function mayAnswer(deps, conv, channel, kind) {
   const { pool } = deps
   const rules = await loadRules(pool, conv.tenant_id)
   if (!rules.chats.enabled || !rules.chats.params.ai || !channel.can_send) return { no: 'off' }
+  if (channel.status !== 'ok') return { no: 'broken' } // checkChannel() wakes the agent when it works again
   const cfg = await resolveAiAgent(tenantReq(conv.tenant_id))
   if (!cfg.enabled || !cfg.openaiKey) return { no: 'agent is not set up' }
   if (!cfg[CHANNEL_SETTING[kind === 'comment' ? 'comment' : channel.type]]) return { no: 'channel off' }

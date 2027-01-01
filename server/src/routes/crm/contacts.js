@@ -198,6 +198,8 @@ export default async function crmContactRoutes(app, { pool }) {
     const c = await contactRow(pool, req, uuidParam(req))
     const { rows: [{ n }] } = await pool.query('SELECT count(*)::int AS n FROM crm_leads WHERE contact_id = $1 AND deleted_at IS NULL', [c.id])
     if (n) return reply.code(409).send({ error: `У контакта ${n} сделок — сначала удалите или перенесите их` })
+    const { rows: [chat] } = await pool.query('SELECT 1 FROM crm_conversations WHERE contact_id = $1 LIMIT 1', [c.id])
+    if (chat) return reply.code(409).send({ error: 'У контакта есть чат. Удалить его вместе с перепиской может владелец: «Удаление данных»' })
     await pool.query('UPDATE crm_contacts SET deleted_at = now() WHERE id = $1', [c.id])
     return { ok: true }
   })

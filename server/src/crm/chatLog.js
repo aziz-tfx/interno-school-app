@@ -13,20 +13,22 @@ const item = (r) => ({
   updatedAt: r.last_message_at.toISOString(),
 })
 
-/** Chats the agent has spoken in since `since`. */
-export async function chatLog(db, tenantId, since, id = null) {
+/** Chats the agent has spoken in since `since`, of those this person may see (crm/access.js). */
+export async function chatLog(db, tenantId, scope, since, id = null) {
+  const params = [tenantId, since, id]
   const { rows } = await db.query(
     `SELECT v.*, h.type, c.name AS contact_name, c.phones, x.total, x.ai_replies_total, y.body AS last_body, y.direction AS last_direction, y.kind AS last_kind
        FROM crm_conversations v JOIN crm_channels h ON h.id = v.channel_id JOIN crm_contacts c ON c.id = v.contact_id
+       LEFT JOIN crm_leads l ON l.id = v.lead_id AND l.deleted_at IS NULL
        CROSS JOIN LATERAL (SELECT count(*)::int AS total, (count(*) FILTER (WHERE m.author_type = 'ai'))::int AS ai_replies_total FROM crm_messages m WHERE m.conversation_id = v.id) x
        LEFT JOIN LATERAL (SELECT body, direction, kind FROM crm_messages m WHERE m.conversation_id = v.id ORDER BY seq DESC LIMIT 1) y ON true
-      WHERE v.tenant_id = $1 AND v.last_message_at >= $2 AND ($3::uuid IS NULL OR v.id = $3) AND (x.ai_replies_total > 0 OR v.handoff_reason IS NOT NULL OR v.ai_error IS NOT NULL)
-      ORDER BY v.last_message_at DESC LIMIT 1000`, [tenantId, since, id])
+      WHERE v.tenant_id = $1 AND ${scope.chat(params)} AND v.last_message_at >= $2 AND ($3::uuid IS NULL OR v.id = $3) AND (x.ai_replies_total > 0 OR v.handoff_reason IS NOT NULL OR v.ai_error IS NOT NULL)
+      ORDER BY v.last_message_at DESC LIMIT 1000`, params)
   return rows.map(r => ({ ...item(r), messages: r.last_direction ? [{ role: r.last_direction === 'in' ? 'user' : 'assistant', text: r.last_body }] : [] }))
 }
 
-export async function chatLogItem(db, tenantId, id) {
-  const [head] = await chatLog(db, tenantId, '2000-01-01', id)
+export async function chatLogItem(db, tenantId, scope, id) {
+  const [head] = await chatLog(db, tenantId, scope, '2000-01-01', id)
   if (!head) return null
   const { rows } = await db.query('SELECT * FROM crm_messages WHERE conversation_id = $1 ORDER BY seq DESC LIMIT 200', [id])
   return { ...head, messages: rows.reverse().map(m => ({
@@ -35,8 +37,11 @@ export async function chatLogItem(db, tenantId, id) {
   })) }
 }
 
-export const pauseChat = (pool, tenantId, id, paused) => tx(pool, async (db) => {
-  const { rows: [conv] } = await db.query('SELECT * FROM crm_conversations WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [id, tenantId])
+export const pauseChat = (pool, tenantId, scope, id, paused) => tx(pool, async (db) => {
+  const params = [id, tenantId]
+  const { rows: [conv] } = await db.query(
+    `SELECT v.* FROM crm_conversations v JOIN crm_contacts c ON c.id = v.contact_id LEFT JOIN crm_leads l ON l.id = v.lead_id AND l.deleted_at IS NULL
+      WHERE v.id = $1 AND v.tenant_id = $2 AND ${scope.chat(params)} FOR UPDATE OF v`, params)
   if (!conv) return false
   const { rows: [channel] } = await db.query('SELECT * FROM crm_channels WHERE id = $1', [conv.channel_id])
   await setMode(db, channel, conv, paused ? 'off' : 'ai', { rules: await loadRules(db, tenantId) })

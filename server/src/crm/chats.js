@@ -43,11 +43,11 @@ export async function getChannel(db, config, id) {
   return withCreds(config, row) || null
 }
 
-/** Is a channel of this kind answered from the CRM? Then amoCRM's agent keeps out of it. */
+/** Is a channel of this kind answered from the CRM? Then amoCRM's agent keeps out of it — unless the bot was given to another program. */
 export async function agentServes(db, tenantId, type) {
   const { chats } = await loadRules(db, tenantId)
   if (!chats.enabled || !chats.params.ai) return false
-  const { rows: [c] } = await db.query(`SELECT 1 FROM crm_channels WHERE tenant_id = $1 AND type = $2 AND can_send AND status <> 'off' LIMIT 1`, [tenantId, type])
+  const { rows: [c] } = await db.query(`SELECT 1 FROM crm_channels WHERE tenant_id = $1 AND type = $2 AND can_send AND status <> 'off' AND NOT settings ? 'taken' LIMIT 1`, [tenantId, type])
   return !!c
 }
 
@@ -172,6 +172,10 @@ async function clientMessage(db, channel, conv, ev) {
   }
 }
 
+// An answer closes what was asked before it; a question written later still waits
+const askedAfter = (later) => `CASE WHEN v.waiting_since IS NOT NULL THEN
+  (SELECT min(m.created_at) FROM crm_messages m WHERE m.conversation_id = v.id AND m.direction = 'in' AND m.deleted_at IS NULL AND ${later}) END`
+
 /** A message of ours the channel tells about: one the CRM has just sent, or written in the channel's own app. */
 async function ownMessage(db, channel, conv, ev) {
   const { rows: [mine] } = await db.query(
@@ -183,7 +187,7 @@ async function ownMessage(db, channel, conv, ev) {
   const rules = await loadRules(db, channel.tenant_id)
   const m = await insertMessage(db, channel, conv, ev, { authorType: 'app', status: 'sent' })
   await personAnswered(db, conv, rules)
-  await db.query(`UPDATE crm_conversations SET waiting_since = NULL, last_message_at = greatest(last_message_at, $2) WHERE id = $1`, [conv.id, ev.at])
+  await db.query(`UPDATE crm_conversations v SET waiting_since = ${askedAfter('m.created_at > $2')}, last_message_at = greatest(last_message_at, $2) WHERE id = $1`, [conv.id, ev.at])
   await addActivity(db, channel.tenant_id, {
     leadId: conv.lead_id, contactId: conv.contact_id, type: 'message', direction: 'out', channel: sourceOf(channel, ev.kind), createdAt: ev.at, messageId: m.id, meta: { app: true },
   })
@@ -206,9 +210,9 @@ async function contactFor(db, channel, ev) {
   const params = [tenantId, channel.type === 'telegram' ? ev.personId : null, ev.username || null, channel.id]
   const { rows: [known] } = await db.query(
     `SELECT c.* FROM crm_contacts c WHERE c.tenant_id = $1 AND c.deleted_at IS NULL
-        AND (c.telegram_id = $2 OR (lower(ltrim(c.${column}, '@')) = lower($3) ${channel.type === 'telegram' ? 'AND c.telegram_id IS NULL' : ''}))
-        -- the same name on another account of this channel: the name has passed to somebody else
-        AND NOT EXISTS (SELECT 1 FROM crm_conversations v WHERE v.contact_id = c.id AND v.channel_id = $4)
+        AND (c.telegram_id = $2 OR (lower(ltrim(c.${column}, '@')) = lower($3) ${channel.type === 'telegram' ? 'AND c.telegram_id IS NULL' : ''}
+          -- the same name on another account of this channel: the name has passed to somebody else
+          AND NOT EXISTS (SELECT 1 FROM crm_conversations v WHERE v.contact_id = c.id AND v.channel_id = $4)))
       ORDER BY (c.telegram_id = $2) DESC NULLS LAST, c.created_at LIMIT 1 FOR UPDATE`, params)
   if (known) {
     const { rows: [c] } = await db.query(
@@ -431,7 +435,6 @@ export async function queueMessage(db, channel, conv, { text = '', file = null, 
 
 /** The channel took it. May come twice — from the answer and from the echo. */
 export async function markSent(db, m, { externalId }) {
-  await lock(db, `crm-message:${m.id}`)
   const { rows: [cur] } = await db.query('SELECT status, external_id FROM crm_messages WHERE id = $1 FOR UPDATE', [m.id])
   if (!cur || (cur.external_id && cur.external_id === externalId)) return
   // the echo came first and was taken for a message from the app
@@ -441,7 +444,7 @@ export async function markSent(db, m, { externalId }) {
     [m.id, externalId])
   const { rows: [conv] } = await db.query(
     // what the agent says while handing over is not an answer yet
-    `UPDATE crm_conversations SET waiting_since = CASE WHEN $2 = 'ai' AND mode <> 'ai' THEN waiting_since END WHERE id = $1 RETURNING *`, [m.conversation_id, m.author_type])
+    `UPDATE crm_conversations v SET waiting_since = CASE WHEN $2 = 'ai' AND mode <> 'ai' THEN waiting_since ELSE ${askedAfter('m.seq > $3')} END WHERE id = $1 RETURNING *`, [m.conversation_id, m.author_type, m.seq])
   const { rows: [channel] } = await db.query('SELECT type FROM crm_channels WHERE id = $1', [m.channel_id])
   const { rows: [told] } = await db.query('SELECT 1 FROM crm_activities WHERE message_id = $1', [m.id])
   if (told) return
@@ -453,9 +456,10 @@ export async function markSent(db, m, { externalId }) {
 
 /** Not delivered — or, `unclear`, nobody knows. */
 export async function markFailed(db, m, err) {
-  await db.query(
+  const { rowCount } = await db.query(
     `UPDATE crm_messages SET status = 'error', error = $2, error_detail = $3, unclear = $4 WHERE id = $1 AND status IN ('sending', 'queued')`,
     [m.id, err.code || 'unknown', String(err.detail || err.message || '').slice(0, 500), err.kind === 'unclear'])
+  if (!rowCount) return // the echo has already said it is delivered
   await db.query(
     `UPDATE crm_conversations SET waiting_since = CASE WHEN last_inbound_at IS NOT NULL THEN coalesce(waiting_since, now()) ELSE waiting_since END, follow_up_at = NULL WHERE id = $1`, [m.conversation_id])
 }
@@ -465,6 +469,10 @@ export async function retryMessage(db, channel, conv, m, rules) {
   if (m.status !== 'error') throw badRequest('Это сообщение не требует повтора')
   const closed = m.kind === 'comment' || m.private_reply_to ? commentState(channel, conv, rules) : (({ ok, code }) => (ok ? null : code))(sendState(channel, conv, rules))
   if (closed) throw sendError(closed)
+  if (m.private_reply_to) {
+    const { rows: [sent] } = await db.query(`SELECT 1 FROM crm_messages WHERE private_reply_to = $1 AND id <> $2 AND (status <> 'error' OR unclear)`, [m.private_reply_to, m.id])
+    if (sent) throw sendError('comment_used')
+  }
   const { rows: [row] } = await db.query(
     `UPDATE crm_messages SET status = 'queued', error = NULL, error_detail = NULL, unclear = false, attempts = 0, next_at = now() WHERE id = $1 RETURNING *`, [m.id])
   return row

@@ -98,7 +98,7 @@ export default async function crmChannelRoutes(app, { pool, config }) {
 
   app.delete('/api/crm/channels/:id', owner, async (req) => {
     const c = await channel(req)
-    await disconnectChannel(pool, c, req.log)
+    await disconnectChannel(pool, config, c, req.log)
     await log(req, 'delete', { ...c, can_send: false }, 'отключён канал')
     return { ok: true }
   })

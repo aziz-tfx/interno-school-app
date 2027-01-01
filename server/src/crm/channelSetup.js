@@ -54,10 +54,15 @@ async function saveChannel(db, config, tenantId, { type, externalId, name, creds
     `INSERT INTO crm_channels (tenant_id, type, external_id, name, credentials, token_expires_at, can_send, created_by, checked_at)
      VALUES ($1, $2, $3, $4, $5, $6, coalesce($7, false), $8, now())
      ON CONFLICT (tenant_id, type, external_id) DO UPDATE SET name = EXCLUDED.name, credentials = EXCLUDED.credentials, token_expires_at = EXCLUDED.token_expires_at,
-       can_send = coalesce($7, crm_channels.can_send AND crm_channels.status <> 'off'), status = 'ok', last_error = NULL, last_error_at = NULL, checked_at = now()
+       can_send = coalesce($7, crm_channels.can_send AND crm_channels.status <> 'off'), status = 'ok', settings = crm_channels.settings - 'taken', last_error = NULL, last_error_at = NULL, checked_at = now()
      RETURNING *`, [tenantId, type, externalId, name, seal(config.jwtSecret, creds), expiresAt, canSend, userId])
+  await wakeAgent(db, c.id)
   return c
 }
+
+/** The channel works again: the agent looks at who has been waiting; whether it may answer, mayAnswer() decides. */
+const wakeAgent = (db, channelId) => db.query(
+  `UPDATE crm_conversations SET ai_due_at = now(), ai_attempts = 0 WHERE channel_id = $1 AND mode = 'ai' AND waiting_since > now() - interval '3 days' AND ai_due_at IS NULL`, [channelId])
 
 /**
  * Take a bot's messages here. If another program (amoCRM) gets them now, says
@@ -105,8 +110,8 @@ export async function connectInstagram(db, config, tenantId, code, userId) {
 /** A channel's refusal in words for the person at the settings. */
 const told = (err) => (err instanceof ChannelError ? badRequest(err.code === 'token' ? 'Ключ не подходит: проверьте, что он скопирован целиком' : `Не получилось: ${err.detail}`) : err)
 
-export async function disconnectChannel(db, channel, log) {
-  await ADAPTERS[channel.type].disconnect(channel).catch(err => log?.warn({ err: err.message, channelId: channel.id }, 'chats: disconnecting'))
+export async function disconnectChannel(db, config, channel, log) {
+  await ADAPTERS[channel.type].disconnect(channel, { url: channel.type === 'telegram' ? telegramHook(config, channel.id) : null }).catch(err => log?.warn({ err: err.message, channelId: channel.id }, 'chats: disconnecting'))
   await db.query(`UPDATE crm_channels SET status = 'off', can_send = false, credentials = NULL WHERE id = $1`, [channel.id])
 }
 
@@ -132,14 +137,18 @@ export async function checkChannel(deps, channel, { failure = null } = {}) {
     }
   }
   if (!err) {
-    await pool.query(`UPDATE crm_channels SET status = 'ok', name = $2, last_error = NULL, checked_at = now() WHERE id = $1 AND status <> 'off'`, [channel.id, name])
+    const { rows: [was] } = await pool.query(
+      `UPDATE crm_channels c SET status = 'ok', name = $2, last_error = NULL, settings = c.settings - 'taken', checked_at = now()
+         FROM (SELECT id, status FROM crm_channels WHERE id = $1 FOR UPDATE) old WHERE c.id = old.id AND old.status <> 'off' RETURNING old.status`, [channel.id, name])
+    if (was?.status === 'error') await wakeAgent(pool, channel.id)
     return { ok: true }
   }
   // no answer once is not a broken channel
   const broken = err.kind === 'auth'
   const { rows: [was] } = await pool.query(
-    `UPDATE crm_channels c SET status = CASE WHEN $3 THEN 'error' ELSE c.status END, last_error = $2, last_error_at = now(), checked_at = now()
-       FROM (SELECT id, status FROM crm_channels WHERE id = $1 FOR UPDATE) old WHERE c.id = old.id AND old.status <> 'off' RETURNING old.status`, [channel.id, err.detail, broken])
+    `UPDATE crm_channels c SET status = CASE WHEN $3 THEN 'error' ELSE c.status END, last_error = $2, last_error_at = now(), checked_at = now(),
+            settings = CASE WHEN $4 THEN c.settings || '{"taken": true}' ELSE c.settings END
+       FROM (SELECT id, status FROM crm_channels WHERE id = $1 FOR UPDATE) old WHERE c.id = old.id AND old.status <> 'off' RETURNING old.status`, [channel.id, err.detail, broken, err.code === 'taken'])
   if (broken && was?.status === 'ok') {
     await tellOwners(deps, channel, { type: 'channel_error', key: `channel:${channel.id}:${Date.now()}`,
       text: `⚠️ <b>${LABEL[channel.type]} ${esc(channel.name)} отключился от CRM</b>\nСообщения клиентов не приходят и не уходят. Откройте CRM → «Настройки CRM» → «Каналы» и подключите заново.\n<code>${esc(err.detail)}</code>` })

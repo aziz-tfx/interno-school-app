@@ -474,6 +474,68 @@ test('«Сегодня»: «Написать» leads to the chat in the CRM', as
   assert.deepEqual(row?.lead.chats.map(c => c.id), [chat.id])
 })
 
+test('an answer does not close a question the client wrote after it', async () => {
+  await kit.telegram(tg, tgText(8101, 'Сколько стоит?'))
+  const chat = await kit.chatOf('8101')
+  world.on('/sendMessage', () => reply({ ok: false, description: 'Too Many Requests', parameters: { retry_after: 1 } }, 429), 1)
+  const { items: [m] } = (await kit.send(chat.id, 'Миллион двести')).json()
+  await kit.drain(['send'])
+  await kit.telegram(tg, tgText(8101, 'А в рассрочку?'), { lanes: ['events'] })
+  await ctx.pool.query('UPDATE crm_messages SET next_at = now() WHERE id = $1', [m.id])
+  await kit.drain(['send'])
+  assert.equal((await one('SELECT status FROM crm_messages WHERE id = $1', [m.id])).status, 'sent')
+  assert.ok((await kit.chatOf('8101')).waiting_since)
+  await kit.send(chat.id, 'Да, можно')
+  await kit.drain(['send'])
+  assert.equal((await kit.chatOf('8101')).waiting_since, null)
+})
+
+test('one bad event does not hold the others of the same request', async () => {
+  const gone = igEvent('8102', { message: { mid: 'mid.never.seen', is_deleted: true } })
+  const both = { object: 'instagram', entry: [gone.entry[0], igText('8103', 'Есть места?').entry[0]] }
+  await kit.instagram(both)
+  const chat = await kit.chatOf('8103')
+  assert.equal((await kit.messages(chat.id)).length, 1)
+  const left = (await ctx.pool.query(`SELECT item, attempts FROM crm_channel_events WHERE payload::text LIKE '%mid.never.seen%'`)).rows
+  assert.deepEqual(left, [{ item: 0, attempts: 1 }])
+  await ctx.pool.query('UPDATE crm_channel_events SET next_at = now(), attempts = 11')
+  await kit.drain(['events'])
+  assert.equal((await one(`SELECT count(*)::int AS n FROM crm_channel_events`)).n, 0)
+  assert.equal((await kit.messages(chat.id)).length, 1)
+})
+
+test('files from outside: an SVG is not a picture, an inner address is not opened', async () => {
+  await kit.telegram(tg, tgText(8104, null, { document: { file_id: 'svg1', mime_type: 'image/svg+xml', file_name: 'x.svg' } }))
+  const chat = await kit.chatOf('8104')
+  const [m] = await kit.messages(chat.id)
+  assert.deepEqual([m.attachments[0].type, m.attachments[0].state], ['file', 'saved'])
+  const file = await ctx.as('owner').get(`/api/crm/files/${m.attachments[0].fileId}`)
+  assert.equal(file.headers['content-type'], 'application/octet-stream')
+  const photo = (url) => igEvent('8105', { message: { mid: `mid.${url.length}`, attachments: [{ type: 'image', payload: { url } }] } })
+  world.on('https://lookaside.evil', () => new Response(null, { status: 302, headers: { location: 'https://127.0.0.1/secret' } }))
+  await kit.instagram(photo('https://lookaside.evil/1'))
+  await kit.instagram(photo('https://10.0.0.5/inner'))
+  const seen = await kit.messages((await kit.chatOf('8105')).id)
+  assert.deepEqual(seen.map(x => x.attachments[0].state), ['failed', 'failed'])
+  assert.equal(world.calls.filter(c => /127\.0\.0\.1|10\.0\.0\.5/.test(c.url)).length, 0)
+})
+
+test('a contact found by its Telegram number, even when it has a chat of another account', async () => {
+  const { id } = await one(`INSERT INTO crm_contacts (tenant_id, name, phones, telegram_id) VALUES ('school-a', 'Анвар', '{998901118106}', '8106') RETURNING id`)
+  await kit.telegram(tg, tgText(8107, 'мой номер 90 111 81 06'))
+  assert.equal((await kit.chatOf('8107')).contact_id, id)
+  await kit.telegram(tg, tgText(8106, 'Здравствуйте'))
+  assert.equal((await kit.chatOf('8106')).contact_id, id)
+})
+
+test('a contact with a chat is not simply deleted', async () => {
+  const chat = await kit.chatOf('9002')
+  await ctx.pool.query('UPDATE crm_leads SET deleted_at = now() WHERE contact_id = $1', [chat.contact_id])
+  const r = await ctx.as('owner').delete(`/api/crm/contacts/${chat.contact_id}`)
+  assert.equal(r.statusCode, 409)
+  assert.match(r.json().error, /есть чат/)
+})
+
 test('erasing a person takes the chats and the files', async () => {
   const chat = await kit.chatOf('501')
   const view = (await ctx.as('owner').post('/api/crm/erase/preview', { cards: [{ kind: 'contact', id: chat.contact_id }] }))
@@ -483,6 +545,15 @@ test('erasing a person takes the chats and the files', async () => {
 
 test('disconnecting: the history stays, nothing comes in; the rule is off only after that', async () => {
   assert.equal((await kit.rule('chats', false)).statusCode, 400)
+  // the bot is already with amoCRM again: its address is not ours to remove
+  world.hook = 'https://amo.example/hook'
+  const check = (await ctx.as('owner').post(`/api/crm/channels/${tg.id}/check`)).json()
+  assert.equal(check.channel.status, 'error')
+  await ctx.as('owner').delete(`/api/crm/channels/${tg.id}`)
+  assert.equal(world.sent('deleteWebhook').length, 0)
+  assert.equal(world.hook, 'https://amo.example/hook')
+  world.hook = ''
+  tg = await kit.connectTelegram()
   for (const c of [ig, tg]) assert.equal((await ctx.as('owner').delete(`/api/crm/channels/${c.id}`)).statusCode, 200)
   assert.equal(world.sent('deleteWebhook').length, 1)
   const chat = await kit.chatOf('9003')

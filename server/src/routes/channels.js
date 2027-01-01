@@ -10,6 +10,7 @@
 
 import { createHmac } from 'node:crypto'
 import { readStored, openFileUrl } from '../crm/chatFiles.js'
+import { safeMime } from '../crm/channels/common.js'
 import { storeEvent } from '../crm/chats.js'
 import { connectInstagram, metaApp, telegramSecret } from '../crm/channelSetup.js'
 import { EMPLOYEE_ACTIVE } from '../crm/plans.js'
@@ -85,6 +86,6 @@ export default async function channelRoutes(app, { pool, config }) {
     const { rows: [f] } = await pool.query('SELECT name, mime FROM crm_files WHERE id = $1 AND tenant_id = $2 AND message_id IS NOT NULL', [t.f, t.t])
     const data = f && await readStored(config, t.t, t.f).catch(() => null)
     if (!data) throw notFound('Файл не найден')
-    return reply.header('Content-Type', f.mime || 'application/octet-stream').header('X-Content-Type-Options', 'nosniff').header('Cache-Control', 'private, no-store').send(data)
+    return reply.header('Content-Type', safeMime(f.mime)).header('X-Content-Type-Options', 'nosniff').header('Cache-Control', 'private, no-store').send(data)
   })
 }

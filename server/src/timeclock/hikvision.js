@@ -159,7 +159,7 @@ export function normalizeAddress(input) {
   }
 }
 
-function isPrivateIp(ip) {
+export function isPrivateIp(ip) {
   if (isIP(ip) === 6) {
     const v = ip.toLowerCase()
     if (v.startsWith('::ffff:')) return isPrivateIp(v.slice(7))

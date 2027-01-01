@@ -122,6 +122,7 @@ CREATE TABLE crm_channel_events (
   channel_id  uuid REFERENCES crm_channels(id) ON DELETE CASCADE, -- null: Instagram names the account inside
   type        text NOT NULL,
   payload     jsonb NOT NULL,
+  item        integer, -- only this event of the payload: the others have been worked through
   attempts    integer NOT NULL DEFAULT 0,
   next_at     timestamptz NOT NULL DEFAULT now(),
   error       text,

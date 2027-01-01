@@ -102,7 +102,8 @@ function Status({ m }) {
 /** A photo is shown at once; sound and video are fetched when asked for. */
 function Attachment({ a }) {
   // a story is a photo or a video: the file itself says which
-  const kind = ['image', 'video', 'audio'].includes(a.type) ? a.type : /^(image|video|audio)\//.exec(a.mime || '')?.[1] || 'file'
+  // and only what the browser shows as a picture is opened in a tab: an SVG could run a script
+  const kind = /^image\/(jpeg|png|webp|gif)$/.test(a.mime || '') ? 'image' : /^(video|audio)\//.exec(a.mime || '')?.[1] || 'file'
   const isImage = kind === 'image'
   const [url, setUrl] = useState(null)
   const [state, setState] = useState('') // '' | 'loading' | error text

@@ -62,7 +62,7 @@ export default async function crmChatRoutes(app, { pool, config }) {
       responsibleId: r.lead_title == null ? r.contact_responsible : r.lead_responsible,
       unread: r.unread, waitingSince: r.waiting_since, lastMessageAt: r.last_message_at, lastInboundAt: r.last_inbound_at,
       // a pause that is over ends with the client's next message
-      mode: r.mode === 'human' && r.ai_resume_at && new Date(r.ai_resume_at) <= new Date() ? 'ai' : r.mode, aiResumeAt: r.ai_resume_at, aiBusy: !!r.ai_due_at && r.mode === 'ai', handoffReason: r.handoff_reason,
+      mode: r.mode === 'human' && r.ai_resume_at && new Date(r.ai_resume_at) <= new Date() ? 'ai' : r.mode, aiResumeAt: r.ai_resume_at, aiBusy: !!r.ai_due_at && r.mode === 'ai', handoffReason: scope.hidePhones ? maskPhones(r.handoff_reason) : r.handoff_reason,
       last: mapLast(scope, r.last),
     }
   }

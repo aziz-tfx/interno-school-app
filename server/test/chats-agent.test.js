@@ -232,6 +232,31 @@ test('test mode answers only in deals with the tag', async () => {
   await agent()
 })
 
+test('a broken channel: the model is not asked; when it works again the client gets the answer', async () => {
+  await agent()
+  world.on('assigned_instagram_accounts', () => reply({ error: { message: 'expired', code: 190 } }, 400))
+  await ctx.as('owner').post(`/api/crm/channels/${ig.id}/check`)
+  await kit.instagram(igText('1050', 'Сколько стоит?'))
+  const { id } = await kit.chatOf('1050')
+  await kit.agentNow(id)
+  assert.equal(models().length, 0)
+  assert.equal((await kit.chatOf('1050')).ai_due_at, null)
+  world.reset()
+  await ctx.as('owner').post(`/api/crm/channels/${ig.id}/check`)
+  await kit.agentNow(id)
+  assert.equal((await last(id)).authorType, 'ai')
+})
+
+test('the agent\'s log shows CRM chats only to those who may see them', async () => {
+  const { id } = await kit.chatOf('1050')
+  const log = (who, extra = '') => ctx.as(who).get(`/api/ai/amo-agent?mode=log${extra}`)
+  assert.ok((await log('owner')).json().conversations.some(c => c.id === `crm:${id}`))
+  assert.ok(!(await log('teacher')).body.includes('crm:'))
+  assert.equal((await log('teacher', `&id=crm:${id}`)).statusCode, 403)
+  assert.equal((await ctx.as('teacher').post('/api/ai/amo-agent?mode=log', { id: `crm:${id}`, paused: true })).statusCode, 403)
+  assert.equal((await kit.chatOf('1050')).mode, 'ai')
+})
+
 test('amoCRM\'s webhook leaves the channels of the CRM alone, and answers again after the switch back', async () => {
   const hook = (origin) => ctx.app.inject({
     method: 'POST', url: '/api/ai/amo-agent?mode=webhook&tenantId=school-a&key=hook-key', headers: { 'content-type': 'application/x-www-form-urlencoded' },

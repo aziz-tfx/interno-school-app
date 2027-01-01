@@ -21,6 +21,7 @@ import {
   createTask, addActivity,
 } from '../../crm/service.js'
 import { audit } from '../../lib/audit.js'
+import { safeMime } from '../../crm/channels/common.js'
 import { crmGuards } from './guard.js'
 import { isUuid, leadWhere, leadOrder } from '../../crm/leadQuery.js'
 
@@ -277,7 +278,7 @@ export default async function crmExtraRoutes(app, { pool, config }) {
     let data
     try { data = await readFile(filePath(T(req), f.id)) } catch { throw notFound('Файл не найден на диске') }
     return reply
-      .header('Content-Type', f.mime || 'application/octet-stream')
+      .header('Content-Type', safeMime(f.mime))
       .header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}`)
       .header('Cache-Control', 'private, no-store')
       .send(data)

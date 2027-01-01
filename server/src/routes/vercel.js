@@ -72,7 +72,7 @@ async function invokeVercel(handler, req, tenantId) {
     send(data) { out.body = data; out.sent = true; return res },
     end(data) { out.body = data ?? ''; out.sent = true; return res },
   }
-  await handler({ method: req.method, url: req.url, query, headers, body }, res)
+  await handler({ method: req.method, url: req.url, query, headers, body, user: tenantId === undefined ? null : req.user }, res)
   return out
 }
 

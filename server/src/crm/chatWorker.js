@@ -51,16 +51,29 @@ export function createChatWorker({ pool, config, log, telegram }) {
     return true
   }
 
+  /** Meta puts several events into one request: one that fails waits alone, the others don't wait for it. */
   async function handleEvent(e) {
-    for (const ev of ADAPTERS[e.type].parse(e.payload)) {
-      const { rows: [c] } = await pool.query(
-        `SELECT id FROM crm_channels WHERE tenant_id = $1 AND type = $2 AND status <> 'off' AND (id = $3 OR ($3::uuid IS NULL AND external_id = $4))`,
-        [e.tenant_id, e.type, e.channel_id, ev.accountId || null])
-      if (!c) continue // disconnected, or an account nobody connected here
-      await applyEvent(pool, await getChannel(pool, config, c.id), ev, deps)
+    const all = ADAPTERS[e.type].parse(e.payload)
+    for (const [i, ev] of all.entries()) {
+      if (e.item !== null && e.item !== i) continue
+      try { await handleItem(e, ev) } catch (err) {
+        if (e.item !== null || all.length === 1) throw err
+        if (!(err instanceof NotYet)) log?.error({ err, eventId: e.id, tenantId: e.tenant_id }, 'chats: event failed')
+        await pool.query(
+          `INSERT INTO crm_channel_events (tenant_id, channel_id, type, payload, item, attempts, next_at, error, received_at)
+           SELECT tenant_id, channel_id, type, payload, $2, 1, now() + make_interval(secs => $3), $4, received_at FROM crm_channel_events WHERE id = $1`, [e.id, i, pause(1), String(err.message).slice(0, 500)])
+      }
     }
     kick('files')
     kick('ai')
+  }
+
+  async function handleItem(e, ev) {
+    const { rows: [c] } = await pool.query(
+      `SELECT id FROM crm_channels WHERE tenant_id = $1 AND type = $2 AND status <> 'off' AND (id = $3 OR ($3::uuid IS NULL AND external_id = $4))`,
+      [e.tenant_id, e.type, e.channel_id, ev.accountId || null])
+    if (!c) return // disconnected, or an account nobody connected here
+    await applyEvent(pool, await getChannel(pool, config, c.id), ev, deps)
   }
 
   // ─── Attachments ───────────────────────────────────────────────────────
@@ -128,13 +141,18 @@ export function createChatWorker({ pool, config, log, telegram }) {
       if (e.kind === 'retry' && m.attempts < SEND_TRIES) {
         await pool.query(`UPDATE crm_messages SET status = 'queued', error_detail = $2, next_at = now() + make_interval(secs => $3) WHERE id = $1 AND status = 'sending'`,
           [m.id, e.detail, Number(e.retryAfter) || pause(m.attempts)])
+        // a person took the chat meanwhile: the agent's answer doesn't wait for its next try
+        await pool.query(
+          `DELETE FROM crm_messages m USING crm_conversations v WHERE m.id = $1 AND m.status = 'queued' AND m.author_type = 'ai' AND v.id = m.conversation_id
+              AND ((v.mode <> 'ai' AND v.handoff_reason IS NULL) OR EXISTS (SELECT 1 FROM crm_messages p WHERE p.conversation_id = v.id AND p.direction = 'out' AND p.author_type IN ('employee', 'app') AND p.seq > m.seq))`, [m.id])
       } else {
         await tx(db => markFailed(db, m, e))
         if (e.kind === 'auth') await channelBroken(channel, e)
       }
       return true
     }
-    await tx(db => markSent(db, m, result))
+    const sent = () => tx(db => markSent(db, m, result))
+    await sent().catch(sent) // the echo may be saving the same message right now
     return true
   }
 

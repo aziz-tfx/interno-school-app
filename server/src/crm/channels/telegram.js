@@ -126,4 +126,7 @@ export async function check(channel, { url }) {
   return { name: me.name }
 }
 
-export const disconnect = (channel) => call(channel.creds.token, 'deleteWebhook')
+/** Only our own address is taken away: another program may have the bot by now. */
+export async function disconnect(channel, { url }) {
+  if ((await webhookInfo(channel.creds.token)).url === url) await call(channel.creds.token, 'deleteWebhook')
+}

@@ -203,6 +203,7 @@ const ERRORS = compile([
   ['Сначала примените новые этапы воронок', "Avval voronkalarning yangi bosqichlarini qo'llang"],
   ['Это обязательный этап: его можно переименовать, но не удалить и не сделать другим', "Bu majburiy bosqich: nomini o'zgartirish mumkin, o'chirib yoki almashtirib bo'lmaydi"],
   ['На этапе {n} сделок — сначала перенесите их', "Bosqichda {1} ta bitim bor — avval ularni ko'chiring"],
+  ['У контакта есть чат. Удалить его вместе с перепиской может владелец: «Удаление данных»', "Kontaktda chat bor. Uni yozishmalar bilan birga faqat ega o'chira oladi: «Ma'lumotlarni o'chirish»"],
   ['У контакта {n} сделок — сначала удалите или перенесите их', "Kontaktda {1} ta bitim bor — avval ularni o'chiring yoki ko'chiring"],
   ['Основную воронку убрать нельзя', "Asosiy voronkani olib tashlab bo'lmaydi"], ['Одна воронка выбрана дважды', 'Bitta voronka ikki marta tanlangan'],
   ['Воронка «{n}» уже есть — выберите её', '«{1}» voronkasi bor — uni tanlang'],

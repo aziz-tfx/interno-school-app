@@ -43,6 +43,7 @@ import { agentLessons, agentBook } from '../../crm/lessons.js'
 import { isUuid } from '../../crm/leadQuery.js'
 import { agentServes } from '../../crm/chats.js'
 import { chatLog, chatLogItem, pauseChat } from '../../crm/chatLog.js'
+import { crmContext } from '../../crm/access.js'
 
 const HISTORY_LIMIT = 40          // messages kept in Firestore
 const HISTORY_TO_MODEL = 20       // messages sent to the model
@@ -1371,8 +1372,12 @@ async function handleAgentLog(req, res) {
   if (!db) return res.status(500).json({ ok: false, error: 'Firestore недоступен на сервере' })
   const col = db.collection('aiAgentConversations')
   const id = String(req.query?.id || req.body?.id || '')
-  if (id.startsWith('crm:') && isUuid(id.slice(4))) { // a chat of our own CRM
-    const done = req.method === 'POST' ? await pauseChat(getPool(), tenantId, id.slice(4), !!req.body?.paused) : await chatLogItem(getPool(), tenantId, id.slice(4))
+  // chats of our own CRM: with the same rights as in «Чаты»
+  const scope = getPool() && req.user ? await crmContext(getPool(), req.user).then(c => c.scope, () => null) : null
+  const crmScope = scope?.canChat && !scope.hidePhones ? scope : null
+  if (id.startsWith('crm:') && isUuid(id.slice(4))) {
+    if (!crmScope) return res.status(403).json({ ok: false, error: 'Forbidden' })
+    const done = req.method === 'POST' ? await pauseChat(getPool(), tenantId, crmScope, id.slice(4), !!req.body?.paused) : await chatLogItem(getPool(), tenantId, crmScope, id.slice(4))
     if (!done) return res.status(404).json({ ok: false, error: 'Not found' })
     return res.status(200).json(req.method === 'POST' ? { ok: true, paused: !!req.body?.paused } : { ok: true, conversation: done })
   }
@@ -1421,7 +1426,7 @@ async function handleAgentLog(req, res) {
     const items = snap.docs
       .map(d => ({ id: d.id, ...d.data() }))
       .filter(c => (c.updatedAt || '') >= since)
-      .concat(getPool() ? await chatLog(getPool(), tenantId, since) : [])
+      .concat(crmScope ? await chatLog(getPool(), tenantId, crmScope, since) : [])
       .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))
 
     let promptTokens = 0, completionTokens = 0
