@@ -26,7 +26,7 @@ const FULL = {
   all: true, kind: 'all',
   readOnly: false, hideMoney: false, hidePhones: false,
   canAssign: true, canConfigure: true, canEditReasons: true, canExport: true, canDelete: true, canSync: true,
-  canChat: true, canEditTemplates: true,
+  canChat: true, canCalls: true, canEditTemplates: true,
   records: 'all', // all | own | none
 }
 
@@ -45,8 +45,8 @@ function permissions(role, restricted) {
     case 'branch_director': return { ...base, kind: 'branch', canExport: true, canDelete: true, canSync: true }
     case 'branch_admin': return { ...base, kind: 'branch', hideMoney: true, records: 'none' }
     case 'sales': return { ...base, kind: 'own', canAssign: false, records: 'own' }
-    case 'smm': return { ...base, all: true, kind: 'all', readOnly: true, hideMoney: true, hidePhones: true, canAssign: false, canEditTemplates: true, records: 'none' } // changes no deals, but answers in chats
-    default: return { ...base, kind: 'postpay', readOnly: true, canChat: false, canAssign: false, canExport: true, records: 'none' } // financier, accountant
+    case 'smm': return { ...base, all: true, kind: 'all', readOnly: true, hideMoney: true, hidePhones: true, canAssign: false, canCalls: false, canEditTemplates: true, records: 'none' } // changes no deals, but answers in chats
+    default: return { ...base, kind: 'postpay', readOnly: true, canChat: false, canCalls: false, canAssign: false, canExport: true, records: 'none' } // financier, accountant
   }
 }
 
@@ -74,7 +74,8 @@ export async function crmContext(db, user) {
   if (!CRM_ROLES.has(user.role) && !(restricted && FINANCE_ROLES.has(user.role))) throw forbidden('Нет доступа к CRM')
   const perms = permissions(user.role, restricted)
   const branches = perms.all || perms.kind === 'postpay' ? null : await userBranches(db, user)
-  return { rules, scope: createScope(perms, user.employeeId, branches) }
+  const scope = createScope(perms, user.employeeId, branches)
+  return { rules, scope: { ...scope, soundByCrm: rules.calls.enabled } }
 }
 
 /** No limits — for the system itself (channels, import, queue). */
@@ -142,10 +143,33 @@ function createScope(perms, me, branches) {
     return perms.all ? 'true' : `((${l}.id IS NOT NULL AND ${lead(params, l)}) OR (${l}.id IS NULL AND ${contact(params, c)}))`
   }
 
+  /**
+   * Condition on a call: `k` — the call, `l` — its deal (deleted ones left out),
+   * `c` — its contact, both LEFT JOINed. Own calls, calls of deals one sees,
+   * and missed calls of numbers nobody knows: anybody may call back.
+   */
+  const call = (params, k = 'k', l = 'l', c = 'c') => {
+    if (!perms.canCalls) return 'false'
+    if (perms.all) return 'true'
+    const nobody = [`${k}.employee_id IS NULL`, `${k}.status <> 'answered'`] // not deals and clients that were deleted
+    if (perms.kind === 'branch') nobody.push(branches.any ? 'true' : `${k}.employee_id = ANY(${bind(params, branches.staff)}::text[])`)
+    return `(${k}.employee_id = ${bind(params, me)} OR (${l}.id IS NOT NULL AND ${lead(params, l)})
+      OR (${l}.id IS NULL AND ${c}.id IS NOT NULL AND ${contact(params, c)}) OR (${k}.contact_id IS NULL AND ${k}.lead_id IS NULL AND (${nobody.join(' OR ')})))`
+  }
+
+  /** …whose recording one may listen to: managers — their own calls and the calls of their own deals. */
+  const record = (params, k = 'k', l = 'l', c = 'c') => {
+    if (perms.records === 'none' || !perms.canCalls) return 'false'
+    if (perms.all) return 'true'
+    if (perms.records === 'all') return call(params, k, l, c)
+    const mine = bind(params, me)
+    return `(${k}.employee_id = ${mine} OR (${l}.id IS NOT NULL AND ${l}.responsible_id = ${mine}))`
+  }
+
   /** Is it a branch this person works with (any spelling)? For lessons. */
   const seesBranch = (id) => perms.all || !branches || branches.any || !id || branches.refs.includes(id)
 
-  return { ...perms, me, lead, contact, task, payer, chat, seesBranch }
+  return { ...perms, me, lead, contact, task, payer, chat, call, record, seesBranch }
 }
 
 /** Throws unless this person may make this change to the deal. */
@@ -201,6 +225,11 @@ export const redactTask = (scope, t) => (scope.hideMoney && t ? { ...t, text: ma
 export function redactActivity(scope, a) {
   if (a.messageId && !scope.canChat) a = { ...a, body: null, attachments: [] } // that there was a message, not what it said
   if (scope.hideMoney) a = { ...a, body: maskMoney(a.body) }
+  // With «Звонки» on, or without the right to listen, only whether there is a recording, not where it lies
+  if (a.type === 'call' && (scope.soundByCrm || scope.records === 'none')) {
+    const { link, uuid, ...meta } = a.meta || {}
+    a = { ...a, meta: { ...meta, hasRecord: scope.records !== 'none' && !!(link || uuid) } }
+  }
   if (!scope.hidePhones) return a
   const { phone, link, uuid, ...meta } = a.meta || {}
   return { ...a, body: maskPhones(a.body), meta, ...('leadTitle' in a && { leadTitle: maskPhones(a.leadTitle) }) }

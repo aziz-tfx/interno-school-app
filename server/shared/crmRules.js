@@ -19,6 +19,8 @@ export const RULE_PARAMS = {
   missed_calls: { minutes: [15, 1, 240] },
   // ai: who runs the agent — amoCRM as before (off) or this CRM (on)
   chats: { ai: false, aiPauseHours: [12, 1, 72] },
+  // dial: «Позвонить» rings the employee's extension, then the client; off — a tel: link
+  calls: { dial: false },
   stuck: { in_work: [1, 1, 60], qualified: [2, 1, 60], lesson_visited: [1, 1, 60], terms: [3, 1, 60], booking: [7, 1, 60] },
 }
 

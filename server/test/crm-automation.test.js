@@ -11,7 +11,10 @@ import { loadRules } from '../src/crm/rules.js'
 import { addActivity, createLead } from '../src/crm/service.js'
 import { closeLine, distributeWaiting, passOnSilent } from '../src/crm/distribution.js'
 import { findStuck, runRules } from '../src/crm/watch.js'
-import { storeCalls } from '../src/crm/telephony.js'
+import { storeCalls as store } from '../src/crm/telephony.js'
+import { fromHistory } from '../src/crm/pbx/onlinepbx.js'
+
+const storeCalls = (pool, tenantId, raw) => store(pool, tenantId, 'onlinepbx', raw.map(fromHistory).filter(Boolean))
 import { recordAccess } from '../src/routes/timeclock.js'
 
 const ctx = setup()

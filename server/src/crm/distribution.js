@@ -93,6 +93,18 @@ async function queueOf(db, tenantId, rules, branchId, except = []) {
 }
 const nextInTurn = (queue, rules) => queue.find(e => e.waiting < rules.distribution.params.maxNew) || null
 
+/** Who on the line calls back a client nobody leads: the one with the fewest such tasks. */
+export async function onDuty(db, tenantId, rules, branchId = null) {
+  if (!rules.distribution.enabled) return null
+  const queue = await queueOf(db, tenantId, rules, branchId)
+  if (!queue.length) return null
+  const { rows } = await db.query(
+    `SELECT assignee_id, count(*)::int AS n FROM crm_tasks WHERE tenant_id = $1 AND done_at IS NULL AND assignee_id = ANY($2::text[]) AND starts_with(system_key, 'missed:') GROUP BY 1`,
+    [tenantId, queue.map(e => e.id)])
+  const has = (e) => rows.find(r => r.assignee_id === e.id)?.n || 0
+  return queue.reduce((best, e) => (has(e) < has(best) ? e : best)).id
+}
+
 /** The manager of the client's last deal, if they are on the line now. */
 async function previousManager(db, tenantId, lead) {
   if (!lead.contact_id) return null

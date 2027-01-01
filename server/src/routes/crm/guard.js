@@ -14,6 +14,7 @@ export function crmGuards(app, pool) {
     crm: { preHandler: [app.authenticate, load] },
     write: need(s => !s.readOnly, 'Доступен только просмотр'),
     chat: need(s => s.canChat, 'Нет доступа к чатам'),
+    calls: need((s, req) => s.canCalls && req.crm.rules.calls.enabled, 'Раздел «Звонки» выключен или недоступен'),
     templates: need(s => s.canEditTemplates, 'Шаблоны меняет руководитель'),
     configure: need(s => s.canConfigure, 'Настраивать CRM может руководитель'),
     reasons: need(s => s.canEditReasons, 'Причины отказа меняет руководитель'),

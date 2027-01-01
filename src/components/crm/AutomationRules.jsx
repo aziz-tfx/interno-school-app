@@ -10,6 +10,7 @@ import { tr as t } from '../../i18n'
 import { toast } from '../Toaster'
 import { useCrm } from './common'
 import { LINE_EVENT } from './LineToggle'
+import CallsSetup from './CallsSetup'
 
 // rule → its numbers and ticks, in the order they are shown
 const RULES = [
@@ -20,6 +21,7 @@ const RULES = [
   ['missed_calls', ['minutes']],
   ['stuck', ['in_work', 'qualified', 'lesson_visited', 'terms', 'booking']],
   ['lessons', ['dayBefore', 'hoursBefore', 'unmarkedHours']],
+  ['calls', ['dial']],
   ['chats', ['ai', 'aiPauseHours']],
   ['return_leads', ['perDay', 'maxReturns', 'maxAttempts', 'months']],
 ]
@@ -50,7 +52,7 @@ export default function AutomationRules({ settings, onSettings, onNeedsMapping }
     <div className="space-y-2">
       <h3 className="text-sm font-semibold text-slate-900 pt-2">{t('crm.auto.title')}</h3>
       {isOwner && <WorkHours value={settings.workHours} onSaved={(workHours) => onSettings(s => ({ ...s, workHours }))} />}
-      {RULES.filter(([key]) => isOwner || key === 'distribution').map(([key, params]) => {
+      {RULES.filter(([key]) => settings.automation[key] && (isOwner || key === 'distribution')).map(([key, params]) => {
         const rule = settings.automation[key]
         return (
           <section key={key} data-rule={key} className="rounded-2xl bg-white/60 border border-slate-100 p-4">
@@ -78,6 +80,7 @@ export default function AutomationRules({ settings, onSettings, onNeedsMapping }
                 })}
               </div>
             )}
+            {key === 'calls' && rule.enabled && isOwner && <CallsSetup />}
             {key === 'chats' && rule.enabled && <p className="mt-3 md:ml-7 text-sm"><Link to="/crm/settings/channels" className="font-medium text-blue-600 hover:text-blue-700">{t('crm.ch.setup')}</Link></p>}
             {key === 'distribution' && <People value={rule.params.people} busy={busy} onSave={people => save(key, { params: { people } })} />}
           </section>

@@ -7,10 +7,10 @@ import { tr as t } from '../../i18n'
 import { toast } from '../Toaster'
 import { useCrm, inputCls, primaryBtn } from './common'
 
-export default function NewLeadForm({ pipeline, onCancel, onCreated }) {
+export default function NewLeadForm({ pipeline, preset, onCancel, onCreated }) {
   const { me, can, staff, courses } = useCrm()
   const [form, setForm] = useState({
-    name: '', phone: '', source: 'manual', amount: '', courseId: '', responsibleId: me || '', note: '',
+    name: '', phone: '', source: 'manual', amount: '', courseId: '', responsibleId: me || '', note: '', ...preset,
   })
   const [saving, setSaving] = useState(false)
   const [taken, setTaken] = useState(false) // the client is in work with a colleague

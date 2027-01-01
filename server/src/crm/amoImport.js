@@ -17,6 +17,8 @@
 // (it lives in amojo). The AI agent's conversations come over with the
 // Firestore import (aiAgentConversations).
 
+import { tx } from '../db.js'
+import { adoptCalls, logAmoCall } from './calls.js'
 import { erasedRefs } from './erase.js'
 import { normalizePhones } from '../lib/phone.js'
 import { loadRules } from './rules.js'
@@ -265,18 +267,26 @@ export async function importFromAmo({ pool, tenantId, amo, eventsSince, since, l
         const meta = kind.type === 'call'
           ? { phone: p.phone || null, duration: p.duration ?? null, link: p.link || null, result: p.call_result || null }
           : { amoNoteType: n.note_type }
-        await pool.query(
+        const key = `${entity}-note:${n.id}`, at = toDate(n.created_at) || new Date()
+        const { rows: [a] } = await pool.query(
           `INSERT INTO crm_activities (tenant_id, lead_id, contact_id, type, direction, channel, author_id, body, meta, amo_key, created_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-           ON CONFLICT (tenant_id, amo_key) DO UPDATE SET body = EXCLUDED.body, meta = EXCLUDED.meta`,
+           ON CONFLICT (tenant_id, amo_key) DO UPDATE SET body = EXCLUDED.body, meta = EXCLUDED.meta RETURNING id`,
           [tenantId, lead?.id || null, contactId || null, kind.type, kind.direction, kind.channel || null,
-           employeeFor(n.created_by), body, meta, `${entity}-note:${n.id}`, toDate(n.created_at) || new Date()]
+           employeeFor(n.created_by), body, meta, key, at]
         )
+        if (kind.type === 'call') {
+          await logAmoCall(pool, tenantId, {
+            key, direction: kind.direction, phone: p.phone, talkSec: p.duration, link: p.link, employeeId: employeeFor(n.created_by),
+            contactId: contactId || null, leadId: lead?.id || null, at, activityId: a.id,
+          })
+        }
         progress('notes & calls', ++stats.notes, 10_000)
       }
     }
   }
   log(`notes & calls: ${stats.notes}`)
+  await tx(pool, db => adoptCalls(db, tenantId)) // calls of numbers that came over just now
 
   // ─── Tasks ────────────────────────────────────────────────────────────
   for await (const batch of pages(amo, changed('/api/v4/tasks'), 'tasks')) {

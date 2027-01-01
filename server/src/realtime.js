@@ -27,7 +27,7 @@ const MAX_INLINE = 256 * 1024
 const BATCH_MS = 15         // changes of one write (a batch, a sale) are read back together
 const CRM_TABLES = new Set(['crm_leads', 'crm_tasks', 'crm_activities', 'crm_stages', 'crm_files', 'crm_contacts', 'payment_plans', 'payment_plan_requests',
   'crm_agent_status', 'crm_notices', 'crm_open_lessons', 'crm_lesson_bookings',
-  'crm_channels', 'crm_conversations', 'crm_messages', 'crm_templates'])
+  'crm_channels', 'crm_conversations', 'crm_messages', 'crm_templates', 'crm_calls'])
 // Staff-only channel that isn't a table: "the school's amoCRM changed" (amoLive.js)
 const STAFF_CHANNELS = new Set(['amo'])
 

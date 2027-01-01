@@ -93,6 +93,7 @@ const SYSTEM = compile([
 ])
 // Tasks the system sets itself; a person's own text finds no pair and stays as typed
 const TASKS = compile([
+  ['Перезвонить: пропущенный звонок с номера {p} ({n})', "Qayta qo'ng'iroq qilish: {1} raqamidan o'tkazib yuborilgan qo'ng'iroq ({2})"], ['Перезвонить: пропущенный звонок с номера {p}', "Qayta qo'ng'iroq qilish: {1} raqamidan o'tkazib yuborilgan qo'ng'iroq"],
   ['Перезвонить: пропущенный звонок ({n})', "Qayta qo'ng'iroq qilish: o'tkazib yuborilgan qo'ng'iroq ({1})"], ['Перезвонить: пропущенный звонок', "Qayta qo'ng'iroq qilish: o'tkazib yuborilgan qo'ng'iroq"],
   ['Сделка стоит на этапе «{s}» дольше нормы ({n} дн.): решить, что дальше', "Bitim «{1}» bosqichida me'yordan uzoq turibdi ({2} kun): keyingi qadamni hal qilish"],
   ['Клиент не пришёл на урок второй раз: договориться о новом или закрыть сделку', 'Mijoz ikkinchi marta darsga kelmadi: yangisini kelishish yoki bitimni yopish'],
@@ -178,6 +179,12 @@ const ERRORS = compile([
   ['Файл не найден', 'Fayl topilmadi'], ['Файл не найден на диске', 'Fayl diskda topilmadi'], ['Причина не найдена', 'Sabab topilmadi'],
   ['Причина отказа не найдена', 'Rad etish sababi topilmadi'], ['Звонок не найден', "Qo'ng'iroq topilmadi"],
   ['У звонка нет записи', "Qo'ng'iroqning yozuvi yo'q"], ['Запись недоступна', 'Yozuv mavjud emas'],
+  ['Раздел «Звонки» выключен или недоступен', "«Qo'ng'iroqlar» bo'limi o'chirilgan yoki sizga ochiq emas"], ['Телефония не отвечает. Попробуйте ещё раз', "Telefoniya javob bermayapti. Qayta urinib ko'ring"],
+  ['Звонок из CRM выключен', "CRMdan qo'ng'iroq o'chirilgan"], ['Из CRM можно звонить только на номера Узбекистана', "CRMdan faqat O'zbekiston raqamlariga qo'ng'iroq qilish mumkin"],
+  ['В вашей карточке сотрудника не указан добавочный номер', "Xodim kartangizda ichki raqam ko'rsatilmagan"], ['OnlinePBX не настроен', 'OnlinePBX sozlanmagan'],
+  ['OnlinePBX не настроен: заполните домен и ключ в «Интеграциях»', "OnlinePBX sozlanmagan: «Integratsiyalar»da domen va kalitni to'ldiring"],
+  ['OnlinePBX не начал звонок. Позвоните с телефона', "OnlinePBX qo'ng'iroqni boshlamadi. Telefondan qo'ng'iroq qiling"],
+  ['Период не больше трёх месяцев', 'Davr uch oydan oshmasin'],
   ['Клиент с таким телефоном не найден', 'Bunday telefonli mijoz topilmadi'],
   ['Клиент уже в работе у другого менеджера', 'Mijoz bilan boshqa menejer ishlayapti'],
   ['Контакт с таким телефоном уже есть', 'Bunday telefonli kontakt bor'],

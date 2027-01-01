@@ -145,7 +145,20 @@ export const crm = {
   // CRM items for the notification centre — see server/src/routes/workday.js
   notifications: () => api('/api/notifications'),
 
-  callRecord: (activityId) => api(`/api/crm/activities/${activityId}/record`),
+  // «Звонки» — see server/src/routes/crm/telephony.js
+  calls: (params) => api(`/api/crm/calls${qs(params)}`),
+  callCounts: () => api('/api/crm/calls/counts'),
+  callSummary: (params) => api(`/api/crm/calls/summary${qs(params)}`),
+  liveCalls: () => api('/api/crm/calls/live'),
+  callsSetup: () => api('/api/crm/calls/setup'),
+  dial: (phone) => api('/api/crm/calls/dial', { method: 'POST', body: { phone } }),
+  // { url } for <audio>; the sound itself needs the login token, so it is a blob
+  callSound: (callId) => sound(`/api/crm/calls/${callId}/recording`),
+  // by a line of a timeline; with the rule `calls` off the server gives a link instead
+  callRecord: (activityId) => api(`/api/crm/activities/${activityId}/record`).catch((err) => {
+    if (err.status !== 409) throw err
+    return sound(`/api/crm/activities/${activityId}/recording`)
+  }),
   syncCalls: () => api('/api/crm/calls/sync', { method: 'POST' }),
 }
 
@@ -164,6 +177,8 @@ async function fetchFile(path) {
   }
   return res
 }
+
+const sound = async (path) => ({ url: URL.createObjectURL(await (await fetchFile(path)).blob()) })
 
 /** Fetch with the login token and hand the result to the browser as a file. */
 async function download(path, filename) {
@@ -271,6 +286,15 @@ export function payState(s, frozen = false) {
 export function ago(iso) {
   if (!iso) return ''
   return duration(Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000)))
+}
+
+/** "45 сек", "3 мин 20 сек", "2 ч 5 мин": the length of a call. */
+export function secondsText(sec) {
+  const s = Math.max(0, Math.round(sec || 0))
+  const two = (a, an, b, bn) => tr(a, { n: an }) + (bn ? ` ${tr(b, { n: bn })}` : '')
+  if (s < 60) return tr('crm.time.sec', { n: s })
+  return s < 3600 ? two('crm.time.min', Math.floor(s / 60), 'crm.time.sec', s % 60)
+    : two('crm.time.h', Math.floor(s / 3600), 'crm.time.min', Math.floor(s % 3600 / 60))
 }
 
 export function duration(min) {

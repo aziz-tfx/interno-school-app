@@ -25,6 +25,8 @@ import crmLessonRoutes from './routes/crm/lessons.js'
 import crmTodayRoutes from './routes/crm/today.js'
 import crmPaymentRoutes from './routes/crm/payments.js'
 import crmTelephonyRoutes from './routes/crm/telephony.js'
+import pbxRoutes from './routes/pbx.js'
+import { createCallCatcher } from './crm/telephony.js'
 import crmChatRoutes from './routes/crm/chats.js'
 import crmChannelRoutes from './routes/crm/channels.js'
 import channelRoutes from './routes/channels.js'
@@ -104,6 +106,9 @@ export async function buildApp({ config, pool, telegram = { send: sendTelegram, 
   // chats in the background; index.js starts its timers, here only what a request wakes
   app.decorate('chats', createChatWorker({ pool, config, log: app.log, telegram }))
   app.addHook('onClose', () => app.chats.stop())
+  // when a call ends, its result is fetched from the telephony's history
+  app.decorate('calls', createCallCatcher({ pool, log: app.log }))
+  app.addHook('onClose', () => app.calls.stop())
   const deps = { pool, config, realtime, telegram, amoLive }
   await app.register(authRoutes, deps)
   await app.register(collectionRoutes, deps)
@@ -121,6 +126,7 @@ export async function buildApp({ config, pool, telegram = { send: sendTelegram, 
   await app.register(crmChatRoutes, deps)
   await app.register(crmChannelRoutes, deps)
   await app.register(channelRoutes, deps)
+  await app.register(pbxRoutes, deps)
   await app.register(publicRoutes, deps)
   await app.register(telegramRoutes, deps)
   await app.register(adminRoutes, deps)

@@ -15,6 +15,7 @@ import { normalizePhone } from '../../lib/phone.js'
 import {
   assertRefs, mapContact, mapLead, mapActivity, createContact, findContactByPhone, cleanFieldValues, takenError, mergeContacts, ACTIVITIES,
 } from '../../crm/service.js'
+import { adoptCalls } from '../../crm/calls.js'
 import { enqueue } from '../../crm/events.js'
 import { redactLead, redactContact, redactActivity } from '../../crm/access.js'
 import { crmGuards } from './guard.js'
@@ -168,6 +169,7 @@ export default async function crmContactRoutes(app, { pool }) {
        b.studentId ?? null, b.responsibleId ?? null, fields]
     )
     if (!c) throw notFound('Контакт не найден')
+    if (phones?.length) await tx(pool, db => adoptCalls(db, T(req), phones))
     if (req.crm.rules.auto_stages.enabled && c.student_id && c.student_id !== before.student_id) {
       await enqueue(pool, T(req), 'student.money', c.student_id)
     }

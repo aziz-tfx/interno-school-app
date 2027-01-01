@@ -5,8 +5,9 @@ import { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { Loader, RotateCw, WifiOff, Phone, MessageCircle } from 'lucide-react'
-import { writeLinks, formatPhone } from '../../backend/crm'
+import { crm, writeLinks, formatPhone, ruleOf } from '../../backend/crm'
 import { tr as t } from '../../i18n'
+import { toast } from '../Toaster'
 
 /** What every CRM screen needs: funnels, people, rights… (filled by pages/Crm.jsx) */
 export const CrmContext = createContext(null)
@@ -105,11 +106,26 @@ const ACTION = {
   head: 'btn inline-flex items-center justify-center gap-1.5 rounded-xl text-sm font-medium px-3.5 py-2 max-md:flex-1 max-md:px-2',
 }
 
+/** Calls by OnlinePBX when the school wants it and I have an extension, else opens the phone. */
 export function CallButton({ contact, look = 'row' }) {
+  const { me, people, settings } = useCrm() || {}
+  const [dialing, setDialing] = useState(false)
   const phone = contact?.phones?.[0]
   const cls = `${ACTION[look]} ${look === 'head' ? 'bg-blue-600 text-white hover:bg-blue-700' : 'bg-blue-50 text-blue-700 hover:bg-blue-100'}`
   const body = <><Phone size={look === 'head' ? 16 : 14} className="shrink-0" /> <span>{t('crm.call')}</span></>
   if (!phone) return <button type="button" disabled title={t('crm.no_phone')} className={`${cls} opacity-40`}>{body}</button>
+  if (ruleOf(settings, 'calls')?.dial && settings.can?.calls && people?.[me]?.pbxExt && /^998\d{9}$/.test(phone)) {
+    const dial = async (e) => {
+      e.stopPropagation()
+      setDialing(true)
+      try {
+        await crm.dial(phone)
+        toast(t('crm.calls.dialing'), 'success')
+      } catch (err) { toast(err.message, 'error') }
+      setTimeout(() => setDialing(false), 4000) // a second press would make a second call
+    }
+    return <button type="button" disabled={dialing} onClick={dial} title={formatPhone(phone)} className={`${cls} disabled:opacity-50`}>{body}</button>
+  }
   return <a href={`tel:+${phone}`} title={formatPhone(phone)} onClick={e => e.stopPropagation()} className={cls}>{body}</a>
 }
 

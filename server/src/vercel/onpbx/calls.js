@@ -12,10 +12,11 @@ const TIMEOUT_MS = 20000
 const WEEK_SEC = 7 * 24 * 3600
 
 function withTimeout(promise, ms) {
+  let timer
   return Promise.race([
     promise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error(`OnlinePBX timeout after ${ms}ms`)), ms)),
-  ])
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`OnlinePBX timeout after ${ms}ms`)), ms) }),
+  ]).finally(() => clearTimeout(timer))
 }
 
 function toForm(obj) {
@@ -57,8 +58,8 @@ export async function postForm(url, headers, body) {
 }
 
 // Шаг 1: получить key_id + key по api_key
-export async function authenticate(domain, apiKey) {
-  const url = `${API_BASE}/${domain}/auth.json`
+export async function authenticate(domain, apiKey, base = API_BASE) {
+  const url = `${base}/${domain}/auth.json`
   const resp = await postForm(url, {}, { auth_key: apiKey })
   const data = resp?.data
   if (!data?.key_id || !data?.key) {

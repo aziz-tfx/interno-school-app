@@ -76,7 +76,11 @@ export function setup(opts = {}) {
   /** A call as telephony records it (people can't type calls in). */
   ctx.phoneCall = async (leadId, { authorId = 'e-sales', direction = 'out', body = null, meta = {} } = {}) => {
     const { rows: [l] } = await ctx.pool.query('SELECT tenant_id, contact_id FROM crm_leads WHERE id = $1', [leadId])
-    return addActivity(ctx.pool, l.tenant_id, { leadId, contactId: l.contact_id, type: 'call', direction, channel: 'onlinepbx', authorId, body, meta })
+    const a = await addActivity(ctx.pool, l.tenant_id, { leadId, contactId: l.contact_id, type: 'call', direction, channel: 'onlinepbx', authorId, body, meta })
+    await ctx.pool.query(
+      `INSERT INTO crm_calls (tenant_id, provider, external_id, direction, status, employee_id, contact_id, lead_id, started_at, activity_id)
+       VALUES ($1, 'onlinepbx', $2, $3, $4, $5, $6, $7, $8, $9)`, [l.tenant_id, String(a.id), direction, meta.answered ? 'answered' : 'unanswered', authorId, l.contact_id, leadId, a.created_at, a.id])
+    return a
   }
   return ctx
 }

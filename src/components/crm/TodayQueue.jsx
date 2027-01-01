@@ -26,6 +26,9 @@ const CRM_STAFF = ['owner', 'admin', 'branch_director', 'branch_admin', 'rop', '
 export const useToday = (who = 'me') =>
   useLive(() => crm.today(who), `today:${who}`, ['crm_leads', 'crm_tasks', 'crm_activities', 'crm_lesson_bookings', 'crm_agent_status', 'crm_conversations'], { delay: 800 })
 
+/** «Перезвонить: … с номера +998…» — a missed call of a number nobody knows yet. */
+const numberIn = (text) => /\+(998\d{9})\b/.exec(text || '')?.[1]
+
 export default function TodayQueue({ live, who = 'me', onOpenLead, onPayment, withPayments = false }) {
   const { user, employees, hasPermission } = useAuth()
   const { courses, students, payments, getStudentIncome, branches } = useData()
@@ -74,6 +77,7 @@ export default function TodayQueue({ live, who = 'me', onOpenLead, onPayment, wi
     <Row key={task.id} tone={DUE_TEXT[state]} when={formatDue(task.dueAt)} name={task.lead ? nameOf(task.lead) : t('crm.today.own_task')}
       what={taskText(task.text)} owner={who !== 'me' && people[task.assigneeId]?.name} lead={task.lead} onOpen={onOpenLead}>
       {task.lead && <><CallButton contact={task.lead.contact} /><WriteButton contact={task.lead.contact} source={task.lead.source} chats={task.lead.chats} /></>}
+      {!task.lead && numberIn(task.text) && <CallButton contact={{ phones: [numberIn(task.text)] }} />}
       {onPayment && isPostpay(task.lead) && <PayButton onClick={() => onPayment({ id: task.lead.studentId })} />}
       {(canWrite || !task.leadId) && <DoneButton busy={busy === task.id} onClick={() => finish(task)} />}
     </Row>

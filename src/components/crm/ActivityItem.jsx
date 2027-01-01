@@ -1,7 +1,7 @@
 // One line of a CRM timeline (deal card, contact card): note, call, message,
 // stage move, finished task, sale, payment or system event.
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import {
   PhoneIncoming, PhoneOutgoing, PhoneMissed, MessageCircle, StickyNote, ArrowRight, CheckSquare, DollarSign, Info, Play, Loader, CreditCard,
@@ -48,7 +48,7 @@ export default function ActivityItem({ a, allStages, people, showLead = false, o
       <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${color}`}><Icon size={15} /></div>
       <div className="flex-1 min-w-0">
         <p className="text-sm text-slate-700 whitespace-pre-wrap [overflow-wrap:anywhere]">{describe(a, allStages)}</p>
-        {a.type === 'call' && (a.meta?.link || a.meta?.uuid) && !missed && <CallRecord id={a.id} />}
+        {a.type === 'call' && (a.meta?.hasRecord ?? (a.meta?.link || a.meta?.uuid)) && !missed && <CallRecord load={() => crm.callRecord(a.id)} />}
         <p className="text-[11px] text-slate-500 mt-0.5">
           {formatDateTime(a.createdAt)}{author ? ` · ${author}` : ''}
           {a.conversationId && <> · <Link to={`/crm/chats?chat=${a.conversationId}`} className="text-blue-600 hover:underline">{t('crm.chat.open')}</Link></>}
@@ -61,16 +61,18 @@ export default function ActivityItem({ a, allStages, people, showLead = false, o
   )
 }
 
-// The recording is asked from OnlinePBX only when someone wants to listen.
-function CallRecord({ id }) {
+// The recording is asked from the telephony only when someone wants to listen.
+export function CallRecord({ load }) {
   const [state, setState] = useState(null) // null | 'loading' | { url } | { error }
+  const url = state?.url
+  useEffect(() => () => { if (url?.startsWith('blob:')) URL.revokeObjectURL(url) }, [url])
   if (state?.url) return <audio controls autoPlay src={state.url} className="mt-1 h-8 w-full max-w-xs" />
   if (state?.error) return <p className="text-[11px] text-slate-500 mt-1">{state.error}</p>
   return (
     <button type="button" disabled={state === 'loading'}
       onClick={async () => {
         setState('loading')
-        try { setState(await crm.callRecord(id)) } catch (err) { setState({ error: err.message }) }
+        try { setState(await load()) } catch (err) { setState({ error: err.message }) }
       }}
       className="mt-1 text-xs text-blue-600 hover:text-blue-700 flex items-center gap-1 disabled:opacity-50">
       {state === 'loading' ? <Loader size={12} className="animate-spin" /> : <Play size={12} />} {t('crm.act.record')}

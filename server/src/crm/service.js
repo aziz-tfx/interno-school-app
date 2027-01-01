@@ -13,6 +13,7 @@ import { enqueue } from './events.js'
 import { resolveReason } from './lossReasons.js'
 import { missingStageFields } from '../../shared/stageFields.js'
 import { afterActivity } from './touch.js'
+import { adoptCalls, callsToLead } from './calls.js'
 import { distribute } from './distribution.js'
 import { bringBack, cameBackAlone } from './returns.js'
 
@@ -197,6 +198,7 @@ export async function createContact(db, tenantId, input, authorId = null) {
      input.telegramId || null, input.telegramUsername || null, input.studentId || null,
      input.responsibleId || null, input.source || null, input.custom || {}, input.amoId || null, authorId]
   )
+  if (phones.length) await adoptCalls(db, tenantId, phones)
   return c
 }
 
@@ -239,6 +241,7 @@ export async function findOrCreateContact(db, tenantId, input, authorId = null) 
     [existing.id, phones, (input.name || '').trim(), input.telegramId || null,
      input.telegramUsername || null, input.instagram || null, input.email || null]
   )
+  if (c.phones?.length > existing.phones.length) await adoptCalls(db, tenantId, phones)
   return { contact: c, created: false }
 }
 
@@ -252,7 +255,7 @@ export async function mergeContacts(db, tenantId, id, ids, authorId = null) {
   const target = rows.find(c => c.id === id)
   const sources = ids.map(x => rows.find(c => c.id === x)).filter(Boolean)
   if (!target || sources.length !== ids.length) throw notFound('Контакт не найден')
-  for (const table of ['crm_leads', 'crm_activities', 'crm_tasks', 'crm_files', 'crm_conversations']) {
+  for (const table of ['crm_leads', 'crm_activities', 'crm_tasks', 'crm_files', 'crm_conversations', 'crm_calls']) {
     await db.query(`UPDATE ${table} SET contact_id = $1 WHERE contact_id = ANY($2::uuid[])`, [id, ids])
   }
   // free the unique telegram/instagram ids before the target takes them
@@ -366,10 +369,13 @@ export async function createLead(db, tenantId, input, authorId = null, { scope =
   assertLeadPatch(scope, null, { responsibleId: input.responsibleId || undefined })
   await assertRefs(db, tenantId, { contactId: input.contactId, responsibleId: input.responsibleId })
   let contactId = input.contactId || null
+  let isNew = false
   if (contactId) await assertContactVisible(db, tenantId, contactId, scope)
   if (!contactId && input.contact) {
     if (!scope.all) await assertNotTaken(db, tenantId, input.contact, scope)
-    contactId = (await findOrCreateContact(db, tenantId, { source: input.source, ...input.contact }, authorId)).contact.id
+    const found = await findOrCreateContact(db, tenantId, { source: input.source, ...input.contact }, authorId)
+    contactId = found.contact.id
+    isNew = found.created
   }
 
   let stage
@@ -415,6 +421,7 @@ export async function createLead(db, tenantId, input, authorId = null, { scope =
   if (input.note) {
     await addActivity(db, tenantId, { leadId: lead.id, contactId, type: 'note', authorId, body: input.note })
   }
+  if (isNew) await callsToLead(db, contactId, lead.id)
   return stage.kind === 'open' && !input.amoId ? newRequest(db, tenantId, lead, rules) : lead
 }
 

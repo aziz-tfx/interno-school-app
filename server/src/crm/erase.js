@@ -147,9 +147,11 @@ function parts(p) {
   const byLead = ['lead_id = ANY($2::uuid[])', [p.leadIds]]
   const byStudent = ["data->>'studentId' = ANY($2::text[])", [p.studentIds]]
   return [
-    ['calls', 'crm_activities', `type = 'call' AND ${crm}`, both],
+    // a call that never got a contact holds nothing but the number
+    ['calls', 'crm_calls', `(${crm} OR (contact_id IS NULL AND right(phone, 9) = ANY($4::text[])))`, [...both, p.phones]],
+    ['lines', 'crm_activities', `type = 'call' AND ${crm}`, both],
     ['history', 'crm_activities', crm, both],
-    ['tasks', 'crm_tasks', crm, both],
+    ['tasks', 'crm_tasks', `(${crm} OR (contact_id IS NULL AND starts_with(system_key, 'missed:') AND right(split_part(system_key, ':', 2), 9) = ANY($4::text[])))`, [...both, p.phones]],
     ['files', 'crm_files', `(${crm} OR message_id IN (SELECT m.id FROM crm_messages m JOIN crm_conversations v ON v.id = m.conversation_id WHERE v.contact_id = ANY($3::uuid[])))`, both],
     ['service', 'crm_channel_events', `EXISTS (SELECT 1 FROM crm_conversations v WHERE v.contact_id = ANY($2::uuid[]) AND v.tenant_id = $1 AND payload::text LIKE '%' || v.external_id || '%')`, [p.contactIds]],
     ['chats', 'crm_conversations', 'contact_id = ANY($2::uuid[])', [p.contactIds]], // with their messages
@@ -188,7 +190,8 @@ async function view(db, tenantId, p) {
     const { n } = await one(`SELECT count(*)::int AS n FROM ${table} WHERE tenant_id = $1 AND ${where}`, params)
     counts[name] = (counts[name] || 0) + n
   }
-  counts.history -= counts.calls
+  counts.history -= counts.lines
+  delete counts.lines
   delete counts.service
   counts.attendance = (await one(
     `SELECT count(*)::int AS n FROM attendance a, jsonb_array_elements(CASE WHEN jsonb_typeof(a.data->'data') = 'array' THEN a.data->'data' ELSE '[]' END) m
@@ -259,6 +262,11 @@ export async function erase(db, tenantId, selection, user) {
   await db.query(
     `UPDATE audit_log SET data = data || jsonb_build_object('before', NULL, 'after', NULL, 'description', $3::text) WHERE ${LOG_WHERE}`,
     [tenantId, ...LOGGED(p), GONE])
+  // the telephony still has the last calls in its history: they must not come back
+  const [, , theirCalls, theirParams] = parts(p).find(x => x[1] === 'crm_calls')
+  await db.query(
+    `INSERT INTO erased_refs (tenant_id, kind, ref) SELECT DISTINCT tenant_id, 'call', external_id FROM crm_calls
+      WHERE tenant_id = $1 AND provider <> 'amocrm' AND started_at > now() - interval '14 days' AND ${theirCalls} ON CONFLICT DO NOTHING`, [tenantId, ...theirParams])
   for (const [, table, where, params] of parts(p)) {
     await db.query(`DELETE FROM ${table} WHERE tenant_id = $1 AND ${where}`, [tenantId, ...params])
   }

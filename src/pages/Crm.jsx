@@ -38,6 +38,7 @@ import CrmAnalytics from '../components/crm/CrmAnalytics'
 import CrmSettings from '../components/crm/CrmSettings'
 import CrmPayments, { thisMonth } from '../components/crm/CrmPayments'
 import CrmChats from '../components/crm/CrmChats'
+import CrmCalls, { IncomingCall } from '../components/crm/CrmCalls'
 import { useLive } from '../components/crm/useLive'
 import CrmLessons, { BookLessonDialog } from '../components/crm/CrmLessons'
 import { PostponeReturnDialog } from '../components/crm/ReturnBlock'
@@ -79,7 +80,7 @@ export default function Crm() {
   const [settingsError, setSettingsError] = useState(null)
   const [tags, setTags] = useState([])
   const [reasons, setReasons] = useState([])
-  const [newLeadOpen, setNewLeadOpen] = useState(false)
+  const [newLeadOpen, setNewLeadOpen] = useState(false) // true, or what is known already: { phone, source }
   // Stage moves that need a question first
   const [pendingMove, setPendingMove] = useState(null) // { lead, stage, missing?, ask?, preset? }
   const [stageFor, setStageFor] = useState(null) // the deal whose stage is being chosen (phones)
@@ -97,6 +98,8 @@ export default function Crm() {
   const showLessons = !!ruleOf(settings, 'lessons')
   const showChats = !!ruleOf(settings, 'chats') && !!can.chat
   const { data: waiting } = useLive(async () => (showChats ? crm.chatCounts() : null), `chats:${showChats}`, ['crm_conversations'], { delay: 1500 })
+  const showCalls = !!ruleOf(settings, 'calls') && !!can.calls
+  const { data: missedCalls } = useLive(async () => (showCalls ? crm.callCounts() : null), `calls:${showCalls}`, ['crm_calls'], { delay: 1500 })
 
   // People who can own deals, and a lookup for names by employee doc id
   const staff = useMemo(
@@ -291,8 +294,8 @@ export default function Crm() {
   if (!pipelines) return loadError ? <Failed error={loadError} onRetry={loadPipelines} /> : <Spinner className="py-24" />
   if (onDeals && pipeline && !wanted) return <Navigate replace to={withParams(p => p.set('pipeline', pipelineKey(pipeline)))} state={location.state} />
   // whether «Доплаты» exists is known only with the settings
-  if (['payments', 'lessons', 'chats'].includes(section) && !settings) return settingsError ? <Failed error={settingsError} onRetry={loadSettings} /> : <Spinner className="py-24" />
-  if (!['', 'deals', 'leads', 'tasks', 'contacts', 'analytics', 'settings', ...(showPayments ? ['payments'] : []), ...(showLessons ? ['lessons'] : []), ...(showChats ? ['chats'] : [])].includes(section) || (section === 'leads' && !sub)) return <Navigate replace to="/crm" />
+  if (['payments', 'lessons', 'chats', 'calls'].includes(section) && !settings) return settingsError ? <Failed error={settingsError} onRetry={loadSettings} /> : <Spinner className="py-24" />
+  if (!['', 'deals', 'leads', 'tasks', 'contacts', 'analytics', 'settings', ...(showPayments ? ['payments'] : []), ...(showLessons ? ['lessons'] : []), ...(showChats ? ['chats'] : []), ...(showCalls ? ['calls'] : [])].includes(section) || (section === 'leads' && !sub)) return <Navigate replace to="/crm" />
 
   const dealProps = {
     reloadKey: refreshKey, onOpenLead: openLead, onOpenContact: openContact, onMove: moveLead, onChanged: refresh,
@@ -317,6 +320,7 @@ export default function Crm() {
             <NavTabs>
               <NavTab to="/crm" active={section === ''}>{t('crm.nav.today')}</NavTab>
               {showChats && <NavTab to="/crm/chats" active={section === 'chats'} count={waiting?.waiting}>{t('crm.nav.chats')}</NavTab>}
+              {showCalls && <NavTab to="/crm/calls" active={section === 'calls'} count={missedCalls?.todo}>{t('crm.nav.calls')}</NavTab>}
               {pipelines.map(p => (
                 <NavTab key={p.id} to={dealsLink(p)} active={onDeals && p.id === pipeline?.id} count={counts[p.id]}>{dataName(p.name)}</NavTab>
               ))}
@@ -364,6 +368,9 @@ export default function Crm() {
         ) : section === 'chats' ? (
           <CrmChats params={params} onOpenLead={openLead} onOpenContact={openContact} onChanged={refresh} refreshKey={refreshKey}
             onParams={(change, options) => navigate(withParams(p => Object.entries(change).forEach(([k, v]) => (v ? p.set(k, v) : p.delete(k)))), options)} />
+        ) : section === 'calls' ? (
+          <CrmCalls params={params} todo={missedCalls?.todo} onOpenLead={openLead} onOpenContact={openContact} onNewLead={setNewLeadOpen}
+            onParams={(change) => navigate(withParams(p => Object.entries(change).forEach(([k, v]) => (v ? p.set(k, v) : p.delete(k)))), { replace: true })} />
         ) : section === 'contacts' ? (
           <CrmContacts onOpenContact={openContact} />
         ) : section === 'analytics' ? (
@@ -382,9 +389,11 @@ export default function Crm() {
       {leadId && <DealPanel key={leadId} leadId={leadId} onClose={closeOver} {...dealProps} />}
       {contactId && <ContactModal key={contactId} contactId={contactId} onClose={closeOver} onOpenLead={openLead} onOpenContact={openContact} />}
 
+      {showCalls && people[me]?.pbxExt && <IncomingCall onOpenLead={openLead} onNewLead={setNewLeadOpen} />}
+
       {newLeadOpen && (
         <Modal isOpen onClose={() => setNewLeadOpen(false)} title={t('crm.new_deal')}>
-          <NewLeadForm pipeline={onDeals ? pipeline : pipelines.find(p => p.isDefault) || pipeline}
+          <NewLeadForm preset={newLeadOpen === true ? undefined : newLeadOpen} pipeline={onDeals ? pipeline : pipelines.find(p => p.isDefault) || pipeline}
             onCancel={() => setNewLeadOpen(false)}
             onCreated={(lead) => { setNewLeadOpen(false); refresh(); openLead(lead.id) }} />
         </Modal>

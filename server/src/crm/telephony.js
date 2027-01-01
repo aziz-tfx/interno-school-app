@@ -1,92 +1,37 @@
-// Calls from OnlinePBX into the CRM timeline (what amo's telephony widget
-// did). Every few minutes the new part of the call history is fetched and
-// each call to or from a known client lands in that client's deal:
+// Brings the school's calls into the CRM (crm/calls.js keeps them):
 //
-//   client number      incoming → caller_id_number, outgoing → destination_number
-//   deal               the contact's newest open deal, else their newest deal
-//   manager            employee whose «Добавочный OnlinePBX» (data.pbxExt) is the extension
-//   unknown number     an incoming call creates a deal in «Неразобранное» when the
-//                      school turned that on (tenant_integrations.onpbx.autoLeads)
+//   every 5 minutes   the new part of the provider's history — always, with or
+//                     without events, so nothing is lost when they don't come
+//   at once           an event shows a call while it goes on; when it ends the
+//                     history is asked again (rule `calls`)
 //
-// Each call is stored once (amo_key 'onpbx:<uuid>'), so overlapping windows
-// and re-runs are harmless.
+//   unknown number    an incoming call creates a deal in «Неразобранное» when the
+//                     school turned that on (tenant_integrations.onpbx.autoLeads)
+//
+// Each call is stored once, so overlapping windows and re-runs are harmless.
 
 import { tx } from '../db.js'
-import { normalizePhone } from '../lib/phone.js'
-import { addActivity, createLead } from './service.js'
+import { hmac } from '../lib/secretBox.js'
 import { loadRules } from './rules.js'
-import { classifyCall } from '../vercel/onpbx/calls.js'
+import { adoptCalls, extensions, saveCall } from './calls.js'
+import { schoolPbx } from './pbx/index.js'
+import { loadTenantIntegration } from '../vercel/_lib/tenantConfig.js'
 
 const OVERLAP_SEC = 10 * 60
+const LONGEST_SEC = 3 * 3600 // the history is asked by the start of a call, and a call is there only after its end
 const FIRST_WINDOW_SEC = 24 * 3600
+const CATCH_UP_SEC = 7 * 24 * 3600 // unknown numbers of the last week, when the log is first turned on
+const LIVE_HOURS = 3 // no end came for it: forgotten
+const AFTER_END_MS = [5_000, 45_000, 120_000] // a call gets into the history within about a minute
 
-/** Client's phone of a call, normalised; null for internal calls. */
-export function clientNumber(call, type) {
-  const raw = type === 'incoming' ? call.caller_id_number : type === 'outgoing' ? call.destination_number : null
-  const digits = String(raw || '').replace(/\D/g, '')
-  return digits.length >= 9 ? normalizePhone(digits) : null
-}
-
-const callKey = (call, phone, ext) => `onpbx:${call.uuid || `${call.start_stamp}:${phone}:${ext}`}`
-
-/**
- * Store a batch of raw OnlinePBX calls for one school.
- * @returns {{ calls, stored, skipped, leadsCreated }}
- */
-export async function storeCalls(pool, tenantId, calls, { autoLeads = false } = {}) {
+/** @returns {{ calls, stored, skipped, leadsCreated }} */
+export async function storeCalls(pool, tenantId, provider, calls, { autoLeads = false } = {}) {
   const stats = { calls: calls.length, stored: 0, skipped: 0, leadsCreated: 0 }
-  const { rows: emps } = await pool.query(
-    `SELECT id, data->>'pbxExt' AS ext FROM employees WHERE tenant_id = $1 AND coalesce(data->>'pbxExt', '') <> ''`, [tenantId]
-  )
-  const rules = await loadRules(pool, tenantId)
-  const byExt = Object.fromEntries(emps.map(e => [String(e.ext).trim(), e.id]))
-
+  const options = { byExt: await extensions(pool, tenantId), rules: await loadRules(pool, tenantId), autoLeads }
   for (const call of calls) {
-    const c = classifyCall(call)
-    const phone = clientNumber(call, c.type)
-    if (!phone) { stats.skipped++; continue }
-    const key = callKey(call, phone, c.ext)
-    const startedAt = call.start_stamp ? new Date(Number(call.start_stamp) * 1000) : new Date()
-
-    await tx(pool, async (db) => {
-      const { rows: [seen] } = await db.query('SELECT 1 FROM crm_activities WHERE tenant_id = $1 AND amo_key = $2', [tenantId, key])
-      if (seen) { stats.skipped++; return }
-
-      const { rows: [contact] } = await db.query(
-        `SELECT id FROM crm_contacts WHERE tenant_id = $1 AND deleted_at IS NULL AND phones @> ARRAY[$2] ORDER BY created_at LIMIT 1`,
-        [tenantId, phone]
-      )
-      let leadId = null
-      let contactId = contact?.id || null
-      if (contactId) {
-        const { rows: [lead] } = await db.query(
-          `SELECT l.id FROM crm_leads l JOIN crm_stages s ON s.id = l.stage_id
-            WHERE l.contact_id = $1 AND l.deleted_at IS NULL
-            ORDER BY (s.kind = 'open') DESC, l.created_at DESC LIMIT 1`, [contactId]
-        )
-        leadId = lead?.id || null
-      }
-      if (!contactId && autoLeads && c.type === 'incoming') {
-        const lead = await createLead(db, tenantId, {
-          source: 'call', title: `Звонок +${phone}`, contact: { name: '', phone },
-          // a missed call belongs to nobody yet: with the distribution on it goes to whoever is on the line
-          responsibleId: (c.answered || !rules.distribution.enabled) && byExt[c.ext] || null, createdAt: startedAt,
-        })
-        leadId = lead.id
-        contactId = lead.contact_id
-        stats.leadsCreated++
-      }
-      if (!contactId) { stats.skipped++; return }
-
-      await addActivity(db, tenantId, {
-        leadId, contactId, type: 'call', direction: c.type === 'incoming' ? 'in' : 'out', channel: 'onlinepbx',
-        authorId: byExt[c.ext] || null,
-        body: c.answered ? null : (c.type === 'incoming' ? 'Пропущенный' : 'Не дозвонились'),
-        meta: { duration: c.duration, waitTime: c.waitTime, ext: c.ext || null, answered: c.answered, uuid: call.uuid || null, phone },
-        createdAt: startedAt, amoKey: key,
-      })
-      stats.stored++
-    })
+    const r = await tx(pool, db => saveCall(db, tenantId, provider, call, options))
+    if (r.stored) stats.stored++; else stats.skipped++
+    if (r.leadCreated) stats.leadsCreated++
   }
   return stats
 }
@@ -94,19 +39,105 @@ export async function storeCalls(pool, tenantId, calls, { autoLeads = false } = 
 /**
  * Fetch the calls since the last sync and store them. The window start is
  * kept in scheduled_runs ('onpbx-sync:<tenant>'), with some overlap so a
- * call that showed up in the history late isn't missed.
+ * call that showed up in the history late isn't missed. What counts is when
+ * a call ended: a long one started well before the last sync.
  */
-export async function syncCalls(pool, tenantId, { cfg, autoLeads, fetchHistory, now = new Date() }) {
+export async function syncCalls(pool, tenantId, { pbx, autoLeads, now = new Date() }) {
   const runKey = `onpbx-sync:${tenantId}`
   const nowTs = Math.floor(now.getTime() / 1000)
-  const { rows: [last] } = await pool.query('SELECT last_date FROM scheduled_runs WHERE name = $1', [runKey])
-  const fromTs = last ? Math.floor(Date.parse(last.last_date) / 1000) - OVERLAP_SEC : nowTs - FIRST_WINDOW_SEC
-  const { calls } = await fetchHistory(cfg.domain, cfg.apiKey, fromTs, nowTs)
-  const stats = await storeCalls(pool, tenantId, calls, { autoLeads })
+  const { rows: [last] } = await pool.query('SELECT last_date, ran_at FROM scheduled_runs WHERE name = $1', [runKey])
+  const { calls: rule } = await loadRules(pool, tenantId)
+  const justOn = rule.enabled && last && Date.parse(rule.params.since || '') > Date.parse(last.last_date)
+  const since = last ? Math.floor(Date.parse(last.last_date) / 1000) - OVERLAP_SEC : nowTs - FIRST_WINDOW_SEC
+  const endedFrom = justOn ? Math.min(since, nowTs - CATCH_UP_SEC) : since
+  const startedFrom = justOn ? Math.min(since - LONGEST_SEC, nowTs - CATCH_UP_SEC) : since - LONGEST_SEC
+  const calls = (await pbx.history(pbx.cfg, startedFrom, nowTs)).filter(c => !(c.endedAt < endedFrom * 1000))
+  const stats = await storeCalls(pool, tenantId, pbx.name, calls, { autoLeads })
+  await pool.query(
+    `DELETE FROM crm_calls WHERE tenant_id = $1 AND status IN ('ringing', 'talking') AND (started_at < $2::timestamptz - $3 * interval '1 hour' OR ended_at < $2::timestamptz - interval '30 minutes')`,
+    [tenantId, now, LIVE_HOURS])
   await pool.query(
     `INSERT INTO scheduled_runs (name, last_date) VALUES ($1, $2)
      ON CONFLICT (name) DO UPDATE SET last_date = EXCLUDED.last_date, ran_at = now()`,
     [runKey, now.toISOString()]
   )
   return stats
+}
+
+/** Sync calls for one school; null when telephony isn't set up there. */
+export async function syncTenantCalls(pool, tenantId) {
+  const pbx = await schoolPbx(tenantId)
+  if (!pbx) return null
+  const { autoLeads } = await loadTenantIntegration(tenantId, 'onpbx')
+  // one sync per school at a time (timer + "sync now" button + events)
+  const client = await pool.connect()
+  try {
+    const { rows: [{ ok }] } = await client.query('SELECT pg_try_advisory_lock(hashtext($1)) AS ok', [`onpbx-sync:${tenantId}`])
+    if (!ok) return { busy: true }
+    try {
+      return await syncCalls(pool, tenantId, { pbx, autoLeads: autoLeads === true })
+    } finally {
+      await client.query('SELECT pg_advisory_unlock(hashtext($1))', [`onpbx-sync:${tenantId}`])
+    }
+  } finally {
+    client.release()
+  }
+}
+
+/** Every school that may have telephony: the ones with a tenants row, plus the original one. */
+export async function syncAllCalls(pool, log) {
+  const { rows } = await pool.query(`SELECT id FROM tenants WHERE coalesce(data->>'status', 'active') = 'active'`)
+  const ids = [...new Set([...rows.map(r => r.id), 'default'])]
+  for (const id of ids) {
+    try {
+      const stats = await syncTenantCalls(pool, id)
+      if (stats?.stored || stats?.leadsCreated) log.info({ tenantId: id, stats }, 'calls synced')
+      await tx(pool, db => adoptCalls(db, id))
+    } catch (err) {
+      log.warn({ tenantId: id, err: err.message }, 'calls: sync failed')
+    }
+  }
+}
+
+// ─── Instant events ──────────────────────────────────────────────────────
+
+/** The secret part of the address OnlinePBX posts to: it signs nothing itself. A new API key changes it. */
+export const eventToken = (config, tenantId, cfg) => hmac(config.jwtSecret, `pbx-events:${tenantId}:${cfg.domain}:${cfg.apiKey}`).slice(0, 48)
+export const eventRun = (tenantId) => `pbx-event:${tenantId}`
+
+/** An event already known to be from the school's telephony. True — a call has ended. */
+export async function handleEvent(pool, tenantId, pbx, { done, call }) {
+  await pool.query(
+    `INSERT INTO scheduled_runs (name, last_date) VALUES ($1, $2) ON CONFLICT (name) DO UPDATE SET last_date = EXCLUDED.last_date, ran_at = now()`,
+    [eventRun(tenantId), new Date().toISOString()])
+  if (done) {
+    await pool.query(
+      `UPDATE crm_calls SET ended_at = now() WHERE tenant_id = $1 AND provider = $2 AND external_id = $3 AND status IN ('ringing', 'talking') AND ended_at IS NULL`, [tenantId, pbx.name, call.id])
+    return true
+  }
+  const rules = await loadRules(pool, tenantId)
+  const byExt = await extensions(pool, tenantId)
+  await tx(pool, db => saveCall(db, tenantId, pbx.name, call, { byExt, rules }))
+  return false
+}
+
+/** After a call ends the history is read a few times soon after; several calls share one reading. */
+export function createCallCatcher({ pool, log, delays = AFTER_END_MS }) {
+  const timers = new Map() // tenant → Set of timers
+  return {
+    ended(tenantId) {
+      const mine = timers.get(tenantId) || new Map()
+      timers.set(tenantId, mine)
+      for (const ms of delays) {
+        if (mine.has(ms)) continue // not put off: in a busy hour it would never come
+        const timer = setTimeout(() => {
+          mine.delete(ms)
+          syncTenantCalls(pool, tenantId).catch(err => log.warn({ tenantId, err: err.message }, 'calls: sync after a call failed'))
+        }, ms)
+        timer.unref()
+        mine.set(ms, timer)
+      }
+    },
+    stop() { for (const mine of timers.values()) for (const t of mine.values()) clearTimeout(t); timers.clear() },
+  }
 }

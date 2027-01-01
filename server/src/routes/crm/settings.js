@@ -40,7 +40,7 @@ export default async function crmSettingsRoutes(app, { pool }) {
     can: {
       write: !scope.readOnly, assign: scope.canAssign, configure: scope.canConfigure, editReasons: scope.canEditReasons,
       export: scope.canExport, delete: scope.canDelete, seeMoney: !scope.hideMoney,
-      chat: scope.canChat, templates: scope.canEditTemplates,
+      chat: scope.canChat, calls: scope.canCalls, templates: scope.canEditTemplates,
     },
   })
 
