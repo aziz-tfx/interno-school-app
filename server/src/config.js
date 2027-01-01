@@ -55,6 +55,8 @@ export function loadConfig(env = process.env) {
     // address an admin enters — public addresses only, so nobody can point
     // it at the database or the API itself. 'on' lifts that (a VPN to the
     // office); tests run a fake terminal on localhost.
+    // The school's own telephony server: the same, 'on' — for a trial on one machine
+    pbxAllowPrivate: env.PBX_ALLOW_PRIVATE === 'on' || isTest,
     timeclockAllowPrivate: env.TIMECLOCK_ALLOW_PRIVATE === 'on' || isTest,
   }
 }

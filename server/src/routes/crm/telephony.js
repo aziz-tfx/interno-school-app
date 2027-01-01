@@ -26,6 +26,7 @@ import { LIVE } from '../../crm/calls.js'
 import { download, ChannelError, safeMime } from '../../crm/channels/common.js'
 import { PbxError } from '../../crm/pbx/onlinepbx.js'
 import { schoolPbx } from '../../crm/pbx/index.js'
+import { callPbx, ownPbx } from '../../crm/pbx/own.js'
 import { eventRun, eventToken, syncTenantCalls } from '../../crm/telephony.js'
 import { redactLead } from '../../crm/access.js'
 
@@ -44,6 +45,7 @@ const TODO = `SELECT DISTINCT ON (m.phone) m.*, count(*) OVER (PARTITION BY m.ph
   WHERE m.tenant_id = $1 AND ${MISSED('m')} AND m.phone <> '' AND m.started_at > now() - interval '${TODO_DAYS} days' AND NOT EXISTS (${BACK('m')})
   ORDER BY m.phone, m.started_at DESC`
 const FIELDS = `k.id, k.direction, k.status, k.phone, k.started_at, k.answered_at, k.wait_sec, k.talk_sec, k.employee_id, k.recording_key IS NOT NULL AS has_record,
+  k.provider, k.number, k.voicemail, k.outcome, k.pinned,
   c.id AS contact_id, c.name AS contact_name, l.id AS lead_id, l.title AS lead_title, l.stage_id, l.responsible_id, l.sale_state`
 
 export default async function crmTelephonyRoutes(app, { pool, config }) {
@@ -56,6 +58,7 @@ export default async function crmTelephonyRoutes(app, { pool, config }) {
     contact: r.contact_id && { id: r.contact_id, name: r.contact_name || '' },
     // a colleague's deal may hide behind a call I took: then without it
     lead: r.lead_id && r.sees_deal !== false ? redactLead(scope, { id: r.lead_id, title: r.lead_title, stageId: r.stage_id, responsibleId: r.responsible_id, saleState: r.sale_state }) : null,
+    ...(r.provider === 'own' && { own: true, number: r.number, outcome: r.outcome, pinned: r.pinned, voicemail: r.voicemail }),
     ...(r.times > 1 && { times: r.times }),
     ...(r.back_at && { back: { at: r.back_at, reached: r.back_status === 'answered', byClient: r.back_direction === 'in', employeeId: r.back_employee } }),
   })
@@ -171,9 +174,9 @@ export default async function crmTelephonyRoutes(app, { pool, config }) {
       }
     }
     const { rows: [a] } = await pool.query(
-      `SELECT a.meta, a.lead_id FROM crm_activities a WHERE a.id = $1 AND a.tenant_id = $2 AND a.type = 'call' AND ${allowed}`, params)
+      `SELECT a.meta, a.lead_id, a.channel FROM crm_activities a WHERE a.id = $1 AND a.tenant_id = $2 AND a.type = 'call' AND ${allowed}`, params)
     if (!a) throw notFound('Звонок не найден')
-    return { key: a.meta?.link || a.meta?.uuid || null, leadId: a.lead_id }
+    return { key: a.meta?.link || a.meta?.uuid || null, leadId: a.lead_id, own: a.channel === 'own' }
   }
 
   const listened = (req, collection, leadId) => audit(pool, T(req), req.user, {
@@ -192,7 +195,18 @@ export default async function crmTelephonyRoutes(app, { pool, config }) {
     }
   }
 
-  const sendRecording = async (req, reply, key) => {
+  const play = (reply, buf, mime) => reply.header('Content-Type', mime).header('X-Content-Type-Options', 'nosniff').header('Cache-Control', 'private, no-store').send(buf)
+  const sendOwn = async (req, reply, key) => {
+    if (!key) throw notFound('У звонка нет записи')
+    try { return play(reply, await callPbx(await ownPbx(pool, T(req)), 'GET', `/api/recordings/${encodeURIComponent(key)}`, undefined, { raw: true, timeoutMs: 60_000 }), 'audio/mpeg') } catch (err) {
+      if (!(err instanceof PbxError)) throw err
+      req.log.warn({ err: err.message, detail: err.detail }, 'own pbx: no recording')
+      throw /^HTTP 40[49]/.test(err.detail || '') ? new HttpError(Number(err.detail.slice(5)), err.message) : new HttpError(502, err.message)
+    }
+  }
+
+  const sendRecording = async (req, reply, key, own) => {
+    if (own) return sendOwn(req, reply, key)
     const url = (await addressOf(req, key)).replace(/^http:/, 'https:')
     let file
     try { file = await download(url, {}, MAX_RECORDING) } catch (err) {
@@ -201,28 +215,29 @@ export default async function crmTelephonyRoutes(app, { pool, config }) {
       throw err.kind === 'rejected' ? notFound('Запись недоступна') : new HttpError(502, 'Телефония не отвечает. Попробуйте ещё раз')
     }
     const mime = safeMime(file.mime || '')
-    return reply.header('Content-Type', mime.startsWith('audio/') ? mime : 'audio/mpeg').header('X-Content-Type-Options', 'nosniff').header('Cache-Control', 'private, no-store').send(file.buf)
+    return play(reply, file.buf, mime.startsWith('audio/') ? mime : 'audio/mpeg')
   }
 
   app.get('/api/crm/calls/:id/recording', calls, async (req, reply) => {
     if (!isUuid(req.params.id)) throw notFound()
     const params = [req.params.id, T(req)]
     const { rows: [k] } = await pool.query(
-      `SELECT k.recording_key, k.lead_id FROM crm_calls k ${JOINS} WHERE k.id = $1 AND k.tenant_id = $2 AND ${req.crm.scope.record(params)}`, params)
+      `SELECT k.recording_key, k.lead_id, k.provider FROM crm_calls k ${JOINS} WHERE k.id = $1 AND k.tenant_id = $2 AND ${req.crm.scope.record(params)}`, params)
     if (!k) throw notFound('Звонок не найден')
     await listened(req, 'crm_calls', k.lead_id)
-    return sendRecording(req, reply, k.recording_key)
+    return sendRecording(req, reply, k.recording_key, k.provider === 'own')
   })
 
   app.get('/api/crm/activities/:id/recording', calls, async (req, reply) => {
-    const { key, leadId } = await ACTIVITY_RECORD(req)
+    const { key, leadId, own } = await ACTIVITY_RECORD(req)
     await listened(req, 'crm_activities', leadId)
-    return sendRecording(req, reply, key)
+    return sendRecording(req, reply, key, own)
   })
 
   app.get('/api/crm/activities/:id/record', crm, async (req) => {
     if (req.crm.rules.calls.enabled) throw new HttpError(409, 'Обновите страницу: записи теперь открываются в самой CRM')
-    const { key, leadId } = await ACTIVITY_RECORD(req)
+    const { key, leadId, own } = await ACTIVITY_RECORD(req)
+    if (own) throw badRequest('Записи своей АТС открываются в разделе «Звонки»: включите его')
     if (req.crm.rules.access.enabled) await listened(req, 'crm_activities', leadId)
     return { url: await addressOf(req, key) }
   })

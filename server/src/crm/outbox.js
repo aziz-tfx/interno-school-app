@@ -8,6 +8,7 @@ import { syncStudentDeal } from './sales.js'
 import { syncStudentPlan } from './plans.js'
 import { distributeWaiting } from './distribution.js'
 import { loadRules } from './rules.js'
+import { eraseRecording } from './pbx/own.js'
 
 const HANDLERS = {
   // each of the two checks its own switch
@@ -17,6 +18,7 @@ const HANDLERS = {
   },
   // somebody came on the line: the requests that waited are given out
   'crm.line': async (db, tenantId) => distributeWaiting(db, tenantId, await loadRules(db, tenantId)),
+  'pbx.erase': eraseRecording,
 }
 const BATCH = 200
 const KEEP_DAYS = 7

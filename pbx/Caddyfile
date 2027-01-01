@@ -1,0 +1,22 @@
+# HTTPS with a free certificate that renews itself. Two things are visible
+# outside: the browsers' door to Asterisk and the bridge's signed requests.
+{
+	email {$ACME_EMAIL}
+}
+
+{$PBX_DOMAIN} {
+	header -Server
+	# a browser is let through to Asterisk only with a pass from the bridge
+	handle /ws {
+		forward_auth 127.0.0.1:8090 {
+			uri /ws-auth
+		}
+		reverse_proxy 127.0.0.1:8088
+	}
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8090
+	}
+	handle {
+		respond "OK" 200
+	}
+}

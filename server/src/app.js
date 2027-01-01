@@ -9,6 +9,7 @@ import helmet from '@fastify/helmet'
 import jwt from '@fastify/jwt'
 import rateLimit from '@fastify/rate-limit'
 import { authenticate } from './auth.js'
+import { HttpError } from './lib/errors.js'
 import { createRealtime } from './realtime.js'
 import { pruneTombstones } from './documents.js'
 import { createAmoLive } from './amoLive.js'
@@ -26,6 +27,10 @@ import crmTodayRoutes from './routes/crm/today.js'
 import crmPaymentRoutes from './routes/crm/payments.js'
 import crmTelephonyRoutes from './routes/crm/telephony.js'
 import pbxRoutes from './routes/pbx.js'
+import ownPbxRoutes from './routes/ownPbx.js'
+import crmPhoneRoutes from './routes/crm/phone.js'
+import crmPhoneSetupRoutes from './routes/crm/phoneSetup.js'
+import { createPoker, initOwnPbx } from './crm/pbx/own.js'
 import { createCallCatcher } from './crm/telephony.js'
 import crmChatRoutes from './routes/crm/chats.js'
 import crmChannelRoutes from './routes/crm/channels.js'
@@ -65,12 +70,13 @@ export async function buildApp({ config, pool, telegram = { send: sendTelegram, 
   app.decorate('authenticate', authenticate(pool))
   app.decorateRequest('crm', null) // { rules, scope } — routes/crm/guard.js
 
-  // 4xx: the message is meant for the user. 5xx: log it, show nothing internal.
+  // 4xx: the message is meant for the user. 5xx: log it, show nothing internal —
+  // but our own HttpError (an outside service is away) says what a person may read.
   app.setErrorHandler((err, req, reply) => {
     const status = err.statusCode || 500
     if (status >= 500) {
       req.log.error({ err }, 'request failed')
-      return reply.code(status).send({ error: 'Внутренняя ошибка сервера' })
+      return reply.code(status).send({ error: err instanceof HttpError ? err.message : 'Внутренняя ошибка сервера' })
     }
     return reply.code(status).send({ error: err.message })
   })
@@ -109,6 +115,11 @@ export async function buildApp({ config, pool, telegram = { send: sendTelegram, 
   // when a call ends, its result is fetched from the telephony's history
   app.decorate('calls', createCallCatcher({ pool, log: app.log }))
   app.addHook('onClose', () => app.calls.stop())
+  // the school's own telephony learns at once who is on the line and what the owner changed
+  initOwnPbx(config)
+  app.decorate('ownPbx', createPoker({ pool, log: app.log }))
+  const unwatch = realtime.watch((evt) => { if (['crm_agent_status', 'crm_pbx', 'employees', 'branches'].includes(evt.table)) app.ownPbx.poke(evt.tenant) })
+  app.addHook('onClose', () => { unwatch(); app.ownPbx.stop() })
   const deps = { pool, config, realtime, telegram, amoLive }
   await app.register(authRoutes, deps)
   await app.register(collectionRoutes, deps)
@@ -127,6 +138,9 @@ export async function buildApp({ config, pool, telegram = { send: sendTelegram, 
   await app.register(crmChannelRoutes, deps)
   await app.register(channelRoutes, deps)
   await app.register(pbxRoutes, deps)
+  await app.register(ownPbxRoutes, deps)
+  await app.register(crmPhoneRoutes, deps)
+  await app.register(crmPhoneSetupRoutes, deps)
   await app.register(publicRoutes, deps)
   await app.register(telegramRoutes, deps)
   await app.register(adminRoutes, deps)

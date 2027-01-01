@@ -1,0 +1,7 @@
+{
+  "name": "interno-pbx-bridge",
+  "private": true,
+  "type": "module",
+  "description": "Between Asterisk and the CRM. No dependencies on purpose: fewer things to update on the telephony server",
+  "scripts": { "start": "node src/index.js", "test": "node --test" }
+}

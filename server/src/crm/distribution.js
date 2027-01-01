@@ -2,7 +2,9 @@
 //
 // A manager is «на линии» or not: they switch it in the header, the door
 // (time tracking) switches it on with the first recognition of the day, the
-// end of the working day switches it off.
+// end of the working day switches it off. Two more states matter for the school's
+// own telephony: «Не беспокоить» (on the line, requests only, no calls) and
+// «Перерыв» (off the line for a while) — crm_agent_status.pause.
 //
 //   distribute()       one request → the previous manager if they are on the
 //                      line, else the next in turn within the branch
@@ -19,6 +21,7 @@ import { branchKey } from '../../shared/branchMatch.js'
 import { addWorkMinutes, dayStart, isWorkTime, lastWorkEnd } from '../../shared/workTime.js'
 import { CRM_ROLES } from './access.js'
 import { workHours, sinceRule } from './rules.js'
+import { ownPbxOn, phoneIds } from './pbx/own.js'
 import { headOf } from './plans.js'
 import { codedPipeline } from './sales.js'
 import { enqueue } from './events.js'
@@ -31,29 +34,33 @@ const lockTurn = (db, tenantId) => db.query('SELECT pg_advisory_xact_lock(hashte
 /** Takes part in the distribution? A sales manager by default, others when ticked. */
 export const takesPart = (rules, employee) => rules.distribution.params.people[employee.id]?.on ?? employee.role === 'sales'
 
+/** Stands on the line for requests, or for calls of the own telephony (`phones` — who has one). */
+export const onLine = (rules, employee, phones) => (rules.distribution.enabled && takesPart(rules, employee)) || phones.has(employee.id)
+export const lineUsed = (rules) => rules.distribution.enabled || ownPbxOn(rules)
+
 // ─── On the line ─────────────────────────────────────────────────────────
 
-export async function setOnline(db, tenantId, employeeId, online, source = 'manual', at = new Date()) {
+export async function setOnline(db, tenantId, employeeId, online, source = 'manual', at = new Date(), pause = null) {
   await lockTurn(db, tenantId)
   // whoever comes back starts next to the others, not with everything they missed
   const { rows: [row] } = await db.query(
-    `INSERT INTO crm_agent_status (id, tenant_id, online, source, since, turn)
-     VALUES ($1, $2, $3, $4, $5, coalesce((SELECT min(turn) FROM crm_agent_status WHERE tenant_id = $2 AND online AND id <> $1), 0))
-     ON CONFLICT (id) DO UPDATE SET online = EXCLUDED.online, source = EXCLUDED.source,
+    `INSERT INTO crm_agent_status (id, tenant_id, online, source, since, pause, turn)
+     VALUES ($1, $2, $3, $4, $5, $6, coalesce((SELECT min(turn) FROM crm_agent_status WHERE tenant_id = $2 AND online AND id <> $1), 0))
+     ON CONFLICT (id) DO UPDATE SET online = EXCLUDED.online, source = EXCLUDED.source, pause = EXCLUDED.pause,
        since = CASE WHEN crm_agent_status.online = EXCLUDED.online THEN crm_agent_status.since ELSE EXCLUDED.since END,
        turn = CASE WHEN EXCLUDED.online AND NOT crm_agent_status.online THEN greatest(crm_agent_status.turn, EXCLUDED.turn) ELSE crm_agent_status.turn END
-     RETURNING *`, [employeeId, tenantId, online, source, at])
+     RETURNING *`, [employeeId, tenantId, online, source, at, pause])
   if (online) await enqueue(db, tenantId, 'crm.line', tenantId) // what waited is given out right away
   return row
 }
 
 /** The first recognition of the day at the door: the person is at work. */
 export async function cameThroughDoor(db, tenantId, employeeId, at, rules, now = new Date()) {
-  if (!rules.distribution.enabled || dayStart(at) !== dayStart(now)) return false
+  if (!lineUsed(rules) || dayStart(at) !== dayStart(now)) return false
   const { rows: [e] } = await db.query(
     `SELECT e.id, e.data->>'role' AS role, a.online, a.since FROM employees e LEFT JOIN crm_agent_status a ON a.id = e.id
       WHERE e.id = $1 AND e.tenant_id = $2 AND ${ACTIVE}`, [employeeId, tenantId])
-  if (!e || e.online || !takesPart(rules, e)) return false
+  if (!e || e.online || !onLine(rules, e, await phoneIds(db, tenantId, rules))) return false
   // Switched off by hand today, or the working day is over: leaving, not arriving
   if (e.since && dayStart(e.since) === dayStart(now)) return false
   const ended = lastWorkEnd(now, workHours(rules))
@@ -70,7 +77,7 @@ export async function closeLine(db, tenantId, rules, now = new Date()) {
   const ended = lastWorkEnd(now, workHours(rules))
   if (!ended) return 0
   const { rowCount } = await db.query(
-    `UPDATE crm_agent_status SET online = false, source = 'schedule', since = $3 WHERE tenant_id = $1 AND online AND since < $2`, [tenantId, ended, now])
+    `UPDATE crm_agent_status SET online = false, pause = NULL, source = 'schedule', since = $3 WHERE tenant_id = $1 AND (online OR pause IS NOT NULL) AND since < $2`, [tenantId, ended, now])
   return rowCount
 }
 
@@ -225,11 +232,12 @@ export async function passOnSilent(pool, tenantId, rules, now = new Date()) {
 /** Managers with their place: for the header, «Сегодня» and the settings. */
 export async function lineState(db, tenantId, rules) {
   const { rows } = await db.query(
-    `SELECT e.id, e.data->>'role' AS role, coalesce(a.online, false) AS online, a.since, a.source, a.last_lead_at
+    `SELECT e.id, e.data->>'role' AS role, coalesce(a.online, false) AS online, a.pause, a.since, a.source, a.last_lead_at
        FROM employees e LEFT JOIN crm_agent_status a ON a.id = e.id WHERE e.tenant_id = $1 AND ${ACTIVE} AND e.data->>'role' = ANY($2::text[])`,
     [tenantId, [...CRM_ROLES]])
+  const phones = await phoneIds(db, tenantId, rules)
   return rows.map(e => ({
-    id: e.id, role: e.role, online: e.online, since: e.since, source: e.source, lastLeadAt: e.last_lead_at,
+    id: e.id, role: e.role, online: e.online, pause: e.pause, hasPhone: phones.has(e.id), onLine: onLine(rules, e, phones), since: e.since, source: e.source, lastLeadAt: e.last_lead_at,
     takesPart: takesPart(rules, e), share: shareOf(rules, e.id),
   }))
 }

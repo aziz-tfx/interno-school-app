@@ -2,7 +2,8 @@
 // section 11. A provider (crm/pbx/) gives its calls in one shape:
 //
 //   { id, direction: 'in' | 'out', status: 'ringing' | 'talking' | 'answered' | 'unanswered',
-//     phone, ext, startedAt, answeredAt, endedAt, waitSec, talkSec, recordingKey }
+//     phone, ext, startedAt, answeredAt, endedAt, waitSec, talkSec, recordingKey,
+//     employeeId, number, lang, voicemail — the school's own telephony knows these too }
 //
 // and saveCall() puts each one in the log once, finds the client, the deal and
 // the employee, and writes the line in the client's timeline — from there the
@@ -44,8 +45,8 @@ async function clientOf(db, tenantId, phone) {
 
 const lineOf = (k) => ({
   type: 'call', direction: k.direction, channel: k.provider, authorId: k.employee_id,
-  body: k.status === 'answered' ? null : k.direction === 'in' ? 'Пропущенный' : 'Не дозвонились',
-  meta: { duration: k.talk_sec, waitTime: k.wait_sec, ext: k.ext, answered: k.status === 'answered', uuid: k.recording_key, phone: k.phone },
+  body: k.status === 'answered' ? null : k.voicemail ? 'Пропущенный, оставили сообщение' : k.direction === 'in' ? 'Пропущенный' : 'Не дозвонились',
+  meta: { duration: k.talk_sec, waitTime: k.wait_sec, ext: k.ext, answered: k.status === 'answered', uuid: k.recording_key, phone: k.phone, ...(k.voicemail && { voicemail: true }), ...(k.outcome && { outcome: k.outcome }) },
   createdAt: k.started_at, amoKey: k.provider === 'amocrm' ? k.external_id : `${k.provider === 'onlinepbx' ? 'onpbx' : k.provider}:${k.external_id}`,
 })
 
@@ -63,7 +64,7 @@ export async function saveCall(db, tenantId, provider, call, { byExt, rules, aut
   const makeLead = !client.contactId && autoLeads && call.direction === 'in' && !live
   if (!client.contactId && !makeLead && !rules.calls.enabled) return none
 
-  const employeeId = byExt[call.ext] || null
+  const employeeId = call.employeeId || byExt[call.ext] || null
   if (!live) {
     // the client asked to erase everything about them, this call included
     const { rows: [erased] } = await db.query(`SELECT 1 FROM erased_refs WHERE tenant_id = $1 AND kind = 'call' AND ref = $2`, [tenantId, call.id])
@@ -71,10 +72,10 @@ export async function saveCall(db, tenantId, provider, call, { byExt, rules, aut
   }
   const { rows: [fresh] } = await db.query(
     `INSERT INTO crm_calls (tenant_id, provider, external_id, direction, status, phone, ext, employee_id, contact_id, lead_id,
-                            started_at, answered_at, ended_at, wait_sec, talk_sec, recording_key)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) ON CONFLICT (tenant_id, provider, external_id) DO NOTHING RETURNING *`,
+                            started_at, answered_at, ended_at, wait_sec, talk_sec, recording_key, number, lang, voicemail)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) ON CONFLICT (tenant_id, provider, external_id) DO NOTHING RETURNING *`,
     [tenantId, provider, call.id, call.direction, call.status, phone, call.ext || null, employeeId, client.contactId, client.leadId,
-     call.startedAt, call.answeredAt || null, call.endedAt || null, call.waitSec || 0, call.talkSec || 0, call.recordingKey || null])
+     call.startedAt, call.answeredAt || null, call.endedAt || null, call.waitSec || 0, call.talkSec || 0, call.recordingKey || null, call.number || null, call.lang || null, call.voicemail === true])
   let row = fresh
   if (!row) {
     const { rows: [known] } = await db.query(
@@ -84,10 +85,10 @@ export async function saveCall(db, tenantId, provider, call, { byExt, rules, aut
     if (!client.contactId) client = { contactId: known.contact_id, leadId: known.lead_id }
     row = (await db.query(
       `UPDATE crm_calls SET status = $2, ext = coalesce($3, ext), employee_id = coalesce($4, employee_id), contact_id = $5, lead_id = $6,
-              answered_at = coalesce($7, answered_at), ended_at = $8, wait_sec = $9, talk_sec = $10, recording_key = $11${live ? '' : ', started_at = $12'}
+              answered_at = coalesce($7, answered_at), ended_at = $8, wait_sec = $9, talk_sec = $10, recording_key = $11, lang = coalesce($12, lang), voicemail = $13${live ? '' : ', started_at = $14'}
         WHERE id = $1 RETURNING *`,
       [known.id, call.status, call.ext || null, employeeId, client.contactId, client.leadId, call.answeredAt || null, call.endedAt || null,
-       call.waitSec || 0, call.talkSec || 0, call.recordingKey || null, ...(live ? [] : [call.startedAt])])).rows[0]
+       call.waitSec || 0, call.talkSec || 0, call.recordingKey || null, call.lang || null, call.voicemail === true, ...(live ? [] : [call.startedAt])])).rows[0]
   }
   if (live) return { call: row, stored: false, leadCreated: false }
   // amoCRM's note about the same call came first: the telephony knows better
@@ -156,7 +157,7 @@ export async function logAmoCall(db, tenantId, { key, direction, phone, talkSec,
     `INSERT INTO crm_calls (tenant_id, provider, external_id, direction, status, phone, employee_id, contact_id, lead_id, started_at, answered_at, ended_at, talk_sec, recording_key, activity_id)
      SELECT $1, 'amocrm', $2, $3, $4, x.phone, $6, $7, $8, $9, $10, $11, $12, $13, $14
        FROM (SELECT coalesce($5::text, (SELECT phones[1] FROM crm_contacts WHERE id = $7), '') AS phone) x
-      WHERE NOT EXISTS (SELECT 1 FROM crm_calls k WHERE k.tenant_id = $1 AND k.provider = 'onlinepbx' AND k.phone = x.phone AND k.direction = $3
+      WHERE NOT EXISTS (SELECT 1 FROM crm_calls k WHERE k.tenant_id = $1 AND k.provider <> 'amocrm' AND k.phone = x.phone AND k.direction = $3
                            AND abs(k.talk_sec - $12) <= 5 AND k.started_at BETWEEN $9::timestamptz - interval '90 minutes' AND $9::timestamptz + interval '5 minutes')
      ON CONFLICT (tenant_id, provider, external_id) DO UPDATE SET recording_key = EXCLUDED.recording_key, employee_id = EXCLUDED.employee_id, talk_sec = EXCLUDED.talk_sec, status = EXCLUDED.status`,
     [tenantId, key, direction, talk > 0 ? 'answered' : 'unanswered', clientPhone(phone), employeeId, contactId, leadId, at, talk > 0 ? at : null,

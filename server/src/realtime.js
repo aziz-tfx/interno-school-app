@@ -27,12 +27,13 @@ const MAX_INLINE = 256 * 1024
 const BATCH_MS = 15         // changes of one write (a batch, a sale) are read back together
 const CRM_TABLES = new Set(['crm_leads', 'crm_tasks', 'crm_activities', 'crm_stages', 'crm_files', 'crm_contacts', 'payment_plans', 'payment_plan_requests',
   'crm_agent_status', 'crm_notices', 'crm_open_lessons', 'crm_lesson_bookings',
-  'crm_channels', 'crm_conversations', 'crm_messages', 'crm_templates', 'crm_calls'])
+  'crm_channels', 'crm_conversations', 'crm_messages', 'crm_templates', 'crm_calls', 'crm_pbx'])
 // Staff-only channel that isn't a table: "the school's amoCRM changed" (amoLive.js)
 const STAFF_CHANNELS = new Set(['amo'])
 
 export function createRealtime({ databaseUrl, pool, log }) {
   const tickets = new Map()     // ticket → { user, expiresAt }
+  const watchers = new Set()    // fn(evt): the server's own interest in changes
   const subscribers = new Set() // { user, tables:Set, send, close }
   let listener = null
   let stopped = false
@@ -114,6 +115,7 @@ export function createRealtime({ databaseUrl, pool, log }) {
   }
 
   function dispatch(evt, row) {
+    for (const fn of watchers) fn(evt)
     const name = TABLE_TO_COLLECTION[evt.table]
     const col = name ? getCollection(name) : null
     const base = { collection: name || evt.table, id: evt.id, op: evt.op }
@@ -180,6 +182,8 @@ export function createRealtime({ databaseUrl, pool, log }) {
       for (const sub of subscribers) sub.close()
       await listener?.end().catch(() => {})
     },
+    /** fn({ table, tenant, id, op }) on every change; returns the way to stop. */
+    watch(fn) { watchers.add(fn); return () => watchers.delete(fn) },
     issueTicket,
     redeemTicket,
     allowedTables,

@@ -1,0 +1,101 @@
+# The school's own telephony: a separate server, see README.md.
+#
+#   caddy     — HTTPS and the browsers' door (wss)
+#   asterisk  — calls
+#   bridge    — between Asterisk and the CRM
+#   turn      — carries sound for browsers behind strict office networks
+#
+# All on the host's network: voice needs hundreds of ports, and this way the
+# server's firewall (install.sh) really guards them. Asterisk's management and
+# the bridge listen on 127.0.0.1 only. Secrets are in .env.
+
+x-common: &common
+  restart: unless-stopped
+  network_mode: host
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  asterisk:
+    <<: *common
+    build: ./asterisk
+    image: interno/asterisk
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      AMI_SECRET: ${AMI_SECRET:?}
+      EXTERNAL_IP: ${EXTERNAL_IP:?}
+      LOCAL_IP: ${LOCAL_IP:-}
+      TRUNK_HOST: ${TRUNK_HOST:-}
+      TRUNK_PORT: ${TRUNK_PORT:-5060}
+      TRUNK_IPS: ${TRUNK_IPS:-}
+      TRUNK_USER: ${TRUNK_USER:-}
+      TRUNK_PASSWORD: ${TRUNK_PASSWORD:-}
+      TRUNK_REGISTER: ${TRUNK_REGISTER:-yes}
+    volumes:
+      - ./data/shared:/shared
+      - ./data/asterisk:/var/lib/asterisk
+    ulimits: { nofile: 65536 }
+
+  bridge:
+    <<: *common
+    build: ./bridge
+    image: interno/pbx-bridge
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: [asterisk]
+    environment:
+      AMI_SECRET: ${AMI_SECRET:?}
+      TURN_SECRET: ${TURN_SECRET:?}
+      PBX_DOMAIN: ${PBX_DOMAIN:?}
+      CRM_URL: ${CRM_URL:?}
+      CRM_SCHOOL: ${CRM_SCHOOL:?}
+      CRM_SECRET: ${CRM_SECRET:?}
+      TRUNK_HOST: ${TRUNK_HOST:-}
+      TRUNK_USER: ${TRUNK_USER:-}
+      TRUNK_REGISTER: ${TRUNK_REGISTER:-yes}
+      TRUNK_FORMAT: ${TRUNK_FORMAT:-998}
+    volumes:
+      - ./data/shared:/shared
+      - ./data/bridge:/data
+
+  turn:
+    <<: *common
+    image: coturn/coturn:4.6-alpine
+    # Strangers can't use it: passwords live for one shift, and the only place
+    # it carries anything to is this server itself
+    command:
+      - -n
+      - --listening-port=3478
+      - --listening-ip=${LOCAL_IP:-0.0.0.0}
+      - --relay-ip=${LOCAL_IP:-0.0.0.0}
+      - --external-ip=${EXTERNAL_IP}/${LOCAL_IP:-0.0.0.0}
+      - --min-port=11000
+      - --max-port=11999
+      - --fingerprint
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET}
+      - --realm=${PBX_DOMAIN}
+      - --no-cli
+      - --no-tls
+      - --no-dtls
+      - --no-multicast-peers
+      - --denied-peer-ip=0.0.0.0-255.255.255.255
+      - --denied-peer-ip=::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --allowed-peer-ip=${EXTERNAL_IP}
+      - --allowed-peer-ip=${LOCAL_IP:-0.0.0.0}
+      - --user-quota=12
+      - --total-quota=300
+      - --log-file=stdout
+      - --simple-log
+
+  caddy:
+    <<: *common
+    image: caddy:2-alpine
+    environment:
+      PBX_DOMAIN: ${PBX_DOMAIN:?}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy:/data

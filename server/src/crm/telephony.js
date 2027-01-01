@@ -88,6 +88,8 @@ export async function syncTenantCalls(pool, tenantId) {
 export async function syncAllCalls(pool, log) {
   const { rows } = await pool.query(`SELECT id FROM tenants WHERE coalesce(data->>'status', 'active') = 'active'`)
   const ids = [...new Set([...rows.map(r => r.id), 'default'])]
+  // the own telephony tells the end of a call itself; one whose end never came is forgotten
+  await pool.query(`DELETE FROM crm_calls WHERE provider = 'own' AND status IN ('ringing', 'talking') AND started_at < now() - interval '${LIVE_HOURS} hours'`)
   for (const id of ids) {
     try {
       const stats = await syncTenantCalls(pool, id)

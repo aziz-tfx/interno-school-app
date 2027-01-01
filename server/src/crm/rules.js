@@ -30,12 +30,14 @@
 //                  params.ai — the AI agent answers here instead of amoCRM
 //   calls          «Звонки»: the log, instant events, recordings through the
 //                  server (crm/calls.js); params.dial — the button calls by OnlinePBX
+//   own_pbx        the school's own telephony: phones in the browser (crm/pbx/own.js);
+//                  works only together with `calls`
 //   work_hours     not a switch: params.hours, the school's working week
 
 import { DEFAULT_HOURS } from '../../shared/workTime.js'
 import { defaultParams } from '../../shared/crmRules.js'
 
-export const AUTOMATION_KEYS = ['distribution', 'no_answer', 'auto_in_work', 'response_time', 'lessons', 'return_leads', 'missed_calls', 'stuck', 'chats', 'calls']
+export const AUTOMATION_KEYS = ['distribution', 'no_answer', 'auto_in_work', 'response_time', 'lessons', 'return_leads', 'missed_calls', 'stuck', 'chats', 'calls', 'own_pbx']
 export const RULE_KEYS = ['auto_stages', 'access', 'dedupe', 'next_task', 'stage_fields', 'payment_plans', ...AUTOMATION_KEYS, 'work_hours']
 
 /** { auto_stages: { enabled, params }, access: …, dedupe: … } */

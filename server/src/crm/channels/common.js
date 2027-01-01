@@ -52,7 +52,7 @@ export const MAX_FILE = 25 * 1024 * 1024
 const MAX_HOPS = 5
 
 /** The address came with an event: never something inside the server's own network. */
-async function publicOnly(url) {
+export async function publicOnly(url) {
   if (!URL.canParse(url) || new URL(url).protocol !== 'https:') throw new ChannelError('rejected', 'file', 'нет ссылки на файл')
   const host = new URL(url).hostname.replace(/^\[|\]$/g, '')
   const ips = isIP(host) ? [host] : (await lookup(host, { all: true }).catch(() => [])).map(a => a.address) // no such name → the request itself fails

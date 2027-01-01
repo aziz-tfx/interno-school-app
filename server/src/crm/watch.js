@@ -6,7 +6,7 @@
 import { stuckSince, NORM_STAGES } from '../../shared/crmRules.js'
 import { addWorkMinutes } from '../../shared/workTime.js'
 import { AUTOMATION_KEYS, loadRules, workHours, sinceRule } from './rules.js'
-import { closeLine, distributeWaiting, passOnSilent } from './distribution.js'
+import { closeLine, distributeWaiting, lineUsed, passOnSilent } from './distribution.js'
 import { remindLessons, remindUnmarked } from './lessons.js'
 import { queueReturns, wakePostponed } from './returns.js'
 import { headOf, systemTask } from './plans.js'
@@ -50,7 +50,7 @@ export async function runRules(pool, tenantId, { now = new Date(), slow = true, 
     if (!on) return
     try { const r = await fn(); if (r && (typeof r === 'number' || r.sent || r.tasks)) done[name] = r } catch (err) { log?.error({ err, tenantId }, `crm rules: ${name} failed`) }
   }
-  await step('offline', rules.distribution.enabled, () => closeLine(pool, tenantId, rules, now))
+  await step('offline', lineUsed(rules), () => closeLine(pool, tenantId, rules, now))
   await step('distributed', rules.distribution.enabled, () => tx(pool, db => distributeWaiting(db, tenantId, rules, now)))
   await step('passedOn', rules.distribution.enabled && rules.no_answer.enabled, () => passOnSilent(pool, tenantId, rules, now))
   await step('lessonReminders', rules.lessons.enabled, () => remindLessons(pool, tenantId, rules, { now, ...deps, log }))
