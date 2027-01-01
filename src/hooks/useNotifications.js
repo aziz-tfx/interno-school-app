@@ -23,7 +23,9 @@ import { todayISO, isoDaysFromNow, nowHHMM, DAY_KEYS } from '../utils/dates'
 // What the automation rules did (server: crm_notices) → the look in the bell
 const NOTICES = {
   line_full: 'line', line_empty: 'line', no_answer: 'passed', lead_passed: 'passed', no_answer_stop: 'line', came_back: 'back', lesson_unmarked: 'attendance',
+  channel_error: 'line', channel_expires: 'line',
 }
+const NOTICE_LINKS = { lesson_unmarked: '/crm/lessons?period=past', channel_error: '/crm/settings/channels', channel_expires: '/crm/settings/channels' }
 const RECENT_DAYS = 7       // how far back payments / contracts count as news
 const MAX_DUE_ITEMS = 15    // individual «ждём оплату» rows; the rest go into one summary row
 const REFRESH_MS = 2 * 60 * 1000
@@ -80,7 +82,7 @@ export default function useNotifications() {
   const liveTimer = useRef(null)
   useEffect(() => {
     if (!canCrm) return
-    const stop = watchCrm(['crm_leads', 'crm_tasks', 'crm_notices'], () => {
+    const stop = watchCrm(['crm_leads', 'crm_tasks', 'crm_notices', 'crm_conversations'], () => {
       if (liveTimer.current) return
       liveTimer.current = setTimeout(() => { liveTimer.current = null; load() }, 4000)
     })
@@ -123,9 +125,14 @@ export default function useNotifications() {
         })
       } else if (NOTICES[n.type]) {
         out.push({
-          id: n.id, kind: NOTICES[n.type], at: n.at, to: n.type === 'lesson_unmarked' ? '/crm/lessons?period=past' : n.leadId ? `/crm/leads/${n.leadId}` : '/crm',
-          title: t(`notif.${n.type}`, { name: n.title || t('notif.no_name'), n: n.count }),
+          id: n.id, kind: NOTICES[n.type], at: n.at, to: NOTICE_LINKS[n.type] || (n.leadId ? `/crm/leads/${n.leadId}` : '/crm'),
+          title: t(`notif.${n.type}`, { name: n.title || t('notif.no_name'), n: n.count, date: n.until ? new Date(n.until).toLocaleDateString('ru-RU') : '' }),
           text: n.type === 'lesson_unmarked' ? formatDateTime(n.startsAt) : [n.from, n.to].filter(Boolean).join(' → '),
+        })
+      } else if (n.type === 'chat_waiting') {
+        out.push({
+          id: n.id, kind: 'chat', at: n.at, to: `/crm/chats?chat=${n.chatId}`,
+          title: t('notif.chat_waiting', { name: n.title || t('notif.no_name') }), text: n.reason || sourceMeta(n.channel).label,
         })
       } else if (n.type === 'ai_handoff') {
         out.push({

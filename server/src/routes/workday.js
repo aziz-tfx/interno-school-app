@@ -21,9 +21,10 @@
 import { notFound } from '../lib/errors.js'
 import { isAdmin, isStudent } from '../collections.js'
 import { normalizePhone } from '../lib/phone.js'
-import { mapContact, mapLead, mapActivity } from '../crm/service.js'
+import { mapContact, mapLead, mapActivity, ACTIVITIES } from '../crm/service.js'
 import { CRM_LIVE_ROLES, crmContext, redactLead, redactContact, redactActivity } from '../crm/access.js'
 import { NOT_POSTPAY, NOT_RETURN } from '../crm/service.js'
+import { CHAT_WAITS } from './crm/today.js'
 
 // How far back "new" goes. Older things belong to reports, not to a bell.
 const NEW_LEAD_DAYS = 7
@@ -53,7 +54,8 @@ export default async function workdayRoutes(app, { pool }) {
       const late = [tenantId, me(req)]
       const given = [tenantId, me(req), NEW_TASK_DAYS]
       const told = [tenantId, me(req), NOTICE_DAYS]
-      const [leads, overdue, assigned, notices] = await Promise.all([
+      const chatParams = [tenantId, me(req), NOTICE_DAYS]
+      const [leads, overdue, assigned, notices, chats] = await Promise.all([
         // Came in and nobody has reacted: mine, or not assigned to anyone yet.
         // A deal I created myself is not news to me.
         pool.query(`
@@ -86,6 +88,16 @@ export default async function workdayRoutes(app, { pool }) {
           SELECT n.*, ${scope.lead(told)} AS seen FROM crm_notices n LEFT JOIN crm_leads l ON l.id = n.lead_id
            WHERE n.tenant_id = $1 AND n.employee_id = $2 AND n.created_at > now() - make_interval(days => $3) AND l.deleted_at IS NULL
            ORDER BY n.created_at DESC LIMIT ${PER_KIND}`, told),
+        // A client waits in a chat: mine, or nobody's; a new request is told about above
+        !crm.rules.chats.enabled || !scope.canChat ? { rows: [] } : pool.query(`
+          SELECT v.id, v.waiting_since, v.handoff_reason, h.type, coalesce(nullif(c.name, ''), v.name) AS name
+            FROM crm_conversations v JOIN crm_channels h ON h.id = v.channel_id JOIN crm_contacts c ON c.id = v.contact_id
+            LEFT JOIN crm_leads l ON l.id = v.lead_id AND l.deleted_at IS NULL
+           WHERE v.tenant_id = $1 AND ${CHAT_WAITS} AND v.waiting_since > now() - make_interval(days => $3)
+             AND coalesce(CASE WHEN l.id IS NULL THEN c.responsible_id ELSE l.responsible_id END, $2) = $2
+             AND NOT (l.id IS NOT NULL AND l.first_response_at IS NULL AND l.created_by IS NULL AND v.handoff_reason IS NULL)
+             AND ${scope.chat(chatParams)}
+           ORDER BY v.waiting_since DESC LIMIT ${PER_KIND}`, chatParams),
       ])
       // A task may be mine while its deal is a colleague's
       const dealOf = (r) => (r.seen ? { leadId: r.lead_id, leadTitle: redactLead(scope, { title: r.lead_title }).title } : { leadId: null, leadTitle: null })
@@ -95,6 +107,9 @@ export default async function workdayRoutes(app, { pool }) {
           leadId: r.id, title: redactLead(scope, { title: r.contact_name || r.title || '' }).title, source: r.source,
           unassigned: !r.responsible_id,
         })
+      }
+      for (const r of chats.rows) {
+        items.push({ id: `chat_waiting:${r.id}:${r.waiting_since.getTime()}`, type: 'chat_waiting', at: r.waiting_since, chatId: r.id, title: redactLead(scope, { title: r.name }).title, channel: r.type, reason: r.handoff_reason })
       }
       for (const r of notices.rows) {
         items.push({ id: `notice:${r.id}`, type: r.type, at: r.created_at, leadId: r.seen ? r.lead_id : null, ...r.data, ...(r.data.title && { title: redactLead(scope, { title: r.data.title }).title }) })
@@ -178,8 +193,8 @@ export default async function workdayRoutes(app, { pool }) {
     const seen = scope.all ? '' : `AND (a.lead_id IS NULL OR ${scope.lead(aParams)})`
     const { rows: activities } = (contactIds.length || leadIds.length)
       ? await pool.query(`
-          SELECT a.*, l.title AS lead_title
-            FROM crm_activities a LEFT JOIN crm_leads l ON l.id = a.lead_id
+          SELECT ${ACTIVITIES.fields}, l.title AS lead_title
+            FROM ${ACTIVITIES.from} LEFT JOIN crm_leads l ON l.id = a.lead_id
            WHERE a.tenant_id = $1 AND (a.contact_id = ANY($2::uuid[]) OR a.lead_id = ANY($3::uuid[])) ${seen}
            ORDER BY a.created_at DESC LIMIT ${limit}`, aParams)
       : { rows: [] }

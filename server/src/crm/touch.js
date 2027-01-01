@@ -16,16 +16,19 @@ import { onReturnTouch } from './returns.js'
 
 const OLD_DAYS = 1 // a call history loaded later than this sets no tasks
 
+/** Written by an employee — here, or in the channel's own app, which doesn't say who. */
+const byPerson = (a) => !!a.author_id || a.meta?.app === true
+
 /** A person reached out, or talked to the client who called. */
 const isContact = (a) => (a.type === 'call' && (a.direction === 'out' || a.meta?.answered === true))
-  || (a.type === 'message' && a.direction === 'out' && !!a.author_id && a.meta?.delivered !== false)
+  || (a.type === 'message' && a.direction === 'out' && byPerson(a) && a.meta?.delivered !== false)
 
 /** Notes counted as an answer before these rules; with either of them on they don't. */
 export const strictAnswer = (rules) => rules.response_time.enabled || rules.no_answer.enabled
 
 const isAnswer = (rules, a) => (strictAnswer(rules)
   ? isContact(a)
-  : a.direction === 'out' && ['call', 'message', 'note'].includes(a.type) && !!a.author_id)
+  : a.direction === 'out' && ['call', 'message', 'note'].includes(a.type) && byPerson(a))
 
 export async function afterActivity(db, tenantId, a) {
   if (!['call', 'message', 'note'].includes(a.type)) return

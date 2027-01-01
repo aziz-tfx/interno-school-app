@@ -13,6 +13,8 @@ export function crmGuards(app, pool) {
   return {
     crm: { preHandler: [app.authenticate, load] },
     write: need(s => !s.readOnly, 'Доступен только просмотр'),
+    chat: need(s => s.canChat, 'Нет доступа к чатам'),
+    templates: need(s => s.canEditTemplates, 'Шаблоны меняет руководитель'),
     configure: need(s => s.canConfigure, 'Настраивать CRM может руководитель'),
     reasons: need(s => s.canEditReasons, 'Причины отказа меняет руководитель'),
     exporter: need(s => s.canExport, 'Выгружать сделки может руководитель'),

@@ -17,6 +17,8 @@ export const RULE_PARAMS = {
   lessons: { dayBefore: true, hoursBefore: [2, 1, 12], unmarkedHours: [3, 1, 48] },
   return_leads: { perDay: [20, 1, 500], maxReturns: [3, 1, 10], maxAttempts: [5, 1, 20], months: [6, 1, 24] },
   missed_calls: { minutes: [15, 1, 240] },
+  // ai: who runs the agent — amoCRM as before (off) or this CRM (on)
+  chats: { ai: false, aiPauseHours: [12, 1, 72] },
   stuck: { in_work: [1, 1, 60], qualified: [2, 1, 60], lesson_visited: [1, 1, 60], terms: [3, 1, 60], booking: [7, 1, 60] },
 }
 

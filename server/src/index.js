@@ -83,6 +83,9 @@ startPlansScheduler(pool, reminders, app.log)
 // Distribution, no answer, lessons, returns, stuck deals (crm/watch.js)
 startRulesScheduler(pool, reminders, app.log)
 
+// Instagram and Telegram chats: what came in, answers, the agent (crm/chatWorker.js)
+app.chats.start()
+
 // Face terminals the server can reach: fetch recognitions the push missed
 // (office internet down, server restarting). Terminals without an address
 // rely on the push alone.

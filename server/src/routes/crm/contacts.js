@@ -11,9 +11,9 @@
 
 import { tx } from '../../db.js'
 import { forbidden, notFound, badRequest } from '../../lib/errors.js'
-import { normalizePhone, normalizePhones } from '../../lib/phone.js'
+import { normalizePhone } from '../../lib/phone.js'
 import {
-  assertRefs, mapContact, mapLead, mapActivity, createContact, findContactByPhone, cleanFieldValues, takenError,
+  assertRefs, mapContact, mapLead, mapActivity, createContact, findContactByPhone, cleanFieldValues, takenError, mergeContacts, ACTIVITIES,
 } from '../../crm/service.js'
 import { enqueue } from '../../crm/events.js'
 import { redactLead, redactContact, redactActivity } from '../../crm/access.js'
@@ -121,7 +121,7 @@ export default async function crmContactRoutes(app, { pool }) {
     // Not a word from the deals this person can't open
     const seen = scope.all ? '' : `AND (a.lead_id IS NULL OR ${scope.lead(params)})`
     const { rows } = await pool.query(`
-      SELECT a.*, l.title AS lead_title FROM crm_activities a LEFT JOIN crm_leads l ON l.id = a.lead_id
+      SELECT ${ACTIVITIES.fields}, l.title AS lead_title FROM ${ACTIVITIES.from} LEFT JOIN crm_leads l ON l.id = a.lead_id
        WHERE a.tenant_id = $2 AND (a.contact_id = $1 OR a.lead_id IN (SELECT id FROM crm_leads WHERE contact_id = $1)) ${seen}
        ORDER BY a.created_at DESC LIMIT ${limit}`, params)
     return rows.map(r => redactActivity(scope, { ...mapActivity(r), leadTitle: r.lead_title }))
@@ -174,9 +174,7 @@ export default async function crmContactRoutes(app, { pool }) {
     return mapContact(c)
   })
 
-  // Everything of the other contacts moves here: deals, timeline, tasks,
-  // files; phones are combined and empty details filled in. The others are
-  // soft-deleted (still in the database).
+  // Everything of the other contacts moves here, see mergeContacts()
   app.post('/api/crm/contacts/:id/merge', {
     ...write,
     schema: { body: { type: 'object', required: ['ids'], properties: { ids: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 50 } } } },
@@ -185,35 +183,13 @@ export default async function crmContactRoutes(app, { pool }) {
     const ids = [...new Set(req.body.ids)].filter(x => x !== id)
     if (!ids.length || !ids.every(isUuid)) throw badRequest('ids: неверный id')
     const merged = await tx(pool, async (db) => {
-      const target = await contactRow(db, req, id, { forUpdate: true })
+      await contactRow(db, req, id, { forUpdate: true })
       const params = [ids, T(req)]
       const { rows: sources } = await db.query(
-        `SELECT c.* FROM crm_contacts c WHERE c.id = ANY($1::uuid[]) AND c.tenant_id = $2 AND c.deleted_at IS NULL
+        `SELECT c.id FROM crm_contacts c WHERE c.id = ANY($1::uuid[]) AND c.tenant_id = $2 AND c.deleted_at IS NULL
             AND ${req.crm.scope.contact(params)} FOR UPDATE`, params)
       if (sources.length !== ids.length) throw notFound('Контакт не найден')
-      for (const table of ['crm_leads', 'crm_activities', 'crm_tasks', 'crm_files']) {
-        await db.query(`UPDATE ${table} SET contact_id = $1 WHERE contact_id = ANY($2::uuid[])`, [id, ids])
-      }
-      // free the unique telegram/instagram ids before the target takes them
-      await db.query('UPDATE crm_contacts SET deleted_at = now() WHERE id = ANY($1::uuid[])', [ids])
-      const pick = (key) => target[key] || sources.find(s => s[key])?.[key] || null
-      const fields = Object.assign({}, ...sources.map(s => s.custom?.fields || {}), target.custom?.fields || {})
-      const { rows: [c] } = await db.query(
-        `UPDATE crm_contacts SET name = $2, phones = $3, email = $4, instagram = $5, telegram_id = $6,
-           telegram_username = $7, student_id = $8, responsible_id = $9,
-           custom = jsonb_set(custom, '{fields}', $10::jsonb)
-         WHERE id = $1 RETURNING *`,
-        [id, target.name || sources.find(s => s.name)?.name || '',
-         normalizePhones([...target.phones, ...sources.flatMap(s => s.phones)]),
-         pick('email'), pick('instagram'), pick('telegram_id'), pick('telegram_username'), pick('student_id'),
-         pick('responsible_id'), fields]
-      )
-      await db.query(
-        `INSERT INTO crm_activities (tenant_id, contact_id, type, author_id, body, meta)
-         VALUES ($1, $2, 'system', $3, $4, $5)`,
-        [T(req), id, me(req), `Объединены контакты: ${sources.map(s => s.name || s.phones[0] || '—').join(', ')}`, { mergedIds: ids }]
-      )
-      return c
+      return mergeContacts(db, T(req), id, ids, me(req))
     })
     return mapContact(merged)
   })

@@ -63,7 +63,7 @@ export function startingPlan(student, pays, { after = '' } = {}) {
   return { source: 'date', paymentId: money[0]?.id || null, total, prepaid: total - rest, parts: [{ date: String(date).slice(0, 10), amount: rest }] }
 }
 
-const EMPLOYEE_ACTIVE = `coalesce(e.status, 'active') = 'active' AND coalesce(e.data->>'deleted', 'false') <> 'true'`
+export const EMPLOYEE_ACTIVE = `coalesce(e.status, 'active') = 'active' AND coalesce(e.data->>'deleted', 'false') <> 'true'`
 
 /** Payments know people by managerId or by the old numeric id, the CRM by document id. */
 async function employeeOf(db, tenantId, payment) {

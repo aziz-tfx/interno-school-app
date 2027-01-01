@@ -20,9 +20,9 @@ import { crmGuards } from './guard.js'
 const LABELS = {
   distribution: 'распределение заявок', no_answer: 'передача заявки без ответа', auto_in_work: '«Взято в работу» ставит система',
   response_time: 'время ответа по звонкам и сообщениям', lessons: 'открытые уроки', return_leads: 'возврат лидов',
-  missed_calls: 'задача по пропущенному звонку', stuck: 'зависшие сделки', work_hours: 'рабочие часы школы',
+  missed_calls: 'задача по пропущенному звонку', stuck: 'зависшие сделки', chats: 'чаты', work_hours: 'рабочие часы школы',
 }
-const ANY_FUNNEL = new Set(['missed_calls', 'response_time'])
+const ANY_FUNNEL = new Set(['missed_calls', 'response_time', 'chats'])
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
 /** The rules as the site needs them: { distribution: { enabled, params }, … }. */
@@ -50,6 +50,10 @@ export default async function crmAutomationRoutes(app, { pool }) {
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`crm-rules:${T(req)}`])
       const before = (await loadRules(db, T(req)))[key]
       const on = enabled ?? before.enabled
+      if (key === 'chats' && before.enabled && !on) {
+        const { rows: [live] } = await db.query(`SELECT 1 FROM crm_channels WHERE tenant_id = $1 AND status <> 'off' LIMIT 1`, [T(req)])
+        if (live) throw badRequest('Сначала отключите каналы: иначе сообщения клиентов некому будет показать')
+      }
       let clean
       try { clean = cleanParams(key, params || {}) } catch (err) { throw badRequest(err.message) }
       const next = { ...before.params, ...clean }

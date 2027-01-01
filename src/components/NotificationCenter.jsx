@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate, useLocation } from 'react-router-dom'
 import {
-  Bell, UserPlus, ListTodo, AlarmClock, Bot, Wallet, FileSignature, CreditCard, ClipboardCheck, CheckCheck, X, ArrowRightLeft, UserX, Undo2,
+  Bell, UserPlus, ListTodo, AlarmClock, Bot, Wallet, FileSignature, CreditCard, ClipboardCheck, CheckCheck, X, ArrowRightLeft, UserX, Undo2, MessageCircle,
 } from 'lucide-react'
 import useNotifications from '../hooks/useNotifications'
 import { useLanguage } from '../contexts/LanguageContext'
@@ -17,6 +17,7 @@ const KINDS = {
   passed:       { icon: ArrowRightLeft, cls: 'bg-orange-100 text-orange-600' },
   line:         { icon: UserX,          cls: 'bg-red-100 text-red-600' },
   back:         { icon: Undo2,          cls: 'bg-emerald-100 text-emerald-600' },
+  chat:         { icon: MessageCircle,  cls: 'bg-sky-100 text-sky-600' },
   ai:           { icon: Bot,            cls: 'bg-fuchsia-100 text-fuchsia-600' },
   pay_today:    { icon: Wallet,         cls: 'bg-amber-100 text-amber-600' },
   pay_overdue:  { icon: Wallet,         cls: 'bg-red-100 text-red-600' },

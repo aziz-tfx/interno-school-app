@@ -96,7 +96,7 @@ test('preview counts everything, names the family member and changes nothing', a
   assert.deepEqual(p.related.map(c => c.name), ['Нигора Остаётся'])
   assert.deepEqual(p.counts, {
     calls: 1, history: p.counts.history, tasks: 1, files: 1, lessons: 0, plans: 0, deals: 1, contacts: 1, learning: 3, messages: 1,
-    accounts: 1, students: 1, requests: 1, conversations: 1, amoCopy: 3, attendance: 1, log: 1,
+    accounts: 1, students: 1, requests: 1, conversations: 1, amoCopy: 3, chats: 0, attendance: 1, log: 1,
   })
   assert.ok(p.counts.history >= 2)
   assert.deepEqual(p.keeps, { payments: 1, contracts: 1 })

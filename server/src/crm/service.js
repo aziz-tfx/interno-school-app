@@ -73,7 +73,15 @@ export const mapLead = (r) => ({
 export const mapActivity = (r) => ({
   id: r.id, leadId: r.lead_id, contactId: r.contact_id, type: r.type, direction: r.direction,
   channel: r.channel, authorId: r.author_id, body: r.body, meta: r.meta, createdAt: r.created_at,
+  ...(r.message_id && { messageId: r.message_id, conversationId: r.conversation_id, attachments: r.attachments, unsent: !!r.unsent_at }),
 })
+
+/** The timeline (alias a). The text of a chat message stays with the message: unsent there, it is gone here. */
+export const ACTIVITIES = {
+  fields: `a.id, a.tenant_id, a.lead_id, a.contact_id, a.type, a.direction, a.channel, a.author_id, a.meta, a.created_at, a.message_id,
+    coalesce(a.body, xm.body) AS body, xm.conversation_id, xm.attachments, xm.deleted_at AS unsent_at`,
+  from: 'crm_activities a LEFT JOIN crm_messages xm ON xm.id = a.message_id',
+}
 
 export const mapTask = (r) => ({
   id: r.id, leadId: r.lead_id, contactId: r.contact_id, assigneeId: r.assignee_id, text: r.text,
@@ -234,16 +242,51 @@ export async function findOrCreateContact(db, tenantId, input, authorId = null) 
   return { contact: c, created: false }
 }
 
+/**
+ * Everything of the other contacts moves to `id`: deals, chats, timeline,
+ * tasks, files; phones are combined and empty details filled in. The others
+ * are soft-deleted (still in the database). Who may do it is the caller's check.
+ */
+export async function mergeContacts(db, tenantId, id, ids, authorId = null) {
+  const { rows } = await db.query('SELECT * FROM crm_contacts WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL ORDER BY id FOR UPDATE', [tenantId, [id, ...ids]])
+  const target = rows.find(c => c.id === id)
+  const sources = ids.map(x => rows.find(c => c.id === x)).filter(Boolean)
+  if (!target || sources.length !== ids.length) throw notFound('Контакт не найден')
+  for (const table of ['crm_leads', 'crm_activities', 'crm_tasks', 'crm_files', 'crm_conversations']) {
+    await db.query(`UPDATE ${table} SET contact_id = $1 WHERE contact_id = ANY($2::uuid[])`, [id, ids])
+  }
+  // free the unique telegram/instagram ids before the target takes them
+  await db.query('UPDATE crm_contacts SET deleted_at = now() WHERE id = ANY($1::uuid[])', [ids])
+  const pick = (key) => target[key] || sources.find(s => s[key])?.[key] || null
+  const fields = Object.assign({}, ...sources.map(s => s.custom?.fields || {}), target.custom?.fields || {})
+  const { rows: [c] } = await db.query(
+    `UPDATE crm_contacts SET name = $2, phones = $3, email = $4, instagram = $5, telegram_id = $6,
+       telegram_username = $7, student_id = $8, responsible_id = $9,
+       custom = jsonb_set(custom, '{fields}', $10::jsonb)
+     WHERE id = $1 RETURNING *`,
+    [id, target.name || sources.find(s => s.name)?.name || '',
+     normalizePhones([...target.phones, ...sources.flatMap(s => s.phones)]),
+     pick('email'), pick('instagram'), pick('telegram_id'), pick('telegram_username'), pick('student_id'),
+     pick('responsible_id'), fields]
+  )
+  await db.query(
+    `INSERT INTO crm_activities (tenant_id, contact_id, type, author_id, body, meta)
+     VALUES ($1, $2, 'system', $3, $4, $5)`,
+    [tenantId, id, authorId, `Объединены контакты: ${sources.map(s => s.name || s.phones[0] || '—').join(', ')}`, { mergedIds: ids }]
+  )
+  return c
+}
+
 // ─── Activities ──────────────────────────────────────────────────────────
 
 export async function addActivity(db, tenantId, { leadId = null, contactId = null, type, direction = null,
-  channel = null, authorId = null, body = null, meta = {}, createdAt = null, amoKey = null }) {
+  channel = null, authorId = null, body = null, meta = {}, createdAt = null, amoKey = null, messageId = null }) {
   const { rows: [a] } = await db.query(
-    `INSERT INTO crm_activities (tenant_id, lead_id, contact_id, type, direction, channel, author_id, body, meta, amo_key, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, coalesce($11, now()))
+    `INSERT INTO crm_activities (tenant_id, lead_id, contact_id, type, direction, channel, author_id, body, meta, amo_key, created_at, message_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, coalesce($11, now()), $12)
      ON CONFLICT (tenant_id, amo_key) DO UPDATE SET body = EXCLUDED.body, meta = EXCLUDED.meta
      RETURNING *`,
-    [tenantId, leadId, contactId, type, direction, channel, authorId, body, meta, amoKey, createdAt]
+    [tenantId, leadId, contactId, type, direction, channel, authorId, body, meta, amoKey, createdAt, messageId]
   )
   if (leadId) {
     await db.query('UPDATE crm_leads SET last_activity_at = greatest(coalesce(last_activity_at, $2), $2) WHERE id = $1', [leadId, a.created_at])

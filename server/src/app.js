@@ -25,6 +25,9 @@ import crmLessonRoutes from './routes/crm/lessons.js'
 import crmTodayRoutes from './routes/crm/today.js'
 import crmPaymentRoutes from './routes/crm/payments.js'
 import crmTelephonyRoutes from './routes/crm/telephony.js'
+import crmChatRoutes from './routes/crm/chats.js'
+import crmChannelRoutes from './routes/crm/channels.js'
+import channelRoutes from './routes/channels.js'
 import publicRoutes from './routes/public.js'
 import telegramRoutes from './routes/telegram.js'
 import adminRoutes from './routes/admin.js'
@@ -32,6 +35,7 @@ import workdayRoutes from './routes/workday.js'
 import vercelRoutes from './routes/vercel.js'
 import scheduleSheetRoutes from './routes/scheduleSheet.js'
 import timeclockRoutes from './routes/timeclock.js'
+import { createChatWorker } from './crm/chatWorker.js'
 import { initTenantConfig } from './vercel/_lib/tenantConfig.js'
 import { sendTelegram, setTelegramWebhook, setTelegramMenuButton } from './telegram.js'
 
@@ -97,6 +101,9 @@ export async function buildApp({ config, pool, telegram = { send: sendTelegram, 
   initTenantConfig(pool) // the former Vercel functions read settings and documents through it
   const amoLive = createAmoLive({ pool })
   app.addHook('onClose', () => amoLive.stop())
+  // chats in the background; index.js starts its timers, here only what a request wakes
+  app.decorate('chats', createChatWorker({ pool, config, log: app.log, telegram }))
+  app.addHook('onClose', () => app.chats.stop())
   const deps = { pool, config, realtime, telegram, amoLive }
   await app.register(authRoutes, deps)
   await app.register(collectionRoutes, deps)
@@ -111,6 +118,9 @@ export async function buildApp({ config, pool, telegram = { send: sendTelegram, 
   await app.register(crmAutomationRoutes, deps)
   await app.register(crmLessonRoutes, deps)
   await app.register(crmTelephonyRoutes, deps)
+  await app.register(crmChatRoutes, deps)
+  await app.register(crmChannelRoutes, deps)
+  await app.register(channelRoutes, deps)
   await app.register(publicRoutes, deps)
   await app.register(telegramRoutes, deps)
   await app.register(adminRoutes, deps)

@@ -8,6 +8,7 @@
 //   /crm/leads/:id          a deal as a page
 //   /crm/payments/:tab      «Доплаты»        ?month=&branch=   (payment schedules on)
 //   /crm/lessons            «Открытые уроки» ?period=&branch=  (rule `lessons` on)
+//   /crm/chats              «Чаты»           ?chat=&tab=&q=&channel=  (rule `chats` on)
 //   /crm/tasks, /contacts, /analytics, /settings/:tab
 // ?lead= opens a deal in the side panel over any of them, ?contact= a contact.
 
@@ -36,6 +37,8 @@ import CrmTasks from '../components/crm/CrmTasks'
 import CrmAnalytics from '../components/crm/CrmAnalytics'
 import CrmSettings from '../components/crm/CrmSettings'
 import CrmPayments, { thisMonth } from '../components/crm/CrmPayments'
+import CrmChats from '../components/crm/CrmChats'
+import { useLive } from '../components/crm/useLive'
 import CrmLessons, { BookLessonDialog } from '../components/crm/CrmLessons'
 import { PostponeReturnDialog } from '../components/crm/ReturnBlock'
 import { StageSheet, StageFieldsDialog, LossReasonDialog, WonDialog } from '../components/crm/StageDialogs'
@@ -92,6 +95,8 @@ export default function Crm() {
   const isHead = MANAGER_ROLES.includes(user?.role) && can.write // decides on postponements, freezes, terminations
   const showPayments = !!settings?.paymentPlans && can.seeMoney
   const showLessons = !!ruleOf(settings, 'lessons')
+  const showChats = !!ruleOf(settings, 'chats') && !!can.chat
+  const { data: waiting } = useLive(async () => (showChats ? crm.chatCounts() : null), `chats:${showChats}`, ['crm_conversations'], { delay: 1500 })
 
   // People who can own deals, and a lookup for names by employee doc id
   const staff = useMemo(
@@ -286,8 +291,8 @@ export default function Crm() {
   if (!pipelines) return loadError ? <Failed error={loadError} onRetry={loadPipelines} /> : <Spinner className="py-24" />
   if (onDeals && pipeline && !wanted) return <Navigate replace to={withParams(p => p.set('pipeline', pipelineKey(pipeline)))} state={location.state} />
   // whether «Доплаты» exists is known only with the settings
-  if ((section === 'payments' || section === 'lessons') && !settings) return settingsError ? <Failed error={settingsError} onRetry={loadSettings} /> : <Spinner className="py-24" />
-  if (!['', 'deals', 'leads', 'tasks', 'contacts', 'analytics', 'settings', ...(showPayments ? ['payments'] : []), ...(showLessons ? ['lessons'] : [])].includes(section) || (section === 'leads' && !sub)) return <Navigate replace to="/crm" />
+  if (['payments', 'lessons', 'chats'].includes(section) && !settings) return settingsError ? <Failed error={settingsError} onRetry={loadSettings} /> : <Spinner className="py-24" />
+  if (!['', 'deals', 'leads', 'tasks', 'contacts', 'analytics', 'settings', ...(showPayments ? ['payments'] : []), ...(showLessons ? ['lessons'] : []), ...(showChats ? ['chats'] : [])].includes(section) || (section === 'leads' && !sub)) return <Navigate replace to="/crm" />
 
   const dealProps = {
     reloadKey: refreshKey, onOpenLead: openLead, onOpenContact: openContact, onMove: moveLead, onChanged: refresh,
@@ -299,7 +304,8 @@ export default function Crm() {
   const leadId = section !== 'leads' && params.get('lead')
   const contactId = params.get('contact')
   // These fill the window and scroll inside; the others scroll as a page
-  const fills = (onDeals && view === 'board') || section === 'leads'
+  const fills = (onDeals && view === 'board') || section === 'leads' || section === 'chats'
+  const inChat = section === 'chats' && params.get('chat') // a phone gives the whole screen to it
 
   return (
     <CrmContext.Provider value={context}>
@@ -307,9 +313,10 @@ export default function Crm() {
       <div className={`crm md:-mt-3 md:-mb-3 flex flex-col gap-2 ${
         fills ? 'h-[calc(100dvh-var(--tabbar-h)-84px)] sm:h-[calc(100dvh-var(--tabbar-h)-88px)] md:h-[calc(100dvh-88px)] min-h-[420px]' : ''}`}>
         {section !== 'leads' && (
-          <nav aria-label="CRM" className="shrink-0 flex items-center gap-2">
+          <nav aria-label="CRM" className={`shrink-0 flex items-center gap-2 ${inChat ? 'max-md:hidden' : ''}`}>
             <NavTabs>
               <NavTab to="/crm" active={section === ''}>{t('crm.nav.today')}</NavTab>
+              {showChats && <NavTab to="/crm/chats" active={section === 'chats'} count={waiting?.waiting}>{t('crm.nav.chats')}</NavTab>}
               {pipelines.map(p => (
                 <NavTab key={p.id} to={dealsLink(p)} active={onDeals && p.id === pipeline?.id} count={counts[p.id]}>{dataName(p.name)}</NavTab>
               ))}
@@ -317,7 +324,7 @@ export default function Crm() {
               <NavTab to="/crm/contacts" active={section === 'contacts'}>{t('crm.nav.contacts')}</NavTab>
               {showLessons && <NavTab to="/crm/lessons" active={section === 'lessons'}>{t('crm.nav.lessons')}</NavTab>}
               <NavTab to="/crm/analytics" active={section === 'analytics'}>{t('crm.nav.analytics')}</NavTab>
-              {(can.configure || can.editReasons || (user?.role === 'rop' && settings?.automation)) && (
+              {(can.configure || can.editReasons || (can.templates && showChats) || (user?.role === 'rop' && settings?.automation)) && (
                 <NavTab to="/crm/settings" active={section === 'settings'} title={t('crm.nav.settings')}><Settings2 size={17} className="my-0.5" /></NavTab>
               )}
             </NavTabs>
@@ -354,6 +361,9 @@ export default function Crm() {
         ) : section === 'lessons' ? (
           <CrmLessons period={params.get('period') || 'now'} branchId={params.get('branch') || ''} onOpenLead={openLead} onNoShow={onNoShow}
             onParams={(change) => navigate(withParams(p => Object.entries(change).forEach(([k, v]) => (v ? p.set(k, v) : p.delete(k)))), { replace: true })} />
+        ) : section === 'chats' ? (
+          <CrmChats params={params} onOpenLead={openLead} onOpenContact={openContact} onChanged={refresh} refreshKey={refreshKey}
+            onParams={(change, options) => navigate(withParams(p => Object.entries(change).forEach(([k, v]) => (v ? p.set(k, v) : p.delete(k)))), options)} />
         ) : section === 'contacts' ? (
           <CrmContacts onOpenContact={openContact} />
         ) : section === 'analytics' ? (

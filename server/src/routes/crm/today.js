@@ -3,6 +3,7 @@
 //   GET /api/crm/today?assigneeId=me (default) | all | <employee id>
 //
 //   missed   clients whose last call nobody picked up, returned or planned to
+//   messages clients waiting for an answer in a chat (rule `chats`)
 //   leads    requests nobody has answered yet and nobody has planned to
 //   overdue, today   open tasks
 //   idle     open deals without a task
@@ -11,10 +12,10 @@
 //   team     per manager: open deals, no answer, no task, overdue (heads only)
 //
 // Each list is { total, items }. Nothing is stored: an item leaves the queue
-// once it is dealt with. Unread messages join with their own stage of docs/ТЗ_CRM.md.
+// once it is dealt with.
 
 import { mapTask, needsNext, NOT_POSTPAY, NOT_RETURN } from '../../crm/service.js'
-import { redactLead, redactContact, redactTask, CRM_MANAGER_ROLES } from '../../crm/access.js'
+import { redactLead, redactContact, redactTask, maskPhones, CRM_MANAGER_ROLES } from '../../crm/access.js'
 import { workHours } from '../../crm/rules.js'
 import { lineState } from '../../crm/distribution.js'
 import { crmGuards } from './guard.js'
@@ -26,6 +27,9 @@ const MISSED_DAYS = 3
 
 const UNANSWERED = `l.first_response_at IS NULL AND ${NOT_POSTPAY('l')} AND ${NOT_RETURN('l')} AND l.created_by IS NULL AND l.created_at > now() - interval '${NEW_LEAD_DAYS} days'`
 const NO_TASK = 'NOT EXISTS (SELECT 1 FROM crm_tasks xt WHERE xt.lead_id = l.id AND xt.done_at IS NULL)'
+// The client waits for a person: not while the agent is about to answer, and
+// not when the whole deal is already among the new requests
+export const CHAT_WAITS = `v.waiting_since IS NOT NULL AND NOT (v.mode = 'ai' AND v.ai_due_at IS NOT NULL)`
 const DEAL = `l.id AS lead_id, l.title AS lead_title, l.source, l.course_id, l.branch_id, l.stage_id, l.responsible_id, l.student_id, l.sale_state,
   c.name AS contact_name, c.phones, c.instagram, c.telegram_username`
 // Taking a free request also moves it from «Неразобранное» to «Новая заявка»
@@ -102,6 +106,27 @@ export default async function crmTodayRoutes(app, { pool }) {
            OR (b.status IN ('booked', 'confirmed') AND x.starts_at <= now() AND x.starts_at > now() - interval '3 days'))
        ORDER BY x.starts_at LIMIT ${limit}`
 
+    const messages = async () => {
+      if (!rules.chats.enabled || !scope.canChat) return null
+      const params = [tenantId]
+      const seen = scope.chat(params)
+      let mine = 'true'
+      if (person) { params.push(person); mine = `coalesce(CASE WHEN l.id IS NULL THEN c.responsible_id ELSE l.responsible_id END, $${params.length}) = $${params.length}` }
+      const { rows } = await pool.query(`
+        SELECT v.id, v.waiting_since, v.handoff_reason, v.name, h.type, c.name AS contact_name, c.phones, l.responsible_id, y.body, count(*) OVER () AS total
+          FROM crm_conversations v JOIN crm_channels h ON h.id = v.channel_id JOIN crm_contacts c ON c.id = v.contact_id
+          LEFT JOIN crm_leads l ON l.id = v.lead_id AND l.deleted_at IS NULL LEFT JOIN crm_stages s ON s.id = l.stage_id
+          LEFT JOIN LATERAL (SELECT body FROM crm_messages m WHERE m.conversation_id = v.id AND m.direction = 'in' ORDER BY seq DESC LIMIT 1) y ON true
+         WHERE v.tenant_id = $1 AND ${CHAT_WAITS} AND NOT coalesce(s.kind = 'open' AND ${UNANSWERED} AND ${NO_TASK}, false) AND ${mine} AND ${seen}
+         ORDER BY v.waiting_since LIMIT ${LIMIT}`, params)
+      const hide = (t) => (scope.hidePhones ? maskPhones(t) : t)
+      return {
+        total: Number(rows[0]?.total || 0),
+        items: rows.map(r => ({ chatId: r.id, at: r.waiting_since, channel: r.type, name: hide(r.contact_name || r.name), phone: scope.hidePhones ? null : r.phones[0] || null,
+          text: hide(String(r.body || '').slice(0, 200)), reason: r.handoff_reason, responsibleId: r.responsible_id })),
+      }
+    }
+
     const tasks = async (due) => {
       const params = [tenantId]
       let mine = scope.task(params)
@@ -122,7 +147,7 @@ export default async function crmTodayRoutes(app, { pool }) {
     }
 
     const canSeeTeam = CRM_MANAGER_ROLES.has(req.user.role)
-    const [missed, leads, overdue, today, idle, team, lessons, returns, line] = await Promise.all([
+    const [missed, leads, overdue, today, idle, team, lessons, returns, line, chats] = await Promise.all([
       query(missedSql, { free: true }),
       query(leadsSql, { free: true }),
       tasks('t.due_at < now()'),
@@ -132,15 +157,29 @@ export default async function crmTodayRoutes(app, { pool }) {
       rules.lessons.enabled ? query(lessonsSql) : null,
       rules.return_leads.enabled ? query(returnsSql, { free: true }) : null,
       canSeeTeam && rules.distribution.enabled ? lineState(pool, tenantId, rules) : null,
+      messages(),
     ])
     const list = ({ total, rows }) => ({ total, items: rows.map(r => ({ at: r.at, lead: deal(r), ...(r.take_stage && { takeStageId: r.take_stage }) })) })
-    return {
+    const body = {
       canWrite: !scope.readOnly, nextTaskRequired: rules.next_task.enabled,
       missed: list(missed), leads: list(leads), overdue, today, idle: list(idle), team,
       ...(rules.response_time.enabled && { answerNorm: { minutes: rules.response_time.params.minutes, hours: workHours(rules) } }),
+      ...(chats && { messages: chats }),
       ...(lessons && { lessons: { total: lessons.total, items: lessons.rows.map(r => ({ bookingId: r.booking_id, status: r.status, at: r.at, branchId: r.lesson_branch, courseId: r.lesson_course, lead: deal(r) })) } }),
       ...(returns && { returns: { total: returns.total, items: returns.rows.map(r => ({ at: r.at, reason: r.loss_reason, reasonCode: r.reason_code, refusedAt: r.refused_at, lead: deal(r) })) } }),
       ...(line && { line: line.filter(p => p.takesPart).map(p => ({ id: p.id, online: p.online, since: p.since })) }),
+    }
+    if (chats) await withChats([body.missed, body.leads, overdue, today, body.idle, body.lessons, body.returns].flatMap(g => g?.items || []).map(i => i.lead).filter(Boolean))
+    return body
+
+    /** «Написать» opens the client's chat here when there is one: lead.chats */
+    async function withChats(deals) {
+      const params = [[...new Set(deals.map(d => d.id))], tenantId]
+      const { rows } = await pool.query(
+        `SELECT d.id AS deal, v.id, h.name FROM crm_leads d JOIN crm_conversations v ON v.contact_id = d.contact_id JOIN crm_channels h ON h.id = v.channel_id
+           JOIN crm_contacts c ON c.id = v.contact_id LEFT JOIN crm_leads l ON l.id = v.lead_id AND l.deleted_at IS NULL
+          WHERE d.id = ANY($1) AND v.tenant_id = $2 AND ${scope.chat(params)} ORDER BY v.last_message_at DESC`, params)
+      for (const d of deals) d.chats = rows.filter(r => r.deal === d.id).map(r => ({ id: r.id, channel: { name: r.name } }))
     }
   })
 }

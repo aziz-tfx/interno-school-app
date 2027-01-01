@@ -10,7 +10,7 @@ import { toast } from '../Toaster'
 import { inputCls, quietBtn } from './common'
 
 const COUNTS = ['contacts', 'deals', 'students', 'accounts', 'requests', 'history', 'calls', 'tasks', 'files', 'lessons', 'plans',
-  'learning', 'attendance', 'messages', 'conversations', 'amoCopy', 'log']
+  'learning', 'attendance', 'chats', 'messages', 'conversations', 'amoCopy', 'log']
 const phone = (p) => formatPhone(p.length === 9 ? `998${p}` : p)
 const key = (c) => `${c.kind}:${c.id}`
 const date = (at) => (at ? new Date(at).toLocaleDateString(currentLanguage() === 'uz' ? 'uz-UZ' : 'ru-RU') : '')

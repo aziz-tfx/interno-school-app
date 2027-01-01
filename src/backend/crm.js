@@ -107,15 +107,36 @@ export const crm = {
   updateField: (id, body) => api(`/api/crm/fields/${id}`, json('PATCH', body)),
   deleteField: (id) => api(`/api/crm/fields/${id}`, { method: 'DELETE' }),
 
+  // «Чаты» — see server/src/routes/crm/chats.js and channels.js
+  chats: (params) => api(`/api/crm/chats${qs(params)}`),
+  chatCounts: () => api('/api/crm/chats/counts'),
+  chat: (id) => api(`/api/crm/chats/${id}`),
+  messages: (id, before) => api(`/api/crm/chats/${id}/messages${qs({ before })}`),
+  /** { text, key, replyTo, isPrivate }; the same key never sends twice */
+  sendMessage: (id, body) => api(`/api/crm/chats/${id}/messages`, json('POST', body)),
+  sendFile: (id, file, { key, text }) => upload(`/api/crm/chats/${id}/files${qs({ name: file.name, type: file.type, key, text })}`, file),
+  readChat: (id, done = false) => api(`/api/crm/chats/${id}/read`, json('POST', { done })),
+  setChatMode: (id, mode) => api(`/api/crm/chats/${id}/mode`, json('POST', { mode })),
+  chatLead: (id) => api(`/api/crm/chats/${id}/lead`, json('POST', {})),
+  retryMessage: (id) => api(`/api/crm/messages/${id}/retry`, json('POST', {})),
+  /** hide | unhide | delete */
+  moderateComment: (id, action) => api(`/api/crm/messages/${id}/comment`, json('POST', { action })),
+  templates: () => api('/api/crm/templates'),
+  createTemplate: (body) => api('/api/crm/templates', json('POST', body)),
+  updateTemplate: (id, body) => api(`/api/crm/templates/${id}`, json('PATCH', body)),
+  deleteTemplate: (id) => api(`/api/crm/templates/${id}`, { method: 'DELETE' }),
+  channels: () => api('/api/crm/channels'),
+  connectTelegram: (token, confirm) => api('/api/crm/channels/telegram', json('POST', { token, confirm })),
+  saveMetaApp: (body) => api('/api/crm/channels/instagram/app', json('PUT', body)),
+  instagramLogin: () => api('/api/crm/channels/instagram/login', json('POST', { origin: window.location.origin })),
+  updateChannel: (id, body) => api(`/api/crm/channels/${id}`, json('PATCH', body)),
+  checkChannel: (id) => api(`/api/crm/channels/${id}/check`, json('POST', {})),
+  disconnectChannel: (id) => api(`/api/crm/channels/${id}`, { method: 'DELETE' }),
+
   files: (leadId) => api(`/api/crm/leads/${leadId}/files`),
-  uploadFile: async (leadId, file) => {
-    const res = await apiFetch(`/api/crm/leads/${leadId}/files${qs({ name: file.name, type: file.type })}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
-    })
-    const data = await res.json().catch(() => null)
-    if (!res.ok) throw new ApiError(res.status, res.status === 413 ? tr('crm.err.file_big') : data?.error ? inLanguage(data.error, res.status) : tr('crm.err.upload'), data)
-    return data
-  },
+  uploadFile: (leadId, file) => upload(`/api/crm/leads/${leadId}/files${qs({ name: file.name, type: file.type })}`, file),
+  /** The file itself, to show a photo or play a voice message. */
+  fileBlob: async (id) => (await fetchFile(`/api/crm/files/${id}`)).blob(),
   downloadFile: (file) => download(`/api/crm/files/${file.id}`, file.name),
   deleteFile: (id) => api(`/api/crm/files/${id}`, { method: 'DELETE' }),
 
@@ -128,13 +149,25 @@ export const crm = {
   syncCalls: () => api('/api/crm/calls/sync', { method: 'POST' }),
 }
 
-/** Fetch with the login token and hand the result to the browser as a file. */
-async function download(path, filename) {
+async function upload(path, file) {
+  const res = await apiFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new ApiError(res.status, res.status === 413 ? tr('crm.err.file_big') : data?.error ? inLanguage(data.error, res.status) : tr('crm.err.upload'), data)
+  return data
+}
+
+async function fetchFile(path) {
   const res = await apiFetch(path)
   if (!res.ok) {
     const data = await res.json().catch(() => null)
     throw new ApiError(res.status, data?.error ? inLanguage(data.error, res.status) : tr('crm.err.download'), data)
   }
+  return res
+}
+
+/** Fetch with the login token and hand the result to the browser as a file. */
+async function download(path, filename) {
+  const res = await fetchFile(path)
   const url = URL.createObjectURL(await res.blob())
   const a = document.createElement('a')
   a.href = url

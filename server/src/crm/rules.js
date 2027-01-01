@@ -26,12 +26,14 @@
 //   return_leads   «Возврат лидов» (crm/returns.js)
 //   missed_calls   a missed call sets a task (crm/watch.js)
 //   stuck          deals standing longer than the norm of the stage (crm/watch.js)
+//   chats          «Чаты»: Instagram and Telegram inside the CRM (crm/chats.js);
+//                  params.ai — the AI agent answers here instead of amoCRM
 //   work_hours     not a switch: params.hours, the school's working week
 
 import { DEFAULT_HOURS } from '../../shared/workTime.js'
 import { defaultParams } from '../../shared/crmRules.js'
 
-export const AUTOMATION_KEYS = ['distribution', 'no_answer', 'auto_in_work', 'response_time', 'lessons', 'return_leads', 'missed_calls', 'stuck']
+export const AUTOMATION_KEYS = ['distribution', 'no_answer', 'auto_in_work', 'response_time', 'lessons', 'return_leads', 'missed_calls', 'stuck', 'chats']
 export const RULE_KEYS = ['auto_stages', 'access', 'dedupe', 'next_task', 'stage_fields', 'payment_plans', ...AUTOMATION_KEYS, 'work_hours']
 
 /** { auto_stages: { enabled, params }, access: …, dedupe: … } */

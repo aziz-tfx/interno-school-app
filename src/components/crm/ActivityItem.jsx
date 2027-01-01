@@ -2,6 +2,7 @@
 // stage move, finished task, sale, payment or system event.
 
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   PhoneIncoming, PhoneOutgoing, PhoneMissed, MessageCircle, StickyNote, ArrowRight, CheckSquare, DollarSign, Info, Play, Loader, CreditCard,
 } from 'lucide-react'
@@ -31,7 +32,8 @@ function describe(a, allStages) {
   }
   if (a.type === 'task') return `${t('crm.act.task_done', { text: a.body })}${a.meta?.result ? ` — ${a.meta.result}` : ''}`
   if (a.type === 'payment') return t('crm.act.payment', { sum: formatSum(a.meta.amount) })
-  if (a.type === 'note' || a.type === 'message') return a.body
+  if (a.type === 'message') return a.unsent ? t('crm.chat.unsent') : a.body || (a.attachments || []).map(f => t(`crm.chat.file.${f.type}`)).join(', ') || t('crm.chat.a_message')
+  if (a.type === 'note') return a.body
   return systemText(a.body)
 }
 
@@ -49,6 +51,7 @@ export default function ActivityItem({ a, allStages, people, showLead = false, o
         {a.type === 'call' && (a.meta?.link || a.meta?.uuid) && !missed && <CallRecord id={a.id} />}
         <p className="text-[11px] text-slate-500 mt-0.5">
           {formatDateTime(a.createdAt)}{author ? ` · ${author}` : ''}
+          {a.conversationId && <> · <Link to={`/crm/chats?chat=${a.conversationId}`} className="text-blue-600 hover:underline">{t('crm.chat.open')}</Link></>}
           {showLead && a.leadTitle && (
             <> · <button type="button" onClick={() => onOpenLead?.(a.leadId)} className="text-blue-600 hover:underline">{a.leadTitle}</button></>
           )}

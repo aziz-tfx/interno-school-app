@@ -63,14 +63,16 @@ export default function DealCard({ leadId, panel = false, reloadKey, onClose, on
   const [tab, setTab] = useState('next')
   const [closing, setClosing] = useState(null) // the task being closed
 
+  const withChats = !!ruleOf(settings, 'chats') && can.chat
   const { data, error, reload, setData } = useLive(async () => {
     const lead = await crm.lead(leadId)
-    const [activities, files] = await Promise.all([
+    const [activities, files, chats] = await Promise.all([
       lead.contactId ? crm.contactActivities(lead.contactId) : crm.activities(leadId),
       crm.files(leadId),
+      withChats && lead.contactId ? crm.chats({ contactId: lead.contactId }).then(r => r.items).catch(() => []) : [],
     ])
-    return { lead, activities, files }
-  }, leadId, ['crm_leads', 'crm_activities', 'crm_tasks', 'crm_files', 'crm_contacts', 'crm_lesson_bookings'], { delay: 300 })
+    return { lead, activities, files, chats }
+  }, `${leadId}:${withChats}`, ['crm_leads', 'crm_activities', 'crm_tasks', 'crm_files', 'crm_contacts', 'crm_lesson_bookings'], { delay: 300 })
   useEffect(() => { if (reloadKey) reload() }, [reloadKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const lead = data?.lead?.id === leadId ? data.lead : null
@@ -109,7 +111,7 @@ export default function DealCard({ leadId, panel = false, reloadKey, onClose, on
     )
   }
 
-  const { activities, files } = data
+  const { activities, files, chats } = data
   const contact = lead.contact
   const pipeline = pipelines.find(p => p.id === lead.pipelineId)
   const stage = allStages[lead.stageId]
@@ -163,7 +165,7 @@ export default function DealCard({ leadId, panel = false, reloadKey, onClose, on
             </div>
             <div className="flex gap-2 max-md:order-last max-md:w-full">
               <CallButton contact={contact} look="head" />
-              <WriteButton contact={contact} source={lead.source} look="head" />
+              <WriteButton contact={contact} source={lead.source} look="head" chats={chats} />
               {pay && !plan && (
                 <button type="button" onClick={pay} className="inline-flex items-center justify-center gap-1.5 rounded-xl text-sm font-medium px-3.5 py-2 max-md:flex-1 max-md:px-2 bg-emerald-600 text-white hover:bg-emerald-700">
                   <CreditCard size={16} className="shrink-0" /> <span>{t('crm.pay')}</span>

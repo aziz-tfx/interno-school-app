@@ -26,6 +26,7 @@ const FULL = {
   all: true, kind: 'all',
   readOnly: false, hideMoney: false, hidePhones: false,
   canAssign: true, canConfigure: true, canEditReasons: true, canExport: true, canDelete: true, canSync: true,
+  canChat: true, canEditTemplates: true,
   records: 'all', // all | own | none
 }
 
@@ -33,19 +34,19 @@ const FULL = {
 function permissions(role, restricted) {
   const manager = CRM_MANAGER_ROLES.has(role)
   if (!restricted) {
-    return { ...FULL, canConfigure: manager, canEditReasons: manager, canExport: manager, canDelete: manager, canSync: manager }
+    return { ...FULL, canConfigure: manager, canEditReasons: manager, canExport: manager, canDelete: manager, canSync: manager, canEditTemplates: manager || role === 'smm' }
   }
   if (ADMINS.has(role)) return { ...FULL }
   const base = {
-    ...FULL, all: false, canConfigure: false, canEditReasons: false, canExport: false, canDelete: false, canSync: false,
+    ...FULL, all: false, canConfigure: false, canEditReasons: false, canExport: false, canDelete: false, canSync: false, canEditTemplates: false,
   }
   switch (role) {
-    case 'rop': return { ...base, kind: 'branch', canEditReasons: true, canExport: true, canDelete: true, canSync: true }
+    case 'rop': return { ...base, kind: 'branch', canEditReasons: true, canExport: true, canDelete: true, canSync: true, canEditTemplates: true }
     case 'branch_director': return { ...base, kind: 'branch', canExport: true, canDelete: true, canSync: true }
     case 'branch_admin': return { ...base, kind: 'branch', hideMoney: true, records: 'none' }
     case 'sales': return { ...base, kind: 'own', canAssign: false, records: 'own' }
-    case 'smm': return { ...base, all: true, kind: 'all', readOnly: true, hideMoney: true, hidePhones: true, canAssign: false, records: 'none' }
-    default: return { ...base, kind: 'postpay', readOnly: true, canAssign: false, canExport: true, records: 'none' } // financier, accountant
+    case 'smm': return { ...base, all: true, kind: 'all', readOnly: true, hideMoney: true, hidePhones: true, canAssign: false, canEditTemplates: true, records: 'none' } // changes no deals, but answers in chats
+    default: return { ...base, kind: 'postpay', readOnly: true, canChat: false, canAssign: false, canExport: true, records: 'none' } // financier, accountant
   }
 }
 
@@ -132,10 +133,19 @@ function createScope(perms, me, branches) {
     return `(${any.join(' OR ')})`
   }
 
+  /**
+   * Condition on a chat: `l` — its deal (LEFT JOIN, deleted ones left out),
+   * `c` — its contact. Seen with the same rights as the deal.
+   */
+  const chat = (params, l = 'l', c = 'c') => {
+    if (!perms.canChat) return 'false'
+    return perms.all ? 'true' : `((${l}.id IS NOT NULL AND ${lead(params, l)}) OR (${l}.id IS NULL AND ${contact(params, c)}))`
+  }
+
   /** Is it a branch this person works with (any spelling)? For lessons. */
   const seesBranch = (id) => perms.all || !branches || branches.any || !id || branches.refs.includes(id)
 
-  return { ...perms, me, lead, contact, task, payer, seesBranch }
+  return { ...perms, me, lead, contact, task, payer, chat, seesBranch }
 }
 
 /** Throws unless this person may make this change to the deal. */
@@ -155,7 +165,7 @@ export function assertLeadPatch(scope, lead, patch) {
 // ─── What a role must not see inside a deal it may open ──────────────────
 
 const PHONE_RE = /\+?\d[\d\s()-]{7,}\d/g
-const maskPhones = (s) => (typeof s === 'string' ? s.replace(PHONE_RE, '•••') : s)
+export const maskPhones = (s) => (typeof s === 'string' ? s.replace(PHONE_RE, '•••') : s)
 const MONEY_RE = /\d[\d\s\u00a0]*(?= сум)/g // the system's own lines name sums
 const maskMoney = (s) => (typeof s === 'string' ? s.replace(MONEY_RE, '•••') : s)
 
@@ -189,6 +199,7 @@ export function redactContact(scope, contact) {
 export const redactTask = (scope, t) => (scope.hideMoney && t ? { ...t, text: maskMoney(t.text) } : t)
 
 export function redactActivity(scope, a) {
+  if (a.messageId && !scope.canChat) a = { ...a, body: null, attachments: [] } // that there was a message, not what it said
   if (scope.hideMoney) a = { ...a, body: maskMoney(a.body) }
   if (!scope.hidePhones) return a
   const { phone, link, uuid, ...meta } = a.meta || {}

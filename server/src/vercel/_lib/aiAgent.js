@@ -27,6 +27,11 @@
 // Managers get a Telegram message on handoff, and on errors (throttled), since
 // a failing bot is otherwise silent.
 //
+// The same agent also answers in the school's own chats, without amoCRM
+// (crm/chatAgent.js): there it brings its own history, tools and sending, and
+// takes from here one turn with the model (runAgentTurn) and the messages to
+// managers. A channel answered from the CRM is left alone here, see servedByCrm.
+//
 // Conversation history is stored in Firestore: aiAgentConversations/{tenantId}__lead_{leadId}
 
 import crypto from 'node:crypto'
@@ -36,6 +41,8 @@ import { amoFetch } from './amoFetch.js'
 import { createAmoClient } from './amoClient.js'
 import { agentLessons, agentBook } from '../../crm/lessons.js'
 import { isUuid } from '../../crm/leadQuery.js'
+import { agentServes } from '../../crm/chats.js'
+import { chatLog, chatLogItem, pauseChat } from '../../crm/chatLog.js'
 
 const HISTORY_LIMIT = 40          // messages kept in Firestore
 const HISTORY_TO_MODEL = 20       // messages sent to the model
@@ -136,7 +143,7 @@ function channelIntro(channel, school) {
 // What the model sees for a client message: voice messages arrive
 // transcribed, photos are attached to the turn (see answerConversation)
 const START_RE = /^\/start(\s|$)/i
-function clientText(text, m = {}) {
+export function clientText(text, m = {}) {
   if (m.voice && text) return `[Голосовое сообщение, расшифровка] ${text}`
   if (m.image) return text ? `[Фото] ${text}` : '[Клиент отправил фото без подписи]'
   if (!text) return '[Клиент отправил вложение без текста: видео, файл, стикер или голосовое, которое не удалось расшифровать]'
@@ -169,6 +176,10 @@ async function downloadAttachment(link, amoCfg) {
 /** Speech → text (Russian / Uzbek). Newer model first, whisper-1 as a fallback. */
 export async function transcribeVoice(cfg, link, amoCfg, fileName = 'voice.ogg') {
   const { buf, type } = await downloadAttachment(link, amoCfg)
+  return transcribe(cfg, { buf, type, fileName })
+}
+
+export async function transcribe(cfg, { buf, type, fileName }) {
   for (const model of ['gpt-4o-mini-transcribe', 'whisper-1']) {
     const form = new FormData()
     form.append('model', model)
@@ -206,7 +217,7 @@ const lessonRules = (lessons) => (lessons.length ? [
   '  Ближайшие уроки со свободными местами:', ...lessons.map(l => `  • ${l}`),
 ].join('\n') : '- Сейчас нет открытых уроков со свободными местами. Не предлагай время сам: узнай имя, телефон и удобное время и вызови handoff_to_manager.')
 
-async function buildSystemPrompt(cfg, channel) {
+async function buildSystemPrompt(cfg, channel, rules = []) {
   const erp = cfg.includeCourses ? await loadErpContext(cfg.tenantId || 'default') : { schoolName: '' }
   const school = erp.schoolName || 'нашей школы'
   const lessons = await openLessons(cfg)
@@ -224,6 +235,7 @@ async function buildSystemPrompt(cfg, channel) {
     '- Вызывай handoff_to_manager, если клиент просит живого человека, жалуется, готов оплатить, спрашивает про индивидуальные условия/скидки сверх указанных или ты не уверен в ответе.',
     '- Не обещай скидки, сроки и условия, которых нет в базе знаний.',
     '- Голосовые сообщения клиента приходят тебе расшифрованными (пометка «Голосовое сообщение, расшифровка»); в расшифровке бывают ошибки — если смысл неясен, переспроси. Фото клиента ты видишь. Видео, файлы и стикеры не видишь — вежливо попроси написать вопрос текстом.',
+    ...rules.map(x => `- ${x}`),
     cfg.systemPrompt ? `\nДополнительные инструкции школы:\n${cfg.systemPrompt}` : '',
     cfg.knowledge ? `\n## База знаний\n${cfg.knowledge}` : '',
     erp.courses ? `\n## Курсы и цены (из ERP)\n${erp.courses}` : '',
@@ -356,6 +368,7 @@ async function saveContactFields(amo, contactId, name, phone) {
 
 // Executes a tool call. In dry-run (test) mode nothing is written to amo.
 async function executeTool(name, args, ctx) {
+  if (ctx.tools) return ctx.tools[name] ? ctx.tools[name](args, ctx.state) : { ok: false, error: 'unknown tool' }
   const { amo, leadId, contactId, cfg, dryRun, state } = ctx
   const log = (text) => state.actions.push({ tool: name, args, text })
 
@@ -467,9 +480,10 @@ async function callOpenAI(cfg, messages) {
 /**
  * One agent turn: history + new client message → reply text (+ amo actions).
  * Returns { reply, actions, handoff, usage }.
+ * ctx.tools: the tools done another way — { name: (args, state) => result }.
  */
-export async function runAgentTurn({ cfg, history, message, images = [], followUp, lateHours, channel = 'instagram', ctx }) {
-  const system = await buildSystemPrompt(cfg, channel)
+export async function runAgentTurn({ cfg, history, message, images = [], followUp, lateHours, channel = 'instagram', rules, ctx }) {
+  const system = await buildSystemPrompt(cfg, channel, rules)
   const messages = [
     { role: 'system', content: system },
     ...history.slice(-HISTORY_TO_MODEL).map(m => ({ role: m.role, content: m.role === 'user' ? clientText(m.text, m) : m.text })),
@@ -775,7 +789,7 @@ async function catchUpConversation(ref, cfg, amoCfg) {
   if (!conv) return 'claimed elsewhere'
   const channel = conv.channel || detectChannel(conv.origin)
   if (!cfg.enabled || !cfg.openaiKey || !replyConfigured(cfg) || !amoCfg.subdomain || !amoCfg.accessToken) return 'agent not configured'
-  if (!cfg[CHANNEL_SETTING[channel]]) return 'channel off'
+  if (!cfg[CHANNEL_SETTING[channel]] || await servedByCrm(cfg.tenantId, channel)) return 'channel off'
 
   const firstUnanswered = [...conv.messages].reverse().find((m, i, arr) => arr[i + 1]?.role !== 'user') || conv.messages.at(-1)
   const lateHours = (Date.now() - Date.parse(firstUnanswered.at)) / 3600_000
@@ -817,9 +831,13 @@ export async function runCatchUp() {
 }
 
 // ─── Telegram notifications for managers ────────────────────────────────
-const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-const tenantReq = (tenantId) => ({ query: { tenantId: tenantId || 'default' } })
-const leadLink = (amoCfg, leadId) => amoCfg?.subdomain && leadId
+export const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+export const tenantReq = (tenantId) => ({ query: { tenantId: tenantId || 'default' } })
+// `where`: the amoCRM config, or { crmLink } for a chat of our own CRM
+const leadLink = (where, leadId) => where?.crmLink
+  ? `<a href="${esc(where.crmLink)}">Открыть чат в CRM</a>`
+  : amoLink(where, leadId)
+const amoLink = (amoCfg, leadId) => amoCfg?.subdomain && leadId
   ? `<a href="https://${amoCfg.subdomain}.amocrm.ru/leads/detail/${leadId}">Открыть сделку #${leadId}</a>`
   : (leadId ? `Сделка #${leadId}` : '')
 
@@ -837,7 +855,7 @@ async function sendManagerMessage(cfg, text, to) {
   if (!r.ok) throw new Error(`Telegram ${r.status}: ${(await r.text()).slice(0, 200)}`)
 }
 
-async function notifyHandoff(cfg, amoCfg, conv, reason) {
+export async function notifyHandoff(cfg, amoCfg, conv, reason) {
   if (!cfg.notifyHandoff) return
   const actions = (conv.messages || []).flatMap(m => m.actions || [])
   const phone = actions.filter(a => a.tool === 'save_contact' && a.args?.phone).map(a => normalizePhone(a.args.phone)).at(-1)
@@ -856,7 +874,7 @@ async function notifyHandoff(cfg, amoCfg, conv, reason) {
   try { await sendManagerMessage(cfg, text) } catch (e) { console.warn('AI agent handoff notify failed:', e.message) }
 }
 
-async function notifyBooking(cfg, amoCfg, conv, b) {
+export async function notifyBooking(cfg, amoCfg, conv, b) {
   if (!cfg.notifyHandoff) return
   const text = [
     '📅 <b>Запись на открытый урок</b>',
@@ -865,7 +883,7 @@ async function notifyBooking(cfg, amoCfg, conv, b) {
     `Когда: ${esc(b.date_time || 'не указано')}`,
     b.branch_or_format && `Где: ${esc(b.branch_or_format)}`,
     `Канал: ${esc(CHANNEL_LABELS[conv.channel] || CHANNEL_LABELS.instagram)}`,
-    'Подтвердите запись с клиентом — задача уже поставлена в amoCRM.',
+    `Подтвердите запись с клиентом — ${amoCfg?.crmLink ? 'она уже в CRM' : 'задача уже поставлена в amoCRM'}.`,
     leadLink(amoCfg, conv.leadId),
   ].filter(Boolean).join('\n')
   try { await sendManagerMessage(cfg, text) } catch (e) { console.warn('AI agent booking notify failed:', e.message) }
@@ -889,7 +907,7 @@ function explainError(message) {
 }
 
 // At most one alert per tenant per ALERT_COOLDOWN_MS, so an outage doesn't flood the chat.
-async function alertError(cfg, amoCfg, leadId, err) {
+export async function alertError(cfg, amoCfg, leadId, err) {
   if (!cfg.notifyErrors) return
   const db = getDb()
   if (!db) return
@@ -945,7 +963,9 @@ export async function checkAgentHealth(tenantId, now = Date.now()) {
   const problems = []
   const warnings = []
 
-  if (!amoCfg.subdomain || !amoCfg.accessToken) {
+  if (!(await needsAmo(cfg))) {
+    // everything is answered from the CRM
+  } else if (!amoCfg.subdomain || !amoCfg.accessToken) {
     problems.push('amoCRM не подключён: нет субдомена или ключа доступа.')
   } else {
     try {
@@ -1021,19 +1041,34 @@ export function parseFollowUpHours(raw) {
 }
 
 // Comments are public, so they never get nudges
-const followUpsAllowed = (cfg, channel) => cfg.followUpEnabled && channel !== 'comment' && parseFollowUpHours(cfg.followUpHours).length > 0
+export const followUpsAllowed = (cfg, channel) => cfg.followUpEnabled && channel !== 'comment' && parseFollowUpHours(cfg.followUpHours).length > 0
 
-function followUpDueAt(cfg, baseAt, sent) {
+export function followUpDueAt(cfg, baseAt, sent) {
   const hours = parseFollowUpHours(cfg.followUpHours)
   return sent < hours.length ? new Date(Date.parse(baseAt) + hours[sent] * 3600_000).toISOString() : null
 }
 
-function isWorkingHours(date = new Date()) {
+export function isWorkingHours(date = new Date()) {
   const h = (date.getUTCHours() + 5) % 24
   return h >= WORK_HOURS[0] && h < WORK_HOURS[1]
 }
 
-const CHANNEL_SETTING = { instagram: 'replyInstagram', comment: 'replyComments', telegram: 'replyTelegram', other: 'replyOtherChannels' }
+export const CHANNEL_SETTING = { instagram: 'replyInstagram', comment: 'replyComments', telegram: 'replyTelegram', other: 'replyOtherChannels' }
+
+// Clients of this channel are answered from our own CRM: two agents must not
+// answer one person. The switch is in the CRM settings (rule `chats`).
+const CRM_CHANNEL = { instagram: 'instagram', comment: 'instagram', telegram: 'telegram' }
+async function servedByCrm(tenantId, channel) {
+  return !!(CRM_CHANNEL[channel] && getPool()) && agentServes(getPool(), tenantId || 'default', CRM_CHANNEL[channel])
+}
+
+/** Is there a channel left that the agent answers through amoCRM? */
+async function needsAmo(cfg) {
+  for (const [channel, setting] of Object.entries(CHANNEL_SETTING)) {
+    if (cfg[setting] && !(await servedByCrm(cfg.tenantId, channel))) return true
+  }
+  return false
+}
 
 // Returns 'sent' or the reason it was skipped. Claiming clears followUpDueAt,
 // so a skipped conversation leaves the queue until the client writes again.
@@ -1052,7 +1087,7 @@ async function sendFollowUp(ref, cfg, amoCfg) {
   const channel = conv.channel || detectChannel(conv.origin)
   const messages = conv.messages || []
   if (!cfg.enabled || !cfg.openaiKey || !replyConfigured(cfg) || !amoCfg.accessToken) return 'agent not configured'
-  if (!followUpsAllowed(cfg, channel) || !cfg[CHANNEL_SETTING[channel]]) return 'channel off'
+  if (!followUpsAllowed(cfg, channel) || !cfg[CHANNEL_SETTING[channel]] || await servedByCrm(cfg.tenantId, channel)) return 'channel off'
   if (conv.paused || messages.at(-1)?.role !== 'assistant') return 'not awaiting client'
   if ((conv.replies || 0) - (conv.resumedAtReplies || 0) >= cfg.maxRepliesPerLead) return 'reply cap'
   const lastClientAt = messages.filter(m => m.role === 'user').at(-1)?.at
@@ -1156,6 +1191,9 @@ async function handleWebhook(req, res) {
   const allowed = {
     instagram: cfg.replyInstagram, comment: cfg.replyComments,
     telegram: cfg.replyTelegram, other: cfg.replyOtherChannels,
+  }
+  for (const channel of Object.keys(CRM_CHANNEL)) {
+    if (allowed[channel] && await servedByCrm(cfg.tenantId, channel)) allowed[channel] = false
   }
   const parsed = parseIncomingMessages(req.body)
   const messages = parsed.filter(m =>
@@ -1333,6 +1371,11 @@ async function handleAgentLog(req, res) {
   if (!db) return res.status(500).json({ ok: false, error: 'Firestore недоступен на сервере' })
   const col = db.collection('aiAgentConversations')
   const id = String(req.query?.id || req.body?.id || '')
+  if (id.startsWith('crm:') && isUuid(id.slice(4))) { // a chat of our own CRM
+    const done = req.method === 'POST' ? await pauseChat(getPool(), tenantId, id.slice(4), !!req.body?.paused) : await chatLogItem(getPool(), tenantId, id.slice(4))
+    if (!done) return res.status(404).json({ ok: false, error: 'Not found' })
+    return res.status(200).json(req.method === 'POST' ? { ok: true, paused: !!req.body?.paused } : { ok: true, conversation: done })
+  }
   if (id && !id.startsWith(`${tenantId}__`)) return res.status(403).json({ ok: false, error: 'Forbidden' })
 
   try {
@@ -1378,6 +1421,7 @@ async function handleAgentLog(req, res) {
     const items = snap.docs
       .map(d => ({ id: d.id, ...d.data() }))
       .filter(c => (c.updatedAt || '') >= since)
+      .concat(getPool() ? await chatLog(getPool(), tenantId, since) : [])
       .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))
 
     let promptTokens = 0, completionTokens = 0
@@ -1391,12 +1435,13 @@ async function handleAgentLog(req, res) {
         contactName: c.contactName,
         channel: c.channel || detectChannel(c.origin),
         replies: c.replies || 0,
-        messagesCount: (c.messages || []).length,
+        messagesCount: c.messagesCount ?? (c.messages || []).length,
+        ...(c.crm && { crm: true }),
         lastText: last ? String(last.text || '').slice(0, 140) : '',
         lastRole: last?.role || null,
         paused: !!c.paused,
         handoffReason: c.handoffReason || null,
-        phoneCaptured: capturedPhone(c.messages),
+        phoneCaptured: c.phoneCaptured ?? capturedPhone(c.messages),
         cost: estimateCost(cfg.model, c.promptTokens || 0, c.completionTokens || 0),
         updatedAt: c.updatedAt,
       }
@@ -1409,7 +1454,7 @@ async function handleAgentLog(req, res) {
         conversations: items.length,
         replies: items.reduce((s, c) => s + (c.replies || 0), 0),
         handoffs: items.filter(c => c.handoffReason).length,
-        phones: items.filter(c => capturedPhone(c.messages)).length,
+        phones: items.filter(c => c.phoneCaptured ?? capturedPhone(c.messages)).length,
         cost: estimateCost(cfg.model, promptTokens, completionTokens),
         promptTokens,
         completionTokens,

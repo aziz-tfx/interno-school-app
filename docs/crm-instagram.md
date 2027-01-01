@@ -2,7 +2,7 @@
 
 **Дата проверки:** 1 января 2027
 **Что это:** ответы на вопросы раздела 10 из [ТЗ](ТЗ_CRM.md), инструкция по настройке в Meta, тексты и сценарий видео для App Review.
-**Код чатов не писался.** Всё ниже взято из документации Meta и ничего из этого ещё не проверено на живом аккаунте. Где документация противоречит сама себе, так и написано.
+**Состояние:** раздел «Чаты» написан по этому документу и проверен на записанных событиях. Всё ниже взято из документации Meta и ничего из этого ещё не проверено на живом аккаунте. Где документация противоречит сама себе, так и написано.
 
 ---
 
@@ -173,16 +173,20 @@ Meta Business Suite → Настройки → Аккаунты → Аккаун
 
 > **Секрет приложения (App Secret) и ключи никому не пересылать и не вставлять в чат.** На этапе разработки они вводятся прямо на сервере.
 
-### Часть Б. Вместе с разработкой
+### Часть Б. Когда раздел «Чаты» выложен на рабочий сайт
+
+Сначала включите в CRM «Настройки CRM» → «Правила» → «Чаты». Появится вкладка «Каналы», а в ней блок «Приложение Meta»: там вводятся данные из кабинета и показаны значения, которые нужно вставить в кабинет Meta.
 
 **Шаг 8. Настройка входа.** Use cases → Manage messaging & content on Instagram → Customize → **API setup with Unified login** → [Create new configuration](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started):
 - оставить `instagram_basic`, `instagram_manage_messages`, `instagram_manage_comments`, остальное убрать;
 - срок ключа — без ограничения;
-- Redirect URL — адрес, который даст разработка.
+- Redirect URL — `https://api.internoedu.uz/api/channels/instagram/callback`.
+
+Потом вставить в CRM («Каналы» → «Приложение Meta») App ID, Configuration ID и App Secret и сохранить. Секрет вводится только там.
 
 **Шаг 9. Пробный ключ.** Generate access tokens → добавить аккаунт → принять приглашение в Instagram через браузер: Настройки → Разрешения для сайтов → Приложения и сайты → Приглашения тестировщика.
 
-**Шаг 10. События.** Configure webhooks → адрес и проверочное слово от разработки → включить `messages`, `message_reactions`, `messaging_postbacks`, `messaging_referral`, `messaging_seen`, `comments`, `live_comments`, `mentions`.
+**Шаг 10. События.** Configure webhooks → адрес и проверочное слово из «Каналы» → «Приложение Meta» → включить `messages`, `message_reactions`, `messaging_postbacks`, `messaging_referral`, `messaging_seen`, `comments`, `live_comments`, `mentions`.
 
 **Шаг 11. Опубликовать приложение** (Publish в меню слева). Без этого [события не приходят](https://developers.facebook.com/documentation/development/create-an-app/instagram-use-case). Возможны два препятствия, документация о них пишет по-разному:
 - одна страница требует [подтверждённый бизнес до публикации](https://developers.facebook.com/documentation/instagram-platform/create-an-instagram-app), другая говорит, что [публиковать можно и без него](https://developers.facebook.com/documentation/development/create-an-app/app-dashboard/basic-settings);
@@ -190,7 +194,9 @@ Meta Business Suite → Настройки → Аккаунты → Аккаун
 
 Порядок такой: публикуем, проверяем, при сбое возвращаем режим разработки.
 
-**Шаг 12. Дешёвая проверка доступа** — раздел 7.
+**Шаг 12. Подключить аккаунт и проверить доступ.** В CRM: «Каналы» → Instagram → «Подключить», войти и разрешить доступ. «Отвечать из CRM» пока не включать: amo продолжает работать. Затем проверка из раздела 7.
+
+**В день перехода с amo:** отключить аккаунт от amoCRM → включить «Отвечать из CRM» → при желании включить «ИИ-агент отвечает здесь» в правиле «Чаты». Иначе клиенту ответят дважды.
 
 **Шаг 13. App Review.** Review → App Review → Edit → запросить Advanced Access для разрешений из 2.2 и Human Agent → вставить тексты из раздела 5 → загрузить видео из раздела 6 → отправить. До этого каждым разрешением нужно сделать хотя бы один успешный запрос за последние 30 дней; он [учитывается до двух суток](https://developers.facebook.com/documentation/resp-plat-initiatives/individual-processes/app-review/submission-guide). Решение Meta обещает в течение недели.
 
@@ -439,6 +445,7 @@ export the content of the Page.
 - Можно ли опубликовать приложение до подтверждения бизнеса и до App Review (шаг 11).
 - Назначена ли amo главным приложением у школы. Видно только в вашем Meta Business Suite.
 - Подойдёт ли аккаунт школы: Kommo пишет, что [до 15 % аккаунтов](https://support.kommo.com/docs/connect-instagram-to-kommo) не подключаются прямым входом и требуют входа через Facebook.
+- Как на живом аккаунте работают скрытие и удаление комментариев и продление ключа: код написан по документации.
 - Сколько длится подтверждение бизнеса: срока в прочитанных страницах нет.
 
 **Страницы, которые открыть не удалось**

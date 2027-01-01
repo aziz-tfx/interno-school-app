@@ -161,10 +161,12 @@ export async function onReturnTouch(db, tenantId, a, rules, reachedOut) {
   }
 }
 
-/** Calls and messages to the client in this deal. */
+/** Calls and messages to the client in this deal; what is written in a chat on one day is one attempt. */
 export async function attemptsOf(db, leadId) {
   const { rows: [{ n }] } = await db.query(
-    `SELECT count(*)::int AS n FROM crm_activities WHERE lead_id = $1 AND direction = 'out' AND (type = 'call' OR (type = 'message' AND author_id IS NOT NULL))`, [leadId])
+    `SELECT (count(*) FILTER (WHERE message_id IS NULL)
+           + count(DISTINCT (created_at AT TIME ZONE 'Asia/Tashkent')::date) FILTER (WHERE message_id IS NOT NULL))::int AS n
+       FROM crm_activities WHERE lead_id = $1 AND direction = 'out' AND (type = 'call' OR (type = 'message' AND author_id IS NOT NULL))`, [leadId])
   return n
 }
 

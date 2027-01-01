@@ -3,6 +3,7 @@
 
 import { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
+import { Link } from 'react-router-dom'
 import { Loader, RotateCw, WifiOff, Phone, MessageCircle } from 'lucide-react'
 import { writeLinks, formatPhone } from '../../backend/crm'
 import { tr as t } from '../../i18n'
@@ -112,20 +113,22 @@ export function CallButton({ contact, look = 'row' }) {
   return <a href={`tel:+${phone}`} title={formatPhone(phone)} onClick={e => e.stopPropagation()} className={cls}>{body}</a>
 }
 
-/** Opens the client's Telegram or Instagram; with both known, asks which. */
-export function WriteButton({ contact, source, look = 'row' }) {
-  const links = writeLinks(contact, source)
+/** Opens the client's chat in the CRM (`chats`), else their Telegram or Instagram; with several, asks which. */
+export function WriteButton({ contact, source, look = 'row', chats = [] }) {
+  const own = chats.map(c => ({ id: c.id, to: `/crm/chats?chat=${c.id}`, label: `${t('crm.chat.in_crm')} · ${c.channel.name}` }))
+  const links = own.length ? own : writeLinks(contact, source)
   const cls = `${ACTION[look]} bg-white/70 border border-slate-200 text-slate-700 hover:bg-white`
   const body = <><MessageCircle size={look === 'head' ? 16 : 14} className="shrink-0" /> <span>{t('crm.write')}</span></>
   if (!links.length) return <button type="button" disabled title={t('crm.no_messenger')} className={`${cls} opacity-40`}>{body}</button>
   if (links.length === 1) {
+    if (links[0].to) return <Link to={links[0].to} title={links[0].label} onClick={e => e.stopPropagation()} className={cls}>{body}</Link>
     return <a href={links[0].href} target="_blank" rel="noreferrer" title={links[0].label} onClick={e => e.stopPropagation()} className={cls}>{body}</a>
   }
   return (
     <Popover button={body} buttonProps={{ className: cls }}>
-      {close => links.map(l => (
+      {close => links.map(l => (l.to ? <Link key={l.id} to={l.to} onClick={close} className={menuItem}>{l.label}</Link> : (
         <a key={l.id} href={l.href} target="_blank" rel="noreferrer" onClick={close} className={menuItem}>{l.label}</a>
-      ))}
+      )))}
     </Popover>
   )
 }

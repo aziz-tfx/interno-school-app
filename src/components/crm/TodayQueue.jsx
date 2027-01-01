@@ -4,7 +4,8 @@
 // are waiting for come from the students the site has already loaded.
 
 import { useState, useMemo } from 'react'
-import { Check, Hand, CheckCircle2, CreditCard } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Check, Hand, CheckCircle2, CreditCard, MessageCircle } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useData } from '../../contexts/DataContext'
 import { crm, sourceMeta, ago, formatDue, formatDateTime, formatSum, isPostpay, formatDay, DUE_TEXT, taskText } from '../../backend/crm'
@@ -23,7 +24,7 @@ const CRM_STAFF = ['owner', 'admin', 'branch_director', 'branch_admin', 'rop', '
 
 /** «Сегодня» of a person ('me' or an id) or of everybody ('all'). */
 export const useToday = (who = 'me') =>
-  useLive(() => crm.today(who), `today:${who}`, ['crm_leads', 'crm_tasks', 'crm_activities', 'crm_lesson_bookings', 'crm_agent_status'], { delay: 800 })
+  useLive(() => crm.today(who), `today:${who}`, ['crm_leads', 'crm_tasks', 'crm_activities', 'crm_lesson_bookings', 'crm_agent_status', 'crm_conversations'], { delay: 800 })
 
 export default function TodayQueue({ live, who = 'me', onOpenLead, onPayment, withPayments = false }) {
   const { user, employees, hasPermission } = useAuth()
@@ -72,7 +73,7 @@ export default function TodayQueue({ live, who = 'me', onOpenLead, onPayment, wi
   const taskRow = (task, state) => (
     <Row key={task.id} tone={DUE_TEXT[state]} when={formatDue(task.dueAt)} name={task.lead ? nameOf(task.lead) : t('crm.today.own_task')}
       what={taskText(task.text)} owner={who !== 'me' && people[task.assigneeId]?.name} lead={task.lead} onOpen={onOpenLead}>
-      {task.lead && <><CallButton contact={task.lead.contact} /><WriteButton contact={task.lead.contact} source={task.lead.source} /></>}
+      {task.lead && <><CallButton contact={task.lead.contact} /><WriteButton contact={task.lead.contact} source={task.lead.source} chats={task.lead.chats} /></>}
       {onPayment && isPostpay(task.lead) && <PayButton onClick={() => onPayment({ id: task.lead.studentId })} />}
       {(canWrite || !task.leadId) && <DoneButton busy={busy === task.id} onClick={() => finish(task)} />}
     </Row>
@@ -82,7 +83,7 @@ export default function TodayQueue({ live, who = 'me', onOpenLead, onPayment, wi
     return (
       <Row key={item.lead.id} tone={tone} when={when} name={nameOf(item.lead)} what={what} lead={item.lead} onOpen={onOpenLead}
         owner={free ? t('crm.nobody') : who !== 'me' && people[item.lead.responsibleId]?.name}>
-        <CallButton contact={item.lead.contact} /><WriteButton contact={item.lead.contact} source={item.lead.source} />
+        <CallButton contact={item.lead.contact} /><WriteButton contact={item.lead.contact} source={item.lead.source} chats={item.lead.chats} />
         {canWrite && (free ? (
           <button type="button" disabled={busy === item.lead.id} onClick={() => take(item)}
             className="inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-medium px-2.5 py-2 max-md:flex-1 bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">
@@ -101,6 +102,15 @@ export default function TodayQueue({ live, who = 'me', onOpenLead, onPayment, wi
     ['missed', data.missed.total, data.missed.items.map(i => dealRow(i, {
       when: ago(i.at), tone: 'text-red-600 font-medium', what: `${t('crm.today.missed_call')} · ${formatDateTime(i.at)}`, canTake: true,
     }))],
+    ['messages', data.messages?.total || 0, (data.messages?.items || []).map(i => (
+      <Row key={i.chatId} tone={isLate(i.at) ? 'text-red-600 font-medium' : 'text-amber-700 font-medium'} when={ago(i.at)} name={i.name || t('crm.no_name')}
+        what={[t(`crm.source.${i.channel}`), i.reason, i.text].filter(Boolean).join(' · ')} owner={who !== 'me' && people[i.responsibleId]?.name}>
+        {i.phone && <CallButton contact={{ phones: [i.phone] }} />}
+        <Link to={`/crm/chats?chat=${i.chatId}`} className="btn inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-medium px-2.5 py-2 max-md:flex-1 bg-blue-600 text-white hover:bg-blue-700">
+          <MessageCircle size={14} /> {t('crm.chat.reply')}
+        </Link>
+      </Row>
+    ))],
     ['leads', data.leads.total, data.leads.items.map(i => dealRow(i, {
       when: ago(i.at), tone: isLate(i.at) ? 'text-red-600 font-medium' : 'text-amber-700 font-medium', what: about(i.lead), canTake: true,
     }))],
@@ -111,7 +121,7 @@ export default function TodayQueue({ live, who = 'me', onOpenLead, onPayment, wi
         <Row key={i.bookingId} tone={past ? 'text-red-600 font-medium' : 'text-amber-700 font-medium'} when={formatDue(i.at)} name={nameOf(i.lead)} lead={i.lead} onOpen={onOpenLead}
           what={[t(past ? 'crm.today.lesson_mark' : 'crm.today.lesson_confirm'), courses.find(c => c.id === i.courseId)?.name].filter(Boolean).join(' · ')}
           owner={who !== 'me' && people[i.lead.responsibleId]?.name}>
-          {!past && <><CallButton contact={i.lead.contact} /><WriteButton contact={i.lead.contact} source={i.lead.source} /></>}
+          {!past && <><CallButton contact={i.lead.contact} /><WriteButton contact={i.lead.contact} source={i.lead.source} chats={i.lead.chats} /></>}
           {canWrite && (past ? ['came', 'missed'] : ['confirmed']).map(s => (
             <button key={s} type="button" disabled={busy === i.bookingId} onClick={() => confirm(i, s)}
               className={`inline-flex items-center justify-center rounded-lg text-xs font-medium px-2.5 py-2 max-md:flex-1 disabled:opacity-50 ${s === 'missed' ? 'bg-red-50 text-red-700 hover:bg-red-100' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}>{t(`crm.lessons.do.${s}`)}</button>
@@ -181,7 +191,7 @@ function DoneButton({ busy, onClick }) {
   )
 }
 
-const HEAD = { missed: 'text-red-600', leads: 'text-red-600', overdue: 'text-red-600', payments: 'text-amber-700', today: 'text-amber-700', idle: 'text-slate-500', lessons: 'text-amber-700', returns: 'text-slate-500' }
+const HEAD = { missed: 'text-red-600', messages: 'text-red-600', leads: 'text-red-600', overdue: 'text-red-600', payments: 'text-amber-700', today: 'text-amber-700', idle: 'text-slate-500', lessons: 'text-amber-700', returns: 'text-slate-500' }
 
 function Group({ id, total, rows }) {
   const [all, setAll] = useState(false)

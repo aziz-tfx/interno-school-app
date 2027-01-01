@@ -3,6 +3,7 @@
 // requests are shared out and cannot switch the rule itself.
 
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { crm } from '../../backend/crm'
 import { RULE_PARAMS } from '../../utils/crmRules'
 import { tr as t } from '../../i18n'
@@ -19,6 +20,7 @@ const RULES = [
   ['missed_calls', ['minutes']],
   ['stuck', ['in_work', 'qualified', 'lesson_visited', 'terms', 'booking']],
   ['lessons', ['dayBefore', 'hoursBefore', 'unmarkedHours']],
+  ['chats', ['ai', 'aiPauseHours']],
   ['return_leads', ['perDay', 'maxReturns', 'maxAttempts', 'months']],
 ]
 const small = 'px-2.5 py-1.5 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
@@ -76,6 +78,7 @@ export default function AutomationRules({ settings, onSettings, onNeedsMapping }
                 })}
               </div>
             )}
+            {key === 'chats' && rule.enabled && <p className="mt-3 md:ml-7 text-sm"><Link to="/crm/settings/channels" className="font-medium text-blue-600 hover:text-blue-700">{t('crm.ch.setup')}</Link></p>}
             {key === 'distribution' && <People value={rule.params.people} busy={busy} onSave={people => save(key, { params: { people } })} />}
           </section>
         )

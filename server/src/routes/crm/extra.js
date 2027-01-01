@@ -259,6 +259,14 @@ export default async function crmExtraRoutes(app, { pool, config }) {
   async function fileRow(req) {
     const { rows: [f] } = await pool.query('SELECT * FROM crm_files WHERE id = $1 AND tenant_id = $2', [uuidParam(req), T(req)])
     if (!f) throw notFound('Файл не найден')
+    if (f.message_id) { // a file of a chat is as private as the chat
+      const params = [f.message_id]
+      const { rows: [seen] } = await pool.query(
+        `SELECT 1 FROM crm_messages m JOIN crm_conversations v ON v.id = m.conversation_id JOIN crm_contacts c ON c.id = v.contact_id
+           LEFT JOIN crm_leads l ON l.id = v.lead_id AND l.deleted_at IS NULL WHERE m.id = $1 AND ${req.crm.scope.chat(params)}`, params)
+      if (!seen) throw notFound('Файл не найден')
+      return f
+    }
     // a file is as private as its deal
     await getLeadRow(pool, T(req), f.lead_id, { scope: req.crm.scope }).catch(() => { throw notFound('Файл не найден') })
     return f
@@ -277,6 +285,7 @@ export default async function crmExtraRoutes(app, { pool, config }) {
 
   app.delete('/api/crm/files/:id', write, async (req) => {
     const f = await fileRow(req)
+    if (f.message_id) throw badRequest('Файл из чата удаляется вместе с сообщением')
     if (f.uploaded_by !== me(req) && !isManager(req)) throw forbidden('Удалить файл может тот, кто его загрузил, или руководитель')
     await pool.query('DELETE FROM crm_files WHERE id = $1', [f.id])
     await unlink(filePath(T(req), f.id)).catch(() => {})

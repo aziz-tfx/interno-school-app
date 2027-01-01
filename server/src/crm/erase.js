@@ -150,7 +150,9 @@ function parts(p) {
     ['calls', 'crm_activities', `type = 'call' AND ${crm}`, both],
     ['history', 'crm_activities', crm, both],
     ['tasks', 'crm_tasks', crm, both],
-    ['files', 'crm_files', crm, both],
+    ['files', 'crm_files', `(${crm} OR message_id IN (SELECT m.id FROM crm_messages m JOIN crm_conversations v ON v.id = m.conversation_id WHERE v.contact_id = ANY($3::uuid[])))`, both],
+    ['service', 'crm_channel_events', `EXISTS (SELECT 1 FROM crm_conversations v WHERE v.contact_id = ANY($2::uuid[]) AND v.tenant_id = $1 AND payload::text LIKE '%' || v.external_id || '%')`, [p.contactIds]],
+    ['chats', 'crm_conversations', 'contact_id = ANY($2::uuid[])', [p.contactIds]], // with their messages
     ['lessons', 'crm_lesson_bookings', ...byLead],
     ['service', 'crm_notices', ...byLead],
     ['service', 'crm_stage_moves', ...byLead],
@@ -223,7 +225,7 @@ async function view(db, tenantId, p) {
   return {
     chosen: KINDS.flatMap(k => p.chosen[k]), related, counts, blocked, unpaid,
     keeps: { payments: money.payments, contracts: money.contracts },
-    outside: { amoLeads: p.amoLeads, amoContacts: p.amoContacts, calls: counts.calls, conversations: counts.conversations },
+    outside: { amoLeads: p.amoLeads, amoContacts: p.amoContacts, calls: counts.calls, conversations: counts.conversations, chats: counts.chats },
   }
 }
 
@@ -242,7 +244,8 @@ export async function erase(db, tenantId, selection, user) {
   if (result.blocked.length) throw new HttpError(409, 'Сначала завершите обучение: есть открытый доступ к урокам или незакрытый график доплат')
 
   const { rows: files } = await db.query(
-    'SELECT id FROM crm_files WHERE tenant_id = $1 AND (lead_id = ANY($2::uuid[]) OR contact_id = ANY($3::uuid[]))', [tenantId, p.leadIds, p.contactIds])
+    `SELECT id FROM crm_files WHERE tenant_id = $1 AND (lead_id = ANY($2::uuid[]) OR contact_id = ANY($3::uuid[])
+        OR message_id IN (SELECT m.id FROM crm_messages m JOIN crm_conversations v ON v.id = m.conversation_id WHERE v.contact_id = ANY($3::uuid[])))`, [tenantId, p.leadIds, p.contactIds])
   await db.query(
     `UPDATE attendance a SET data = jsonb_set(a.data, '{data}', (
         SELECT coalesce(jsonb_agg(m ORDER BY i) FILTER (WHERE m->>'studentId' IS NULL OR NOT (m->>'studentId' = ANY($2::text[]))), '[]')

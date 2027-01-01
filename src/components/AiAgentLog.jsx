@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { Link } from 'react-router-dom'
 import {
   MessagesSquare, RefreshCw, XCircle, ExternalLink, PauseCircle, PlayCircle,
   UserCheck, Phone, Wrench, ArrowLeft,
@@ -143,7 +144,13 @@ export default function AiAgentLog({ tenantId, amoSubdomain }) {
               </button>
               {detail && (
                 <div className="flex items-center gap-2">
-                  {leadUrl(detail.leadId) && (
+                  {detail.crm && (
+                    <Link to={`/crm/chats?chat=${detail.id.slice(4)}`}
+                      className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 flex items-center gap-1">
+                      <MessagesSquare size={12} /> Чат в CRM
+                    </Link>
+                  )}
+                  {!detail.crm && leadUrl(detail.leadId) && (
                     <a href={leadUrl(detail.leadId)} target="_blank" rel="noreferrer"
                       className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 flex items-center gap-1">
                       <ExternalLink size={12} /> Сделка в amoCRM
@@ -164,7 +171,7 @@ export default function AiAgentLog({ tenantId, amoSubdomain }) {
             {detail && (
               <div className="p-4 space-y-2 max-h-[32rem] overflow-y-auto">
                 <p className="text-sm font-semibold text-slate-900">
-                  {detail.contactName || 'Клиент'}{detail.leadId && <span className="text-slate-400 font-normal"> · сделка #{detail.leadId}</span>}
+                  {detail.contactName || 'Клиент'}{detail.leadId && !detail.crm && <span className="text-slate-400 font-normal"> · сделка #{detail.leadId}</span>}
                 </p>
                 {detail.handoffReason && (
                   <p className="text-xs bg-amber-50 text-amber-700 rounded-lg px-3 py-2 flex items-center gap-1.5">
@@ -208,7 +215,7 @@ export default function AiAgentLog({ tenantId, amoSubdomain }) {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-sm font-semibold text-slate-900 truncate">{c.contactName || 'Клиент'}</span>
-                      {c.leadId && <span className="text-xs text-slate-400">#{c.leadId}</span>}
+                      {c.leadId && !c.crm && <span className="text-xs text-slate-400">#{c.leadId}</span>}
                       {CHANNEL_BADGES[c.channel] && (
                         <span className="text-[10px] bg-fuchsia-50 text-fuchsia-700 px-1.5 py-0.5 rounded">{CHANNEL_BADGES[c.channel]}</span>
                       )}

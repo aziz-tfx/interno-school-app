@@ -41,6 +41,8 @@ const lookup = (rules, text) => {
 
 const SOURCES = { 'комментарий в Instagram': 'Instagram izohi', 'лендинг': 'lending', 'звонок': "qo'ng'iroq", 'вручную': "qo'lda", 'источник неизвестен': "manba noma'lum" }
 const SYSTEM = compile([
+  ['ИИ-агент включён в чате', 'Chatda AI-agent yoqildi'], ['ИИ-агент передал чат менеджеру: {r}', 'AI-agent chatni menejerga topshirdi: {1}'],
+  ['Чат забрал сотрудник, ИИ-агент молчит', 'Chatni xodim oldi, AI-agent jim'], ['ИИ-агент выключен в чате', "Chatda AI-agent o'chirildi"],
   ['Продажа подтверждена: оплачен месяц курса', "Sotuv tasdiqlandi: kursning bir oyi to'langan"],
   ['Бронь: есть оплата, но это ещё не продажа', "Bron: to'lov bor, lekin bu hali sotuv emas"],
   ['Оплата отменена, сделка возвращена в работу', "To'lov bekor qilindi, bitim ishga qaytarildi"],
@@ -118,6 +120,21 @@ export function systemTextUz(text) {
 
 const FIELDS = { 'курс': 'kurs', 'филиал': 'filial', 'формат': 'format', 'сумму': 'summa' }
 const ERRORS = compile([
+  // chats
+  ['Раздел «Чаты» выключен', "«Chatlar» bo'limi o'chirilgan"], ['Сначала включите «Чаты»', 'Avval «Chatlar»ni yoqing'], ['Чат не найден', 'Chat topilmadi'],
+  ['Сообщение не найдено', 'Xabar topilmadi'], ['Пустое сообщение', "Bo'sh xabar"], ['Пустой файл', "Bo'sh fayl"], ['Шаблон не найден', 'Shablon topilmadi'], ['Напишите текст шаблона', 'Shablon matnini yozing'],
+  ['Канал не найден', 'Kanal topilmadi'], ['Канал отключён', 'Kanal uzilgan'], ['Канал не работает: подключите его заново в настройках', 'Kanal ishlamayapti: uni sozlamalarda qayta ulang'],
+  ['Отправка из CRM выключена: канал пока только принимает сообщения', "CRMdan yuborish o'chirilgan: kanal hozircha faqat xabarlarni qabul qiladi"], ['Канал пока только принимает сообщения', 'Kanal hozircha faqat xabarlarni qabul qiladi'],
+  ['Прошло больше 24 часов с последнего сообщения клиента. Instagram не разрешает писать, пока клиент не напишет сам', "Mijozning oxirgi xabaridan 24 soatdan ko'p o'tdi. Mijoz o'zi yozmaguncha Instagram yozishga ruxsat bermaydi"],
+  ['Клиент ещё не писал в личные сообщения', 'Mijoz hali shaxsiy xabar yozmagan'], ['На этот комментарий уже отправлен личный ответ: Instagram разрешает один', 'Bu izohga shaxsiy javob yuborilgan: Instagram faqat bittasiga ruxsat beradi'],
+  ['Прошло больше 7 дней: ответить лично на комментарий уже нельзя', "7 kundan ko'p o'tdi: izohga shaxsiy javob berib bo'lmaydi"], ['Личный ответ на комментарий — одно сообщение до 1000 байт (около 500 русских букв)', "Izohga shaxsiy javob — 1000 baytgacha bitta xabar (taxminan 1000 lotin harfi)"],
+  ['Instagram принимает фото JPG и PNG, видео, аудио и PDF', 'Instagram JPG va PNG rasm, video, audio va PDF qabul qiladi'], ['Файл слишком большой для этого канала', 'Fayl bu kanal uchun juda katta'],
+  ['На комментарий можно ответить только текстом', 'Izohga faqat matn bilan javob berish mumkin'], ['Это не комментарий клиента', 'Bu mijozning izohi emas'], ['Удалять комментарии может руководитель или SMM', "Izohlarni rahbar yoki SMM o'chira oladi"],
+  ['Это сообщение не требует повтора', 'Bu xabarni takrorlash kerak emas'], ['Instagram отказал: {e}', 'Instagram rad etdi: {1}'], ['Файл из чата удаляется вместе с сообщением', "Chatdagi fayl xabar bilan birga o'chadi"],
+  ['На сервере не задан API_DOMAIN', "Serverda API_DOMAIN ko'rsatilmagan"], ['Неизвестный адрес сайта', "Sayt manzili noma'lum"], ['Сначала сохраните данные приложения Meta', "Avval Meta ilovasi ma'lumotlarini saqlang"], ['Укажите App Secret', 'App Secretni kiriting'],
+  ['Это бот для учеников: через него идут уведомления и вход. Для чатов нужен отдельный бот', "Bu o'quvchilar boti: u orqali bildirishnomalar va kirish ishlaydi. Chatlar uchun alohida bot kerak"], ['Это не похоже на ключ бота. Его выдаёт @BotFather', "Bu bot kalitiga o'xshamaydi. Uni @BotFather beradi"],
+  ['Ключ не подходит: проверьте, что он скопирован целиком', "Kalit to'g'ri kelmadi: u to'liq nusxalanganini tekshiring"], ['Этот аккаунт уже подключён в другой школе', 'Bu akkaunt boshqa maktabga ulangan'], ['Не получилось: {e}', "Bo'lmadi: {1}"],
+  ['Не получилось подключить Instagram', "Instagramni ulab bo'lmadi"], ['Meta не передала ни одного аккаунта Instagram. Повторите вход и отметьте аккаунт школы', 'Meta birorta ham Instagram akkauntini bermadi. Qayta kiring va maktab akkauntini belgilang'],
   // automation, open lessons, returns
   ['Правило не найдено', 'Qoida topilmadi'], ['Число от {a} до {b}', '{1} dan {2} gacha son'],
   ['Проверьте рабочие часы: конец дня позже начала', 'Ish vaqtini tekshiring: kun oxiri boshidan keyin'], ['Нужен хотя бы один рабочий день', 'Kamida bitta ish kuni kerak'],

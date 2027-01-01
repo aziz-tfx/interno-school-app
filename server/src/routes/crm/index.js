@@ -18,7 +18,7 @@ import { notFound, badRequest } from '../../lib/errors.js'
 import {
   listPipelines, createPipeline, addStage, mapStage,
   mapLead, mapContact, mapActivity, mapTask, getLeadRow, createLead, updateLead, softDeleteLead,
-  addActivity, createTask, updateTask, requestTransfer, needsNext,
+  addActivity, createTask, updateTask, requestTransfer, needsNext, ACTIVITIES,
 } from '../../crm/service.js'
 import { redactLead, redactActivity, redactTask } from '../../crm/access.js'
 import { crmGuards } from './guard.js'
@@ -286,10 +286,10 @@ export default async function crmRoutes(app, { pool }) {
     let before = ''
     if (req.query.before) {
       params.push(new Date(req.query.before))
-      before = `AND created_at < $2`
+      before = `AND a.created_at < $2`
     }
     const { rows } = await pool.query(
-      `SELECT * FROM crm_activities WHERE lead_id = $1 ${before} ORDER BY created_at DESC LIMIT ${limit}`, params
+      `SELECT ${ACTIVITIES.fields} FROM ${ACTIVITIES.from} WHERE a.lead_id = $1 ${before} ORDER BY a.created_at DESC LIMIT ${limit}`, params
     )
     return rows.map(a => redactActivity(req.crm.scope, mapActivity(a)))
   })
