@@ -2,19 +2,23 @@
 // and remove them, create more pipelines. Every change is saved right away.
 
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ArrowUp, ArrowDown, Trash2, Plus, Star, Lock } from 'lucide-react'
-import { crm, dataName } from '../../backend/crm'
+import { crm, dataName, mainFunnels } from '../../backend/crm'
 import { tr as t } from '../../i18n'
 import { toast } from '../Toaster'
 
 const KINDS = ['open', 'won', 'lost']
 const inputCls = 'px-3 py-2 bg-white/70 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500'
 
-export default function StageEditor({ pipeline, pipelines, onChanged, onSelect }) {
+export default function StageEditor({ pipeline, pipelines, openCounts = {}, dealsLink, onChanged, onSelect }) {
   const [newStage, setNewStage] = useState('')
   const [newPipeline, setNewPipeline] = useState('')
   const [busy, setBusy] = useState(false)
   const stages = pipeline.stages
+  const mains = mainFunnels(pipelines)
+  const hidden = pipelines.filter(p => !mains.includes(p))
+  const standard = ['sales', 'postpay', 'return'].every(code => mains.some(p => p.code === code))
 
   const run = async (fn) => {
     setBusy(true)
@@ -73,7 +77,7 @@ export default function StageEditor({ pipeline, pipelines, onChanged, onSelect }
           </label>
           {pipeline.isDefault ? (
             <span className="flex items-center gap-1 text-xs text-amber-700 bg-amber-50 rounded-xl px-3 py-2.5"><Star size={14} /> {t('crm.stages.main')}</span>
-          ) : (
+          ) : (standard && pipeline.code !== 'sales') ? null : (
             <button onClick={() => run(() => crm.updatePipeline(pipeline.id, { isDefault: true }))}
               className="text-xs px-3 py-2.5 rounded-xl border border-slate-200 bg-white/70 hover:bg-white">{t('crm.stages.make_main')}</button>
           )}
@@ -118,21 +122,38 @@ export default function StageEditor({ pipeline, pipelines, onChanged, onSelect }
 
         <div className="space-y-2 pt-4 border-t border-slate-100">
           <p className="text-sm font-semibold text-slate-800">{t('crm.stages.other')}</p>
-          {pipelines.filter(p => p.id !== pipeline.id).map(p => (
+          {mains.filter(p => p.id !== pipeline.id).map(p => (
             <button key={p.id} onClick={() => onSelect(p.id)}
               className="block w-full text-left text-sm px-3 py-2 rounded-xl bg-white/60 hover:bg-white border border-slate-100">
               {dataName(p.name)} {p.isDefault && <span className="text-xs text-amber-600">· {t('crm.stages.is_main')}</span>}
             </button>
           ))}
-          <div className="flex gap-2">
+          {/* with the three standard funnels one more would be hidden at once */}
+          {!standard && <div className="flex gap-2">
             <input value={newPipeline} onChange={e => setNewPipeline(e.target.value)} placeholder={t('crm.stages.new_funnel_hint')} aria-label={t('crm.stages.new_funnel_hint')}
               onKeyDown={e => e.key === 'Enter' && addPipeline()} className={inputCls + ' flex-1 min-w-0'} />
             <button onClick={addPipeline} disabled={!newPipeline.trim()}
               className="shrink-0 flex items-center gap-1 px-3 py-2 rounded-xl text-sm bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40">
               <Plus size={15} /> {t('crm.funnel')}
             </button>
-          </div>
+          </div>}
         </div>
+
+        {hidden.length > 0 && (
+          <div className="space-y-2 pt-4 border-t border-slate-100" data-testid="hidden-funnels">
+            <p className="text-sm font-semibold text-slate-800">{t('crm.stages.hidden')}</p>
+            <p className="text-xs text-slate-500">{t('crm.stages.hidden_hint')}</p>
+            {hidden.map(p => (
+              <div key={p.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm px-3 py-2 rounded-xl bg-white/60 border border-slate-100">
+                <span className="text-slate-700 min-w-0 [overflow-wrap:anywhere]">{dataName(p.name)}</span>
+                <span className="flex items-center gap-4">
+                  <span className={`text-xs ${openCounts[p.id] ? 'text-amber-700' : 'text-slate-500'}`}>{t('crm.stages.hidden_open', { n: openCounts[p.id] || 0 })}</span>
+                  <Link to={dealsLink(p, '')} className="text-sm text-blue-600 hover:text-blue-700">{t('crm.stages.hidden_show')}</Link>
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
   )
 }

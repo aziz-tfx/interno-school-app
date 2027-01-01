@@ -369,3 +369,15 @@ export function writeLinks(contact, source) {
   if (ig && !/^\d+$/.test(ig)) links.push({ id: 'instagram', label: `Instagram · @${ig}`, href: `https://www.instagram.com/${encodeURIComponent(ig)}/` })
   return String(source).startsWith('instagram') ? links.sort((a, b) => (a.id === 'instagram' ? -1 : 0) - (b.id === 'instagram' ? -1 : 0)) : links
 }
+
+const MAIN_FUNNELS = ['sales', 'postpay', 'return']
+/**
+ * The funnels to work in: once the school has the three standard ones, the
+ * rest (all that amoCRM had) are out of sight. Their deals stay and open by
+ * link, from a contact and from the settings. The funnel new requests land in
+ * is never hidden.
+ */
+export function mainFunnels(pipelines) {
+  if (!MAIN_FUNNELS.every(code => pipelines.some(p => p.code === code))) return pipelines
+  return pipelines.filter(p => p.code || p.isDefault)
+}

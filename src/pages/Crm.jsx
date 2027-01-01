@@ -19,7 +19,7 @@ import { Plus, Settings2 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useData } from '../contexts/DataContext'
 import { useLanguage } from '../contexts/LanguageContext'
-import { crm, watchCrm, formatPhone, dataName, isPostpay, ruleOf } from '../backend/crm'
+import { crm, watchCrm, formatPhone, dataName, isPostpay, ruleOf, mainFunnels } from '../backend/crm'
 import { sameBranch } from '../utils/branchMatch'
 import { missingStageFields } from '../utils/stageFields'
 import { toast } from '../components/Toaster'
@@ -150,10 +150,11 @@ export default function Crm() {
   )
   // The funnel in the address, else the last one used, else the main one
   const wanted = params.get('pipeline')
+  const mains = useMemo(() => mainFunnels(pipelines || []), [pipelines])
   const pipeline = useMemo(() => {
-    const find = (key) => key && pipelines?.find(p => p.id === key || p.code === key)
-    return find(wanted) || find(recall(PIPELINE_KEY)) || pipelines?.find(p => p.isDefault) || pipelines?.[0] || null
-  }, [pipelines, wanted])
+    const find = (list, key) => key && list?.find(p => p.id === key || p.code === key)
+    return find(pipelines, wanted) || find(mains, recall(PIPELINE_KEY)) || mains.find(p => p.isDefault) || mains[0] || null
+  }, [pipelines, mains, wanted])
 
   const onDeals = section === 'deals'
   const view = params.get('view') || recall(VIEW_KEY) || 'board'
@@ -334,7 +335,8 @@ export default function Crm() {
               <NavTab to="/crm" active={section === ''}>{t('crm.nav.today')}</NavTab>
               {showChats && <NavTab to="/crm/chats" active={section === 'chats'} count={waiting?.waiting}>{t('crm.nav.chats')}</NavTab>}
               {showCalls && <NavTab to="/crm/calls" active={section === 'calls'} count={missedCalls?.todo}>{t('crm.nav.calls')}</NavTab>}
-              {pipelines.map(p => (
+              {/* a hidden funnel has its tab only while it is open */}
+              {pipelines.filter(p => mains.includes(p) || (onDeals && p === pipeline)).map(p => (
                 <NavTab key={p.id} to={dealsLink(p)} active={onDeals && p.id === pipeline?.id} count={counts[p.id]}>{dataName(p.name)}</NavTab>
               ))}
               {showPayments && <NavTab to="/crm/payments" active={section === 'payments'}>{t('crm.nav.payments')}</NavTab>}
@@ -394,7 +396,7 @@ export default function Crm() {
         ) : section === 'analytics' ? (
           <CrmAnalytics pipeline={pipeline} onSelect={(p) => navigate(`/crm/analytics?pipeline=${pipelineKey(p)}`, { replace: true })} />
         ) : section === 'settings' ? (
-          <CrmSettings tab={sub} pipeline={pipeline} onSettings={setSettings} onChanged={loadPipelines} onFields={loadFields}
+          <CrmSettings tab={sub} pipeline={pipeline} openCounts={counts} dealsLink={dealsLink} onSettings={setSettings} onChanged={loadPipelines} onFields={loadFields}
             onMapped={() => { loadPipelines(); refresh() }} onOpenLead={openLead}
             onSelect={(id) => navigate(`/crm/settings/stages?pipeline=${id}`, { replace: true })} />
         ) : (
@@ -412,7 +414,7 @@ export default function Crm() {
 
       {newLeadOpen && (
         <Modal isOpen onClose={() => setNewLeadOpen(false)} title={t('crm.new_deal')}>
-          <NewLeadForm preset={newLeadOpen === true ? undefined : newLeadOpen} pipeline={onDeals ? pipeline : pipelines.find(p => p.isDefault) || pipeline}
+          <NewLeadForm preset={newLeadOpen === true ? undefined : newLeadOpen} pipeline={onDeals && mains.includes(pipeline) ? pipeline : pipelines.find(p => p.isDefault) || pipeline}
             onCancel={() => setNewLeadOpen(false)}
             onCreated={(lead) => { setNewLeadOpen(false); refresh(); openLead(lead.id) }} />
         </Modal>

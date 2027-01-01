@@ -5,7 +5,7 @@
 import { useState, useMemo } from 'react'
 import { Inbox, Trophy, Percent, Wallet, Timer, AlertCircle, Briefcase, CalendarClock, PhoneMissed, Sparkles } from 'lucide-react'
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, CartesianGrid } from 'recharts'
-import { crm, formatSum, sourceMeta, dataName } from '../../backend/crm'
+import { crm, formatSum, sourceMeta, dataName, mainFunnels } from '../../backend/crm'
 import { tr as t } from '../../i18n'
 import { useLive } from './useLive'
 import { useCrm, Spinner, Failed, Stale } from './common'
@@ -31,6 +31,8 @@ const minutes = (m) => {
 
 export default function CrmAnalytics({ pipeline, onSelect }) {
   const { pipelines, people, reasonName } = useCrm()
+  const mains = mainFunnels(pipelines)
+  const shown = pipelines.filter(p => mains.includes(p) || p.id === pipeline.id)
   const [preset, setPreset] = useState('month')
   const [range, setRange] = useState(() => presetRange('month'))
   const params = { pipelineId: pipeline.id, from: range[0], to: range[1] }
@@ -55,10 +57,10 @@ export default function CrmAnalytics({ pipeline, onSelect }) {
       )}
 
       <div className="flex flex-wrap gap-2 items-center">
-        {pipelines.length > 1 && (
-          <select value={pipeline.id} aria-label={t('crm.funnel')} onChange={e => onSelect(pipelines.find(p => p.id === e.target.value))}
+        {shown.length > 1 && (
+          <select value={pipeline.id} aria-label={t('crm.funnel')} onChange={e => onSelect(shown.find(p => p.id === e.target.value))}
             className="h-9 bg-white/70 border border-slate-200 text-sm rounded-xl px-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500">
-            {pipelines.map(p => <option key={p.id} value={p.id}>{dataName(p.name)}</option>)}
+            {shown.map(p => <option key={p.id} value={p.id}>{dataName(p.name)}</option>)}
           </select>
         )}
         <div className="flex gap-1 bg-white/50 rounded-xl p-1 flex-wrap">

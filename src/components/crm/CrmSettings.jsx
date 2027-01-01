@@ -16,7 +16,7 @@ import ChannelSettings from './ChannelSettings'
 import TemplateSettings from './TemplateSettings'
 import { FunnelMapping, CrmRules, LossReasons, SalesCheck } from './CrmSetup'
 
-export default function CrmSettings({ tab, pipeline, onSettings, onChanged, onFields, onMapped, onOpenLead, onSelect }) {
+export default function CrmSettings({ tab, pipeline, openCounts, dealsLink, onSettings, onChanged, onFields, onMapped, onOpenLead, onSelect }) {
   const { can, isOwner, settings, pipelines, fields } = useCrm()
   const { search } = useLocation()
   const { user } = useAuth()
@@ -40,7 +40,7 @@ export default function CrmSettings({ tab, pipeline, onSettings, onChanged, onFi
           </Link>
         ))}
       </div>
-      {tab === 'stages' && <StageEditor pipeline={pipeline} pipelines={pipelines} onChanged={onChanged} onSelect={onSelect} />}
+      {tab === 'stages' && <StageEditor pipeline={pipeline} pipelines={pipelines} openCounts={openCounts} dealsLink={dealsLink} onChanged={onChanged} onSelect={onSelect} />}
       {tab === 'fields' && <FieldSettings fields={fields} onChanged={onFields} />}
       {tab === 'reasons' && <LossReasons />}
       {tab === 'mapping' && <FunnelMapping onApplied={onMapped} />}
