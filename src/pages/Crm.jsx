@@ -9,7 +9,8 @@
 //   /crm/payments/:tab      «Доплаты»        ?month=&branch=   (payment schedules on)
 //   /crm/lessons            «Открытые уроки» ?period=&branch=  (rule `lessons` on)
 //   /crm/chats              «Чаты»           ?chat=&tab=&q=&channel=  (rule `chats` on)
-//   /crm/tasks, /contacts, /analytics, /settings/:tab
+//   /crm/analytics/:report  ?period=&from=&to=&who=&branch=&course=&source=  (rule `analytics` on)
+//   /crm/tasks, /contacts, /settings/:tab
 // ?lead= opens a deal in the side panel over any of them, ?contact= a contact.
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
@@ -24,7 +25,7 @@ import { missingStageFields } from '../utils/stageFields'
 import { toast } from '../components/Toaster'
 import Modal from '../components/Modal'
 import PaymentForm from '../components/PaymentForm'
-import { CrmContext, Spinner, Failed } from '../components/crm/common'
+import { CrmContext, NavTabs, Spinner, Failed } from '../components/crm/common'
 import CrmToday from '../components/crm/CrmToday'
 import CrmBoard from '../components/crm/CrmBoard'
 import CrmList from '../components/crm/CrmList'
@@ -35,6 +36,7 @@ import DealCard, { DealPanel } from '../components/crm/DealCard'
 import NewLeadForm from '../components/crm/NewLeadForm'
 import CrmTasks from '../components/crm/CrmTasks'
 import CrmAnalytics from '../components/crm/CrmAnalytics'
+import Reports from '../components/crm/reports/Reports'
 import CrmSettings from '../components/crm/CrmSettings'
 import CrmPayments, { thisMonth } from '../components/crm/CrmPayments'
 import CrmChats from '../components/crm/CrmChats'
@@ -328,7 +330,7 @@ export default function Crm() {
         fills ? 'h-[calc(100dvh-var(--tabbar-h)-84px)] sm:h-[calc(100dvh-var(--tabbar-h)-88px)] md:h-[calc(100dvh-88px)] min-h-[420px]' : ''}`}>
         {section !== 'leads' && (
           <nav aria-label="CRM" className={`shrink-0 flex items-center gap-2 ${inChat ? 'max-md:hidden' : ''}`}>
-            <NavTabs>
+            <NavTabs ready={`${Object.values(counts).length}${showChats}${showCalls}${showLessons}${showPayments}`}>
               <NavTab to="/crm" active={section === ''}>{t('crm.nav.today')}</NavTab>
               {showChats && <NavTab to="/crm/chats" active={section === 'chats'} count={waiting?.waiting}>{t('crm.nav.chats')}</NavTab>}
               {showCalls && <NavTab to="/crm/calls" active={section === 'calls'} count={missedCalls?.todo}>{t('crm.nav.calls')}</NavTab>}
@@ -384,6 +386,11 @@ export default function Crm() {
             onParams={(change) => navigate(withParams(p => Object.entries(change).forEach(([k, v]) => (v ? p.set(k, v) : p.delete(k)))), { replace: true })} />
         ) : section === 'contacts' ? (
           <CrmContacts onOpenContact={openContact} />
+        ) : section === 'analytics' && ruleOf(settings, 'analytics') ? (
+          <Reports tab={sub} params={params} onOpenLead={openLead}
+            onParams={(change) => navigate(withParams(p => Object.entries(change).forEach(([k, v]) => (v ? p.set(k, v) : p.delete(k)))), { replace: true })} />
+        ) : section === 'analytics' && !settings && !settingsError ? (
+          <Spinner className="py-24" />
         ) : section === 'analytics' ? (
           <CrmAnalytics pipeline={pipeline} onSelect={(p) => navigate(`/crm/analytics?pipeline=${pipelineKey(p)}`, { replace: true })} />
         ) : section === 'settings' ? (
@@ -457,19 +464,6 @@ export default function Crm() {
       </Modal>
     </CrmContext.Provider>
   )
-}
-
-/** One row that scrolls sideways; the current tab is brought into view. */
-function NavTabs({ children }) {
-  const row = useRef(null)
-  const { pathname, search } = useLocation()
-  useEffect(() => {
-    const now = row.current?.querySelector('[aria-current]')
-    if (!now) return
-    const left = now.offsetLeft - row.current.offsetLeft
-    if (left < row.current.scrollLeft || left + now.offsetWidth > row.current.scrollLeft + row.current.clientWidth) row.current.scrollTo({ left: left - 40 })
-  }, [pathname, search])
-  return <div ref={row} className="flex-1 min-w-0 flex gap-0.5 overflow-x-auto no-scrollbar">{children}</div>
 }
 
 function NavTab({ to, active, count, title, children }) {

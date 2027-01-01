@@ -27,7 +27,7 @@ export async function returnFunnel(db, tenantId) {
 }
 
 /** Refusals from amo carry only a text: which of our reasons it is. Unknown ones wait as «Другое». */
-function reasonByText(text, reasons) {
+export function reasonByText(text, reasons) {
   const t = String(text || '').trim().toLowerCase()
   const exact = reasons.find(r => t === r.nameRu.toLowerCase() || t.startsWith(`${r.nameRu.toLowerCase()}:`))
   if (exact) return exact

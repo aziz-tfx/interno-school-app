@@ -121,6 +121,7 @@ export function systemTextUz(text) {
 
 const FIELDS = { 'курс': 'kurs', 'филиал': 'filial', 'формат': 'format', 'сумму': 'summa' }
 const ERRORS = compile([
+  // reports
   // chats
   ['Раздел «Чаты» выключен', "«Chatlar» bo'limi o'chirilgan"], ['Сначала включите «Чаты»', 'Avval «Chatlar»ni yoqing'], ['Чат не найден', 'Chat topilmadi'],
   ['Сообщение не найдено', 'Xabar topilmadi'], ['Пустое сообщение', "Bo'sh xabar"], ['Пустой файл', "Bo'sh fayl"], ['Шаблон не найден', 'Shablon topilmadi'], ['Напишите текст шаблона', 'Shablon matnini yozing'],

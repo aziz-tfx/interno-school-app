@@ -22,7 +22,7 @@ import { crmGuards } from './guard.js'
 const LABELS = {
   distribution: 'распределение заявок', no_answer: 'передача заявки без ответа', auto_in_work: '«Взято в работу» ставит система',
   response_time: 'время ответа по звонкам и сообщениям', lessons: 'открытые уроки', return_leads: 'возврат лидов',
-  missed_calls: 'задача по пропущенному звонку', stuck: 'зависшие сделки', chats: 'чаты', calls: 'раздел «Звонки»', own_pbx: 'своя АТС', work_hours: 'рабочие часы школы',
+  missed_calls: 'задача по пропущенному звонку', stuck: 'зависшие сделки', chats: 'чаты', calls: 'раздел «Звонки»', own_pbx: 'своя АТС', analytics: 'отчёты CRM', work_hours: 'рабочие часы школы',
 }
 const ANY_FUNNEL = new Set(['missed_calls', 'response_time', 'chats', 'calls', 'own_pbx'])
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/

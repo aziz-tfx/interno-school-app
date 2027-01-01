@@ -129,6 +129,74 @@ function workingDaysInMonth(year, monthIdx /* 0-11 */) {
   return { count, days, daysInMonth }
 }
 
+// ─── Месяц из amo ────────────────────────────────────────────────────────────
+// Отдельно от ответа: этими же сделками пользуется «Сверка» CRM
+// (crm/reports/reconcile.js), чтобы объяснить каждую разницу поимённо.
+
+/** Сделки, созданные или закрытые в месяце, с воронками и сотрудниками. */
+export async function loadAmoMonth(amo, month) {
+  const base = `https://${amo.subdomain}.amocrm.ru/api/v4`
+  const headers = {
+    'Authorization': `Bearer ${amo.accessToken}`,
+    'Content-Type': 'application/json',
+  }
+  // deals / events / notes from the local copy when it covers the range (amoMirror.js)
+  const getAll = withMirror(amo.tenantId, amoGetAll)
+  const [year, mm] = month.split('-').map(Number)
+  const monthIdx = mm - 1
+  const daysInMonth = new Date(year, mm, 0).getDate()
+  const fromTs = Math.floor(new Date(Date.UTC(year, monthIdx, 1, 0, 0, 0)).getTime() / 1000)
+  const toTs   = Math.floor(new Date(Date.UTC(year, monthIdx, daysInMonth, 23, 59, 59)).getTime() / 1000)
+
+  // 1) Пользователи amo
+  const usersRaw = await getAll(base, '/users', headers, 'users', { pageSize: 250 })
+  const users = usersRaw.map(u => ({ id: u.id, name: u.name, email: u.email }))
+
+  // 2) Воронки
+  let pipelines = []
+  try {
+    const pipeData = await amoGet(base, '/leads/pipelines', headers)
+    pipelines = pipeData?._embedded?.pipelines || []
+  } catch (err) {
+    console.warn('pipelines fetch failed:', err.message)
+  }
+  const detected = detectStages(pipelines)
+
+  // 3) Лиды — объединение двух запросов:
+  //    а) созданные в месяце (для метрик "Новая заявка" и этапов воронки)
+  //    б) закрытые в месяце (для выручки — сделки могли быть созданы раньше,
+  //       но достигли "Успешно реализовано" только в этом месяце)
+  const [leadsByCreated, leadsByClosed] = await Promise.all([
+    getAll(base,
+      `/leads?filter[created_at][from]=${fromTs}&filter[created_at][to]=${toTs}`,
+      headers, 'leads', { pageSize: 250, maxPages: 100 }),
+    getAll(base,
+      `/leads?filter[closed_at][from]=${fromTs}&filter[closed_at][to]=${toTs}`,
+      headers, 'leads', { pageSize: 250, maxPages: 100 }),
+  ])
+  // Дедупликация по lead.id
+  const leadsMap = new Map()
+  for (const l of leadsByCreated) leadsMap.set(l.id, l)
+  for (const l of leadsByClosed) leadsMap.set(l.id, l) // overwrite с более свежими данными
+  const leads = Array.from(leadsMap.values())
+
+  return { users, detected, leads, year, monthIdx, daysInMonth, fromTs, toTs }
+}
+
+/** Как сделка считается в этом отчёте: { postpay, won, lost, createdDay, closedDay }; дни — только внутри месяца. */
+export function amoDealFacts(lead, { detected, year, monthIdx }) {
+  const day = (ts) => {
+    const d = ts ? new Date(ts * 1000) : null
+    return d && d.getFullYear() === year && d.getMonth() === monthIdx ? d.getDate() : null
+  }
+  return {
+    postpay: detected.postpaymentPipelineIds.includes(lead.pipeline_id),
+    won: detected.wonStatusIds.includes(lead.status_id), // по всем воронкам, не только первой
+    lost: detected.lostStatusIds.includes(lead.status_id),
+    createdDay: day(lead.created_at), updatedDay: day(lead.updated_at), closedDay: day(lead.closed_at),
+  }
+}
+
 // ─── Handler ─────────────────────────────────────────────────────────────────
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*')
@@ -144,14 +212,6 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: 'amoCRM не настроен для этой школы' })
   }
 
-  const base = `https://${AMO_SUBDOMAIN}.amocrm.ru/api/v4`
-  const headers = {
-    'Authorization': `Bearer ${AMO_ACCESS_TOKEN}`,
-    'Content-Type': 'application/json',
-  }
-  // deals / events / notes from the local copy when it covers the range (amoMirror.js)
-  const getAll = withMirror(amo.tenantId, amoGetAll)
-
   const { month } = req.query
   if (!month || !/^\d{4}-\d{2}$/.test(month)) {
     return res.status(400).json({ error: 'month query param required (YYYY-MM)' })
@@ -159,62 +219,27 @@ export default async function handler(req, res) {
 
   const [year, mm] = month.split('-').map(Number)
   const monthIdx = mm - 1
-  const daysInMonth = new Date(year, mm, 0).getDate()
-  const fromTs = Math.floor(new Date(Date.UTC(year, monthIdx, 1, 0, 0, 0)).getTime() / 1000)
-  const toTs   = Math.floor(new Date(Date.UTC(year, monthIdx, daysInMonth, 23, 59, 59)).getTime() / 1000)
-  const { count: totalWorkingDays, days: workingDayList } = workingDaysInMonth(year, monthIdx)
+  const { count: totalWorkingDays, days: workingDayList, daysInMonth: monthDays } = workingDaysInMonth(year, monthIdx)
 
   // «Прошедшие рабочие дни» — с 1-го по сегодня (включительно)
   const now = new Date()
   const nowInMonth = now.getFullYear() === year && now.getMonth() === monthIdx
-  const currentDay = nowInMonth ? now.getDate() : daysInMonth
+  const currentDay = nowInMonth ? now.getDate() : monthDays
   const workingDaysPassed = workingDayList.filter(d => d <= currentDay).length || 1
 
   try {
-    // 1) Пользователи amo
-    const usersRaw = await getAll(base, '/users', headers, 'users', { pageSize: 250 })
-    const users = usersRaw.map(u => ({ id: u.id, name: u.name, email: u.email }))
+    const loaded = await loadAmoMonth(amo, month)
+    const { users, leads, daysInMonth, fromTs, toTs } = loaded
     const userMap = Object.fromEntries(users.map(u => [u.id, u]))
-
-    // 2) Воронки
-    let pipelines = []
-    try {
-      const pipeData = await amoGet(base, '/leads/pipelines', headers)
-      pipelines = pipeData?._embedded?.pipelines || []
-    } catch (err) {
-      console.warn('pipelines fetch failed:', err.message)
-    }
-
-    const { pipelineId, pipelineName, stages, allStages, wonStatusIds, lostStatusIds, postpaymentPipelineIds, pipelines: allPipelines } = detectStages(pipelines)
-    const wonSet = new Set(wonStatusIds)
-    const lostSet = new Set(lostStatusIds)
+    const { pipelineId, pipelineName, stages, allStages, postpaymentPipelineIds, pipelines: allPipelines } = loaded.detected
     const stageSort = Object.fromEntries(
       Object.entries(stages).map(([k, v]) => [k, v?.sort ?? null])
     )
-
-    // 3) Лиды — объединение двух запросов:
-    //    а) созданные в месяце (для метрик "Новая заявка" и этапов воронки)
-    //    б) закрытые в месяце (для выручки — сделки могли быть созданы раньше,
-    //       но достигли "Успешно реализовано" только в этом месяце)
-    const [leadsByCreated, leadsByClosed] = await Promise.all([
-      getAll(base,
-        `/leads?filter[created_at][from]=${fromTs}&filter[created_at][to]=${toTs}`,
-        headers, 'leads', { pageSize: 250, maxPages: 100 }),
-      getAll(base,
-        `/leads?filter[closed_at][from]=${fromTs}&filter[closed_at][to]=${toTs}`,
-        headers, 'leads', { pageSize: 250, maxPages: 100 }),
-    ])
-    // Дедупликация по lead.id
-    const leadsMap = new Map()
-    for (const l of leadsByCreated) leadsMap.set(l.id, l)
-    for (const l of leadsByClosed) leadsMap.set(l.id, l) // overwrite с более свежими данными
-    const leads = Array.from(leadsMap.values())
 
     // 4) Текущие sort для классификации
     const statusInfo = Object.fromEntries(allStages.map(s => [s.id, s]))
 
     // 5) Агрегация по менеджеру + по дню
-    const postpaymentSet = new Set(postpaymentPipelineIds)
     const emptyMetrics = () => ({
       leadsNew: 0, leadsInWork: 0, qualified: 0,
       trialAssigned: 0, trialAttended: 0, termsAgreed: 0,
@@ -233,10 +258,10 @@ export default async function handler(req, res) {
     const totals = { metrics: emptyMetrics(), daily: emptyDaily() }
 
     for (const lead of leads) {
-      const isFromPostpayment = postpaymentSet.has(lead.pipeline_id)
+      const { postpay: isFromPostpayment, won: isWon, createdDay, updatedDay, closedDay } = amoDealFacts(lead, loaded)
       // Из воронок постоплат учитываем ТОЛЬКО сделки на финальном этапе "Клиент полностью оплатил".
       // Остальные сделки оттуда пропускаем (они уже были won в основной воронке либо ещё в процессе).
-      if (isFromPostpayment && !wonSet.has(lead.status_id)) continue
+      if (isFromPostpayment && !isWon) continue
 
       const uid = lead.responsible_user_id || 0
       if (!byUser[uid]) {
@@ -252,14 +277,6 @@ export default async function handler(req, res) {
 
       const currentStage = statusInfo[lead.status_id]
       const currentSort = currentStage?.sort ?? 0
-      // Учитываем won/lost по ВСЕМ воронкам (не только первой) + legacy 142/143
-      const isWon  = wonSet.has(lead.status_id)
-      const isLost = lostSet.has(lead.status_id)
-
-      // День создания — для "Новая заявка"
-      const createdDate = new Date(lead.created_at * 1000)
-      const createdInMonth = createdDate.getFullYear() === year && createdDate.getMonth() === monthIdx
-      const createdDay = createdInMonth ? createdDate.getDate() : null
 
       // Лид вошёл в воронку — считаем как "Новая заявка" в день создания.
       // Сделки из воронки постоплат не являются новыми заявками — пропускаем.
@@ -272,9 +289,6 @@ export default async function handler(req, res) {
 
       // Для промежуточных этапов — по updated_at (день последнего изменения статуса)
       // При утере (lost) засчитываем этапы которые прошёл по sort
-      const updatedDate = new Date(lead.updated_at * 1000)
-      const updatedInMonth = updatedDate.getFullYear() === year && updatedDate.getMonth() === monthIdx
-      const updatedDay = updatedInMonth ? updatedDate.getDate() : null
 
       const stageChecks = [
         ['leadsInWork',     'in_work'],
@@ -306,10 +320,7 @@ export default async function handler(req, res) {
       // Это позволяет учитывать сделки созданные в прошлом месяце,
       // но перешедшие в "Успешно реализовано" в текущем.
       if (isWon) {
-        const closedDate = lead.closed_at ? new Date(lead.closed_at * 1000) : null
-        const closedInMonth = closedDate && closedDate.getFullYear() === year && closedDate.getMonth() === monthIdx
-        if (closedInMonth) {
-          const closedDay = closedDate.getDate()
+        if (closedDay) {
           const price = Number(lead.price) || 0
 
           bucket.metrics.sales += 1

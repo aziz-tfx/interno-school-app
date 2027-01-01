@@ -342,6 +342,14 @@ API (`src/backend/serverStore.js`, живые обновления по SSE).
   - Записи тех, кто попросил удалить данные, стираются отдельной очередью (`drainErasures` в `outbox.js`): АТС может быть недоступна.
   - В браузере: `src/phone/` (JsSIP, звонит одна вкладка) и `src/components/phone/`.
   - Тесты — `test/own-pbx.test.js`, у моста — `cd pbx/bridge && npm test`.
+- **«Аналитика»** (правило `analytics`, без миграций) — `src/crm/reports/`, маршруты — `src/routes/crm/reports.js`. Только читает.
+  - `world.js` — данные периода с учётом прав и фильтров, `index.js` — сами отчёты. Каждая цифра складывается в ячейку (`Cells`),
+    поэтому список `/:report/items?cell=` всегда состоит из того, что посчитано.
+  - Определения — раздел 13.1 ТЗ. Продажи и выручка — `shared/countedSales.js` и `shared/paymentOwner.js`, общие с «Финансами».
+  - Чьи цифры видит человек, решает `reportScope` в `src/crm/access.js`: по роли, даже если «Доступ» выключен.
+  - `performance.js` — месяц CRM в форме отчётов amo, для экранов с выбором источника (`src/hooks/useReportSource.js`).
+  - `reconcile.js` — «Сверка». Месяц amoCRM хранится в памяти 10 минут, чтобы каждое нажатие не читало его заново.
+  - Тесты — `test/crm-reports.test.js`: формулы «Финансов» переписаны там слово в слово и сверяются до сума.
 - Всё обновляется вживую: изменения коллег видны без перезагрузки.
 
 ## Учёт рабочего времени (терминалы Hikvision Face ID)
@@ -397,6 +405,8 @@ DATABASE_URL=postgres://localhost/interno JWT_SECRET=$(openssl rand -base64 48) 
 | `GET /api/crm/leads/:id/activities`, `POST …/notes`, `POST …/activities` | журнал: примечания, сообщения (звонки пишет только телефония) |
 | `GET/POST /api/crm/contacts`, `GET/PATCH /api/crm/contacts/:id` | контакты; на дубль телефона возвращается 409 с существующим контактом |
 | `GET/POST /api/crm/tasks`, `PATCH /api/crm/tasks/:id` | задачи (`?status=open\|overdue\|done`) |
+| `GET /api/crm/reports`, `…/:report?from=&to=&branchId=&responsibleId=&courseId=&source=`, `…/:report/items?cell=&offset=` | отчёты и списки за цифрами |
+| `GET /api/crm/reports/performance?month=`, `…/reconcile?month=`, `…/reconcile/items?cell=` | месяц в форме отчётов amo; «Сверка» (владелец, админ) |
 | `GET /api/crm/analytics/funnel?pipelineId=&from=&to=` | воронка, конверсия, время реакции, по менеджерам |
 | `POST /api/public/leads?tenantId=` | заявка с лендинга без входа |
 | `POST /api/admin/automations/run` `{dryRun?}` | автоматизации своей школы сейчас (владелец/админ); `dryRun` — только посчитать |

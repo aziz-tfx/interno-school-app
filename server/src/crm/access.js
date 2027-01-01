@@ -51,13 +51,13 @@ function permissions(role, restricted) {
 }
 
 /** Every spelling (slug, document id) of the branches this user works with. */
-async function userBranches(db, user) {
+async function userBranches(db, user, { extra = true } = {}) {
   if (user.branch === 'all') return { any: true, refs: [], staff: [] }
   if (!user.branch) return { any: false, refs: [], staff: [] }
   const { rows } = await db.query(
     `SELECT id, data->>'name' AS name, data->>'slug' AS slug FROM branches WHERE tenant_id = $1`, [user.tenantId])
   const own = branchKey(user.branch, rows)
-  const keys = new Set([own, ...(EXTRA_BRANCH_ROLES.includes(user.role) ? EXTRA_BRANCH_ACCESS[own] || [] : [])])
+  const keys = new Set([own, ...(extra && EXTRA_BRANCH_ROLES.includes(user.role) ? EXTRA_BRANCH_ACCESS[own] || [] : [])])
   const refs = [...new Set([user.branch, ...keys, ...rows.filter(b => keys.has(branchKey(b.id, rows))).map(b => b.id)])]
   const { rows: staff } = await db.query(
     `SELECT id FROM employees WHERE tenant_id = $1 AND data->>'branch' = ANY($2::text[])`, [user.tenantId, refs])
@@ -76,6 +76,29 @@ export async function crmContext(db, user) {
   const branches = perms.all || perms.kind === 'postpay' ? null : await userBranches(db, user)
   const scope = createScope(perms, user.employeeId, branches)
   return { rules, scope: { ...scope, soundByCrm: rules.calls.enabled } }
+}
+
+/**
+ * Whose figures a person sees in the reports: always by role, whether or not
+ * the school's `access` switch is on. A manager — only their own, without the
+ * free deals; a head — their own branch, as «Финансы» counts it.
+ */
+export async function reportScope(db, user) {
+  const perms = permissions(user.role, true)
+  const branches = perms.all || perms.kind === 'postpay' ? null : await userBranches(db, user, { extra: false })
+  const scope = createScope(perms, user.employeeId, branches)
+  if (perms.kind !== 'own') return scope
+  const mine = (params, col) => { params.push(user.employeeId); return `${col} = $${params.length}` }
+  return {
+    ...scope,
+    lead: (params, l = 'l') => mine(params, `${l}.responsible_id`),
+    payer: (params, { s = 's', owner = `${s}.data->>'paymentOwnerId'` } = {}) => mine(params, owner),
+    call: (params, k = 'k', l = 'l') => {
+      const own = mine(params, `${k}.employee_id`)
+      return `(${own} OR (${k}.direction = 'in' AND ${k}.status = 'unanswered' AND ${l}.responsible_id = $${params.length}))`
+    },
+    chat: (params, l = 'l') => mine(params, `${l}.responsible_id`),
+  }
 }
 
 /** No limits — for the system itself (channels, import, queue). */

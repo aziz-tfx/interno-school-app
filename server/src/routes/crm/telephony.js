@@ -22,7 +22,7 @@ import { workMinutes } from '../../../shared/workTime.js'
 import { crmGuards } from './guard.js'
 import { DATE_RE, isUuid } from '../../crm/leadQuery.js'
 import { workHours } from '../../crm/rules.js'
-import { LIVE } from '../../crm/calls.js'
+import { BACK, JOINS, LIVE, MISSED } from '../../crm/calls.js'
 import { download, ChannelError, safeMime } from '../../crm/channels/common.js'
 import { PbxError } from '../../crm/pbx/onlinepbx.js'
 import { schoolPbx } from '../../crm/pbx/index.js'
@@ -36,11 +36,6 @@ const MAX_RECORDING = 60 * 1024 * 1024
 const SUMMARY_DAYS = 92
 const day = (d) => new Date(`${d}T00:00:00+05:00`) // the school's day
 
-const JOINS = `LEFT JOIN crm_leads l ON l.id = k.lead_id AND l.deleted_at IS NULL LEFT JOIN crm_contacts c ON c.id = k.contact_id AND c.deleted_at IS NULL`
-/** The first time after a missed call that somebody called back, or the client got through. */
-const BACK = (k) => `SELECT b.started_at, b.status, b.direction, b.employee_id FROM crm_calls b WHERE b.tenant_id = ${k}.tenant_id AND b.phone = ${k}.phone
-  AND b.started_at > ${k}.started_at AND (b.direction = 'out' OR b.status = 'answered') ORDER BY b.started_at LIMIT 1`
-const MISSED = (k) => `${k}.direction = 'in' AND ${k}.status = 'unanswered'`
 const TODO = `SELECT DISTINCT ON (m.phone) m.*, count(*) OVER (PARTITION BY m.phone)::int AS times FROM crm_calls m
   WHERE m.tenant_id = $1 AND ${MISSED('m')} AND m.phone <> '' AND m.started_at > now() - interval '${TODO_DAYS} days' AND NOT EXISTS (${BACK('m')})
   ORDER BY m.phone, m.started_at DESC`

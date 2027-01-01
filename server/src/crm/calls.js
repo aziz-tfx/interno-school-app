@@ -19,6 +19,13 @@ import { missedCall } from './touch.js'
 export const LIVE = ['ringing', 'talking']
 const isLive = (status) => LIVE.includes(status)
 
+// SQL of the log and its reports: k — the call, l — its deal, c — its contact
+export const JOINS = `LEFT JOIN crm_leads l ON l.id = k.lead_id AND l.deleted_at IS NULL LEFT JOIN crm_contacts c ON c.id = k.contact_id AND c.deleted_at IS NULL`
+/** The first time after a missed call that somebody called back, or the client got through. */
+export const BACK = (k) => `SELECT b.started_at, b.status, b.direction, b.employee_id FROM crm_calls b WHERE b.tenant_id = ${k}.tenant_id AND b.phone = ${k}.phone
+  AND b.started_at > ${k}.started_at AND (b.direction = 'out' OR b.status = 'answered') ORDER BY b.started_at LIMIT 1`
+export const MISSED = (k) => `${k}.direction = 'in' AND ${k}.status = 'unanswered'`
+
 /** The client's number as the CRM keeps it; null — an internal call. */
 export function clientPhone(raw) {
   const digits = String(raw || '').replace(/\D/g, '')

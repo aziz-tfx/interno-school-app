@@ -50,7 +50,7 @@ const safeEqual = (a, b) => {
  * Run a Vercel-style (req, res) handler and capture its answer:
  * { status, headers, body, sent }.
  */
-async function invokeVercel(handler, req, tenantId) {
+export async function invokeVercel(handler, req, tenantId) {
   const query = { ...req.query }
   const headers = { ...req.headers }
   let body = req.body

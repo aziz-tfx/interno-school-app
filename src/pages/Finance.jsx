@@ -20,8 +20,11 @@ import RevenueByCourse from '../components/RevenueByCourse'
 import { toast } from '../components/Toaster'
 import { fetchAmoPerformance, fetchAmoPerformanceV2, fetchAmoCalls } from '../utils/amocrm'
 import useAmoLive from '../hooks/useAmoLive'
+import { useReportSource, useCrmMonth } from '../hooks/useReportSource'
+import ReportSource from '../components/ReportSource'
 import { sameBranch } from '../utils/branchMatch'
 import { computeCountedSaleIds } from '../utils/countedSales'
+import { paymentOwners } from '../utils/paymentOwner'
 import { collectsFrom, isTerminated } from '../utils/paymentPlan'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────
@@ -245,12 +248,15 @@ export default function Finance() {
   const [amoCalls, setAmoCalls] = useState(null)
 
   // Live: amoCRM changes (webhook → server → stream) reload the stats below
+  const source = useReportSource()
+  const crmMonth = useCrmMonth(source.crm ? monthKey : null)
   const [amoTick, setAmoTick] = useState(0)
   useAmoLive(() => setAmoTick(n => n + 1))
 
   // Load all three sources in parallel for the active month. Each falls
   // back silently — manager cards stay functional without amoCRM.
   useEffect(() => {
+    if (source.crm) return // the cards show the CRM (useCrmMonth)
     let cancelled = false
     const daysIn = new Date(selectedYear, selectedMonth, 0).getDate()
     const from = `${monthKey}-01`
@@ -266,7 +272,7 @@ export default function Finance() {
       setAmoCalls(calls.status === 'fulfilled' && calls.value?.success ? calls.value : null)
     })
     return () => { cancelled = true }
-  }, [monthKey, selectedYear, selectedMonth, amoTick])
+  }, [monthKey, selectedYear, selectedMonth, amoTick, source.crm])
 
   // Resolve the amoCRM user id for a local employee, with priority:
   //   1. explicit amoUserId
@@ -292,6 +298,16 @@ export default function Finance() {
   // Returns { v1, v2, calls } — any of them may be null when the source
   // didn't load or the employee couldn't be matched.
   const amoForEmployee = (emp) => {
+    if (source.crm) {
+      if (!crmMonth.data) return { v1: null, v2: null, calls: null }
+      const { performance, calls } = crmMonth.data
+      const mine = Object.values(performance.byUser).find(u => u.employeeId === emp._docId)
+      return {
+        v1: { total: mine?.metrics.leadsNew || 0 }, v2: { metrics: mine?.metrics || {} },
+        // no calls in the CRM at all (the section is off): the typed figure stays
+        calls: calls.totals.total ? calls.byUser[mine?.userId] || { total: 0 } : null,
+      }
+    }
     const uid = amoIdForEmployee(emp)
     if (!uid) return { v1: null, v2: null, calls: null }
     return {
@@ -408,65 +424,13 @@ export default function Finance() {
     return staff
   }, [employees, branchFilter, isSales, isRop, isBranchDirector, user, branches])
 
-  // Resolve which sales-capable employee owns a given payment. Each payment
-  // gets exactly one owner so per-card totals can never double-count, but a
-  // managerId / createdBy that points at a non-sales account (e.g. the
-  // owner created the sale on behalf of a manager and the dropdown stored
-  // the owner's id) is skipped so the sale doesn't vanish from every card.
-  // Resolution priority: managerId → createdBy → createdByName, and at each
-  // step the candidate must be a current sales-capable employee.
-  const isSalesCapable = (e) =>
-    !!e && (e.role === 'sales' || e.role === 'rop' || e.role === 'branch_director')
-
-  const resolveOwner = (p) => {
-    if (p.managerId) {
-      const o = employees.find(e => e.managerId === p.managerId && isSalesCapable(e))
-      if (o) return o
-    }
-    if (p.createdBy) {
-      const o = employees.find(e => e.id === p.createdBy && isSalesCapable(e))
-      if (o) return o
-    }
-    if (p.createdByName) {
-      const o = employees.find(e => e.name === p.createdByName && isSalesCapable(e))
-      if (o) return o
-    }
-    // Final fallback — owner-created sales can carry the owner's id in
-    // managerId/createdBy, so look at the linked student record (the
-    // student is typically created by the manager who closed the deal).
-    if (p.studentId) {
-      const stu = getStudentById(p.studentId)
-      if (stu) {
-        if (stu.createdBy) {
-          const o = employees.find(e => e.id === stu.createdBy && isSalesCapable(e))
-          if (o) return o
-        }
-        if (stu.createdByName) {
-          const o = employees.find(e => e.name === stu.createdByName && isSalesCapable(e))
-          if (o) return o
-        }
-      }
-    }
-    return null
-  }
-
-  const matchesManager = (p, emp) => {
-    if (Array.isArray(p.splits) && p.splits.length >= 2) {
-      return p.splits.some(s => s.managerId && s.managerId === emp.managerId)
-    }
-    const owner = resolveOwner(p)
-    return owner ? owner.id === emp.id : false
-  }
-
-  // For split payments, this returns just the share that belongs to `emp`.
-  // For regular payments, returns the full amount when emp owns it.
-  const amountForManager = (p, emp) => {
-    if (Array.isArray(p.splits) && p.splits.length >= 2) {
-      const share = p.splits.find(s => s.managerId && s.managerId === emp.managerId)
-      return share ? Number(share.amount) || 0 : 0
-    }
-    return matchesManager(p, emp) ? Number(p.amount) || 0 : 0
-  }
+  // Whose sale each payment is and which branch it counts for — the rule
+  // shared with «Отчёты» and the reports of the CRM (shared/paymentOwner.js).
+  const {
+    matchesManager, amountForManager, matchesBranch: matchesManagerBranch, amountForBranch,
+  } = useMemo(
+    () => paymentOwners({ employees, branches, studentOf: getStudentById }),
+    [employees, branches, students]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ─── Зачтённые продажи: платёж, которым оплата ученика впервые достигла
   // месячной стоимости курса. Предоплата-бронь после открытого урока и
@@ -579,7 +543,7 @@ export default function Finance() {
       // Both active: higher revenue first
       return b.actual.revenue - a.actual.revenue
     })
-  }, [salesStaff, reportPlans, reportDaily, payments, monthKey, branchFilter, amoStats, amoStatsV2, amoCalls, countedSaleIds])
+  }, [salesStaff, reportPlans, reportDaily, payments, monthKey, branchFilter, amoStats, amoStatsV2, amoCalls, countedSaleIds, source.crm, crmMonth.data])
 
   // ─── Team totals ─────────────────────────────────────────────────────────
   const teamTotals = useMemo(() => {
@@ -600,33 +564,8 @@ export default function Finance() {
   }, [managerKPIs])
 
   // ─── Real revenue from actual payments (source of truth) ─────────────────
-  // Attribution follows the same rule as the manager cards: a sale belongs to
-  // the manager who closed it, and that manager's branch determines which
-  // branch total the sale rolls up into. So a Tashkent manager closing a
-  // Samarkand client still counts toward Tashkent's revenue, matching what
-  // the per-manager cards show on screen.
-  const matchesManagerBranch = (p, branchId) => {
-    if (Array.isArray(p.splits) && p.splits.length >= 2) {
-      return p.splits.some(s => {
-        const e = employees.find(x => x.managerId === s.managerId)
-        return sameBranch(e?.branch, branchId, branches)
-      })
-    }
-    const owner = resolveOwner(p)
-    if (owner?.branch && owner.branch !== 'all') return sameBranch(owner.branch, branchId, branches)
-    return sameBranch(p.branch, branchId, branches)
-  }
-  // Per-branch share of a payment — splits are credited per their share.
-  const amountForBranch = (p, branchId) => {
-    if (Array.isArray(p.splits) && p.splits.length >= 2) {
-      return p.splits.reduce((s, sp) => {
-        const e = employees.find(x => x.managerId === sp.managerId)
-        return sameBranch(e?.branch, branchId, branches) ? s + (Number(sp.amount) || 0) : s
-      }, 0)
-    }
-    return Number(p.amount) || 0
-  }
-
+  // Attribution follows the same rule as the manager cards: the branch of the
+  // manager who closed the sale, so the totals match what the cards show.
   const realRevenueData = useMemo(() => {
     let filtered = payments.filter(p => p.type === 'income' && (p.date || '').startsWith(monthKey))
     if (branchFilter !== 'all') filtered = filtered.filter(p => matchesManagerBranch(p, branchFilter))
@@ -1149,10 +1088,14 @@ export default function Finance() {
 
       {pageTab === 'overview' && canSeeSalesList && (
       <div className="space-y-4">
-        <h3 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-          <BarChart3 size={20} className="text-blue-600" />
-          {isSales ? t('finance.your_metrics') : t('finance.manager_metrics')}
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+            <BarChart3 size={20} className="text-blue-600" />
+            {isSales ? t('finance.your_metrics') : t('finance.manager_metrics')}
+          </h3>
+          <ReportSource source={source} />
+        </div>
+        {source.crm && crmMonth.error && <p role="alert" className="text-sm text-amber-800 bg-amber-50 rounded-xl px-3 py-2">{t('rep.source.failed', { error: crmMonth.error })}</p>}
 
         {managerKPIs.length === 0 && (
           <div className="glass-card rounded-2xl p-8 text-center text-slate-400">
@@ -1195,9 +1138,9 @@ export default function Finance() {
                         <h4 className="font-semibold text-slate-900 text-sm flex items-center gap-1.5 truncate">
                           {mgr.name} {isCurrentUser && <span className="text-xs text-blue-500">{t('finance.you')}</span>}
                           {mgr.amoConnected && (
-                            <span title="Заявки и конверсия из amoCRM"
+                            <span title={source.crm ? t('rep.source.crm_hint') : 'Заявки и конверсия из amoCRM'}
                               className="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-violet-50 text-violet-600 border border-violet-200">
-                              amo
+                              {source.crm ? 'crm' : 'amo'}
                             </span>
                           )}
                         </h4>

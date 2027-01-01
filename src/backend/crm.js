@@ -46,6 +46,7 @@ export const crm = {
   eraseSearch: (q) => api(`/api/crm/erase/search${qs({ q })}`),
   erasePreview: (cards) => api('/api/crm/erase/preview', json('POST', { cards: cards.map(({ kind, id }) => ({ kind, id })) })),
   erase: (cards) => api('/api/crm/erase', json('POST', { confirm: true, cards: cards.map(({ kind, id }) => ({ kind, id })) })),
+  performance: (month) => api(`/api/crm/reports/performance${qs({ month })}`),
   salesCheck: (params) => api(`/api/crm/reports/sales-check${qs(params)}`),
 
   board: (params) => api(`/api/crm/board${qs(params)}`),
@@ -96,6 +97,12 @@ export const crm = {
 
   funnel: (params) => api(`/api/crm/analytics/funnel${qs(params)}`),
   insights: (params) => api(`/api/crm/analytics/insights${qs(params)}`),
+
+  // «Аналитика» — see server/src/routes/crm/reports.js
+  reports: () => api('/api/crm/reports'),
+  report: (name, params) => api(`/api/crm/reports/${name}${qs(params)}`),
+  /** The list behind a number: { total, items }. */
+  reportItems: (name, params) => api(`/api/crm/reports/${name}/items${qs(params)}`),
 
   leadIds: (params) => api(`/api/crm/leads/ids${qs(params)}`),
   bulk: (body) => api('/api/crm/leads/bulk', json('POST', body)),

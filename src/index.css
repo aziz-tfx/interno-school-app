@@ -30,6 +30,11 @@ html.dark body {
   background-attachment: fixed;
 }
 
+/* Charts of the CRM reports: three series checked for colour blindness and
+   contrast on both themes (components/crm/reports/ui.jsx). */
+:root { --rep-1: #257de0; --rep-2: #f47230; --rep-3: #00b894; --rep-ink: #64748b; --rep-grid: #e2e8f0; --rep-hover: rgba(100, 116, 139, 0.08); --rep-surface: #ffffff; }
+html.dark { --rep-1: #338ced; --rep-2: #e76624; --rep-3: #00a888; --rep-ink: #94a3b8; --rep-grid: rgba(255, 255, 255, 0.1); --rep-hover: rgba(255, 255, 255, 0.05); --rep-surface: #14151f; }
+
 /* Surface utility classes.
    Liquid glass — the exact recipe from the interno-architecture landing:
    translucent luminosity-blended surface + backdrop blur, an inset top

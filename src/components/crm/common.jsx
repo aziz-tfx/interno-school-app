@@ -3,7 +3,7 @@
 
 import { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { Loader, RotateCw, WifiOff, Phone, MessageCircle } from 'lucide-react'
 import { crm, writeLinks, formatPhone, ruleOf } from '../../backend/crm'
 import { tr as t } from '../../i18n'
@@ -150,4 +150,17 @@ export function WriteButton({ contact, source, look = 'row', chats = [] }) {
       )))}
     </Popover>
   )
+}
+
+/** One row that scrolls sideways; the current tab is brought into view. */
+export function NavTabs({ ready, children, ...rest }) {
+  const row = useRef(null)
+  const { pathname, search } = useLocation()
+  useEffect(() => {
+    const now = row.current?.querySelector('[aria-current]')
+    if (!now) return
+    const left = now.offsetLeft - row.current.offsetLeft
+    if (left < row.current.scrollLeft || left + now.offsetWidth > row.current.scrollLeft + row.current.clientWidth) row.current.scrollTo({ left: left - 40 })
+  }, [pathname, search, ready])
+  return <div ref={row} {...rest} className="flex-1 min-w-0 flex gap-0.5 overflow-x-auto no-scrollbar">{children}</div>
 }

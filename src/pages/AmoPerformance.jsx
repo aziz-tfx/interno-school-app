@@ -11,6 +11,10 @@ import { useAuth } from '../contexts/AuthContext'
 import { DEFAULT_TENANT_ID } from '../utils/tenancy'
 import AmoPlanEditor from '../components/AmoPlanEditor'
 import useAmoLive from '../hooks/useAmoLive'
+import { useReportSource, useCrmLive } from '../hooks/useReportSource'
+import ReportSource from '../components/ReportSource'
+import { crm } from '../backend/crm'
+import { tr } from '../i18n'
 
 // Polling is only the safety net: with the amoCRM webhook connected the page
 // refreshes on every change (useAmoLive) and polls every 5 minutes.
@@ -226,7 +230,8 @@ function ResponseTimesBlock({ data, prevData }) {
 
       {data.meta && (
         <p className="mt-3 text-[10px] text-slate-400 text-right">
-          Учитываются исх. звонки, чат-сообщения, SMS, сервисные уведомления · {data.meta.fetchedEvents} событий / {data.meta.fetchedNotes} заметок
+          {data.meta.workingTime ? tr('rep.source.crm_answers')
+            : <>Учитываются исх. звонки, чат-сообщения, SMS, сервисные уведомления · {data.meta.fetchedEvents} событий / {data.meta.fetchedNotes} заметок</>}
         </p>
       )}
     </div>
@@ -567,6 +572,8 @@ export default function AmoPerformance() {
   const [showPlanEditor, setShowPlanEditor] = useState(false)
   const [funnelUserId, setFunnelUserId] = useState('all') // 'all' | userId
   const refreshRef = useRef(null)
+  const source = useReportSource()
+  const loadNumber = useRef(0) // an answer for another month or source is dropped
 
   const loadPlan = async () => {
     try {
@@ -583,18 +590,23 @@ export default function AmoPerformance() {
   }
 
   const loadData = async (silent = false) => {
+    const n = ++loadNumber.current
     if (!silent) setLoading(true)
     setError('')
     const [y, mm] = month.split('-').map(Number)
     const daysInMonth = new Date(y, mm, 0).getDate()
     const fromDate = `${month}-01`
     const toDate = `${month}-${String(daysInMonth).padStart(2, '0')}`
+    // the CRM answers in the shape of the amo reports, one request a month
+    const crmMonth = (m) => crm.performance(m).then(r => ({ success: true, ...r.performance, answers: r.answers }), err => ({ success: false, error: err.message }))
+    const now = source.crm ? crmMonth(month) : fetchAmoPerformanceV2({ month })
     const [res, prevRes, respRes, callsRes] = await Promise.all([
-      fetchAmoPerformanceV2({ month }),
-      fetchAmoPerformanceV2({ month: prevMonthString(month) }),
-      fetchAmoResponseTimes({ month }),
+      now,
+      source.crm ? crmMonth(prevMonthString(month)) : fetchAmoPerformanceV2({ month: prevMonthString(month) }),
+      source.crm ? now.then(r => ({ success: r.success, ...r.answers })) : fetchAmoResponseTimes({ month }),
       fetchOnpbxCalls({ from: fromDate, to: toDate }),
     ])
+    if (n !== loadNumber.current) return
     if (res.success) {
       setData(res)
       setLastFetched(new Date())
@@ -612,13 +624,25 @@ export default function AmoPerformance() {
   // amoCRM pushes changes → refresh right away (latest month via the ref)
   const loadDataRef = useRef(loadData)
   loadDataRef.current = loadData
-  const { pushing } = useAmoLive(() => loadDataRef.current(true))
+  const { pushing } = useAmoLive(() => { if (!source.crm) loadDataRef.current(true) })
+  useCrmLive(source.crm, () => loadDataRef.current(true))
 
   useEffect(() => {
     loadPlan()
-    loadData()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [month])
+
+  useEffect(() => {
+    setData(null) // never the figures of one source under the name of the other
+    setPrevData(null)
+    setResponseData(null)
+    setFunnelUserId('all')
+  }, [source.crm])
+
+  useEffect(() => {
+    loadData()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [month, source.crm])
 
   useEffect(() => {
     if (refreshRef.current) clearInterval(refreshRef.current)
@@ -697,7 +721,7 @@ export default function AmoPerformance() {
     const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' })
     const link = document.createElement('a')
     link.href = URL.createObjectURL(blob)
-    link.download = `amo-performance-${month}.csv`
+    link.download = `${source.crm ? 'crm' : 'amo'}-performance-${month}.csv`
     link.click()
   }
 
@@ -765,11 +789,12 @@ export default function AmoPerformance() {
             <Zap size={20} className="text-white" />
           </div>
           <div>
-            <h1 className="text-xl md:text-2xl font-bold text-slate-900">amoCRM эффективность</h1>
+            <h1 className="text-xl md:text-2xl font-bold text-slate-900">{tr(source.crm ? 'rep.source.crm_title' : 'rep.source.amo_title')}</h1>
             <p className="text-xs text-slate-500">Воронка отдела продаж · {data?.pipeline?.name || '—'}</p>
           </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <ReportSource source={source} />
           <input type="month" value={month} onChange={e => setMonth(e.target.value)}
             className="px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
           <button onClick={() => setShowPlanEditor(true)}
@@ -790,7 +815,7 @@ export default function AmoPerformance() {
       <div className="mb-4 flex items-center gap-3 text-xs flex-wrap">
         <span className="flex items-center gap-1.5 text-emerald-700">
           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          {pushing ? 'Live · обновляется сразу при изменениях в amoCRM' : 'Live · автообновление каждые 60 сек'}
+          {source.crm ? tr('rep.source.crm_live') : pushing ? 'Live · обновляется сразу при изменениях в amoCRM' : 'Live · автообновление каждые 60 сек'}
         </span>
         {lastFetchedAgo != null && <span className="text-slate-500">обновлено {lastFetchedAgo} сек назад</span>}
         {data?.meta && (
@@ -798,7 +823,9 @@ export default function AmoPerformance() {
         )}
       </div>
 
-      {data && unmappedStages.length > 0 && (
+      {source.crm && <p className="mb-4 text-xs text-slate-500">{tr('rep.source.crm_hint')}</p>}
+
+      {data && !source.crm && unmappedStages.length > 0 && (
         <div className="mb-4 flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
           <AlertCircle size={16} className="shrink-0 mt-0.5" />
           <div>

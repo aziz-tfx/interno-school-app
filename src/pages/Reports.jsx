@@ -11,6 +11,9 @@ import { useAuth } from '../contexts/AuthContext'
 import { useData } from '../contexts/DataContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { computeCountedSaleIds } from '../utils/countedSales'
+import { paymentOwners } from '../utils/paymentOwner'
+import { useReportSource, useCrmMonth } from '../hooks/useReportSource'
+import ReportSource from '../components/ReportSource'
 import { db } from '../firebase'
 import {
   collection, doc, addDoc, setDoc, getDocs, onSnapshot, query, where, deleteDoc,
@@ -165,7 +168,7 @@ export default function Reports() {
 
   // Data
   const [plans, setPlans] = useState({}) // { manager: { leads, conversations, ... } }
-  const [dailyData, setDailyData] = useState({}) // { manager: { day: { leads, conversations, ... } } }
+  const [typedData, setTypedData] = useState({}) // { manager: { day: { leads, conversations, ... } } }
   const [overallPlan, setOverallPlan] = useState(OVERALL_PLAN)
   const [loading, setLoading] = useState(true)
   const [planModalOpen, setPlanModalOpen] = useState(false)
@@ -249,7 +252,7 @@ export default function Reports() {
             revenue: data.revenue || 0,
           }
         })
-        setDailyData(dd)
+        setTypedData(dd)
       }
     })
     return () => unsub()
@@ -285,45 +288,25 @@ export default function Reports() {
     }
   }
 
+  // ─── Typed by hand, or counted by the CRM ───────────────────────────────
+  const source = useReportSource()
+  const crmMonth = useCrmMonth(source.crm ? monthKey : null)
+  const dailyData = useMemo(() => {
+    if (!source.crm) return typedData
+    const names = new Map(employees.map(e => [e._docId, e.name]))
+    return Object.fromEntries(Object.values(crmMonth.data?.performance.byUser || {}).filter(u => names.has(u.employeeId)).map(u => [names.get(u.employeeId),
+      Object.fromEntries(Object.entries(u.daily).map(([day, m]) => [day, {
+        leads: m.leadsNew, conversations: m.calls || 0, signups: m.trialAssigned, visited: m.trialAttended,
+      }]))]))
+  }, [source.crm, typedData, crmMonth.data, employees])
+
   // ─── Live sales / revenue from real payments ─────────────────────────────
   // Reports used to read sales count and revenue out of reportDaily, which is
   // a manually-entered table. Whenever a sale was created/edited via Finance
   // those numbers stayed stale. Derive them straight from the payments
   // collection so the report always matches the Finance KPI cards.
-  const isSalesCapable = (e) =>
-    !!e && (e.role === 'sales' || e.role === 'rop' || e.role === 'branch_director')
-
-  const resolveOwner = useCallback((p) => {
-    if (p.managerId) {
-      const o = employees.find(e => e.managerId === p.managerId && isSalesCapable(e))
-      if (o) return o
-    }
-    if (p.createdBy) {
-      const o = employees.find(e => e.id === p.createdBy && isSalesCapable(e))
-      if (o) return o
-    }
-    if (p.createdByName) {
-      const o = employees.find(e => e.name === p.createdByName && isSalesCapable(e))
-      if (o) return o
-    }
-    // Final fallback: when the owner created the sale and the payment carries
-    // owner's createdBy/managerId, try to follow the linked student record —
-    // the student is usually created by the manager who closed the deal.
-    if (p.studentId) {
-      const stu = getStudentById(p.studentId)
-      if (stu) {
-        if (stu.createdBy) {
-          const o = employees.find(e => e.id === stu.createdBy && isSalesCapable(e))
-          if (o) return o
-        }
-        if (stu.createdByName) {
-          const o = employees.find(e => e.name === stu.createdByName && isSalesCapable(e))
-          if (o) return o
-        }
-      }
-    }
-    return null
-  }, [employees, students])
+  const { sharesOf } = useMemo(
+    () => paymentOwners({ employees, branches: [], studentOf: getStudentById }), [employees, students]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // { manager_name: { day_of_month: { sales: count, revenue: sum } } }
   // Split payments credit each manager their share. A split sale counts as
@@ -346,20 +329,10 @@ export default function Reports() {
       const day = Number((p.date || '').slice(8, 10))
       if (!day) continue
       const isSale = countedSaleIds.has(p.id)
-      if (Array.isArray(p.splits) && p.splits.length >= 2) {
-        for (const sp of p.splits) {
-          const e = employees.find(x => x.managerId === sp.managerId)
-          if (!e) continue
-          credit(e.name, day, Number(sp.amount) || 0, isSale)
-        }
-      } else {
-        const owner = resolveOwner(p)
-        if (!owner) continue
-        credit(owner.name, day, Number(p.amount) || 0, isSale)
-      }
+      for (const { employee, amount } of sharesOf(p)) if (employee) credit(employee.name, day, amount, isSale)
     }
     return map
-  }, [payments, monthKey, resolveOwner, employees, countedSaleIds])
+  }, [payments, monthKey, sharesOf, countedSaleIds])
 
   // ─── Computed data ────────────────────────────────────────────────────────
 
@@ -496,6 +469,7 @@ export default function Reports() {
   // ─── Inline editing ───────────────────────────────────────────────────────
 
   const startEdit = (manager, metricKey, day) => {
+    if (source.crm) return // the CRM counts these itself
     const val = getDayValue(manager, metricKey, day)
     setEditingCell({ manager, metric: metricKey, day })
     setEditValue(val === 0 ? '' : String(val))
@@ -508,7 +482,7 @@ export default function Reports() {
     const numVal = Number(editValue) || 0
     const dailyRef = collection(db, 'reportDaily')
     const docId = `${monthKey}_${tenantId}_${manager}_${day}`
-    const existing = dailyData[manager]?.[day] || {}
+    const existing = typedData[manager]?.[day] || {} // never the figures of the CRM
     await setDoc(doc(dailyRef, docId), {
       monthKey, tenantId, manager, day,
       leads: existing.leads || 0,
@@ -527,6 +501,8 @@ export default function Reports() {
     setEditingCell(null)
     setEditValue('')
   }
+
+  useEffect(cancelEdit, [source.crm])
 
   // ─── KPI summary ─────────────────────────────────────────────────────────
 
@@ -682,7 +658,7 @@ export default function Reports() {
     return (
       <td
         key={day}
-        className={`px-1 py-1 text-center text-xs border-r border-slate-100 ${metric.editable ? 'cursor-pointer hover:bg-blue-50 transition-colors' : ''}`}
+        className={`px-1 py-1 text-center text-xs border-r border-slate-100 ${metric.editable && !source.crm ? 'cursor-pointer hover:bg-blue-50 transition-colors' : ''}`}
         onClick={() => metric.editable && startEdit(manager, metric.key, day)}
       >
         <span className={rawVal > 0 ? 'text-slate-700' : 'text-slate-300'}>{display}</span>
@@ -713,6 +689,7 @@ export default function Reports() {
           <p className="text-slate-500 mt-1">{t('reports.subtitle')}</p>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
+          <ReportSource source={source} other={t('rep.source.manual')} />
           {isAdmin && (
             <button
               onClick={openPlanModal}
@@ -723,6 +700,10 @@ export default function Reports() {
           )}
         </div>
       </div>
+
+      {source.crm && (crmMonth.error
+        ? <p role="alert" className="text-sm text-amber-800 bg-amber-50 rounded-xl px-3 py-2">{t('rep.source.failed', { error: crmMonth.error })}</p>
+        : <p className="text-sm text-slate-500">{t('rep.source.crm_readonly')}</p>)}
 
       {/* ─── Filter Bar ──────────────────────────────────────────────────── */}
       <div className="glass-card rounded-2xl p-4 flex flex-col md:flex-row md:flex-wrap items-start md:items-center gap-4">

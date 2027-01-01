@@ -12,7 +12,7 @@ import { addActivity } from './service.js'
 import { loadRules } from './rules.js'
 
 // Payments carry signatures and files (tens of KB each): only what the rule reads.
-const PAYMENT_FIELDS = `
+export const PAYMENT_FIELDS = `
   p.id, p.student_id AS "studentId", p.type, p.amount, p.pay_date AS date,
   coalesce(p.data->>'cancelled', 'false') = 'true' AS cancelled,
   p.data->>'createdAt' AS "createdAt", p.data->>'signedAt' AS "signedAt",
