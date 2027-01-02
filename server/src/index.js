@@ -11,6 +11,7 @@ import { syncAllCalls } from './crm/telephony.js'
 import { startOutboxWorker } from './crm/outbox.js'
 import { startPlansScheduler } from './crm/plansDaily.js'
 import { startRulesScheduler } from './crm/watch.js'
+import { startTransferTicker } from './crm/transfer/runs.js'
 import { pullAllDevices } from './routes/timeclock.js'
 
 // A background job (amoCRM mirror, AI agent sweep, calls sync…) whose promise
@@ -82,6 +83,9 @@ startOutboxWorker(pool, app.log)
 startPlansScheduler(pool, reminders, app.log)
 // Distribution, no answer, lessons, returns, stuck deals (crm/watch.js)
 startRulesScheduler(pool, reminders, app.log)
+
+// A check or transfer from amoCRM cut short by a restart goes on (crm/transfer/runs.js)
+startTransferTicker(pool, app.log)
 
 // Instagram and Telegram chats: what came in, answers, the agent (crm/chatWorker.js)
 app.chats.start()

@@ -50,7 +50,9 @@ export const FUNNELS = {
 export const FUNNEL_CODES = Object.keys(FUNNELS)
 
 // Guesses shown on the mapping screen; a person checks them before applying.
-const PIPELINE_HINTS = { postpay: /постоплат|доплат|рассроч|долг|дебитор/i, return: /возврат|реанимац|повторн/i }
+/** amo's funnel of payments, told by its name while it isn't mapped yet. */
+export const POSTPAY_NAME = /постоплат|доплат|рассроч|долг|дебитор/i
+const PIPELINE_HINTS = { postpay: POSTPAY_NAME, return: /возврат|реанимац|повторн/i }
 const STAGE_HINTS = {
   sales: [
     ['inbox', /неразобран/i], ['booking', /брон|предоплат|частичн/i], ['lesson_visited', /посет|приш[её]л|был на|провед[её]н/i],

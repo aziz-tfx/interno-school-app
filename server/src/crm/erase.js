@@ -108,14 +108,14 @@ async function resolve(db, tenantId, picked, lock) {
     chosen[kind] = list.length ? await cards(db, tenantId, kind, 'x.id = ANY($2::text[])', [list], list.length) : []
     if (chosen[kind].length !== list.length) throw new HttpError(409, 'Часть карточек уже удалена. Найдите человека заново')
   }
-  const contacts = await ids(`SELECT id, phones, student_id, amo_id FROM crm_contacts WHERE tenant_id = $1 AND id = ANY($2::uuid[]) ${FOR}`, [picked.contact])
+  const contacts = await ids(`SELECT id, phones, student_id, amo_id FROM crm_contacts WHERE tenant_id = $1 AND (id = ANY($2::uuid[]) OR merged_into = ANY($2::uuid[])) ${FOR}`, [picked.contact])
   const contactIds = contacts.map(c => c.id)
   const accountsPicked = await ids(`SELECT id, data->>'studentId' AS student_id FROM employees WHERE tenant_id = $1 AND id = ANY($2::text[]) ${FOR}`, [picked.account])
   const students = await ids(`SELECT id, phone_digits FROM students WHERE tenant_id = $1 AND id = ANY($2::text[]) ${FOR}`, [picked.student])
   // a student deleted earlier left an account, lessons and messages under the old id
   const studentIds = [...new Set([...students.map(s => s.id), ...accountsPicked.map(a => a.student_id).filter(Boolean)])]
   const leads = await ids(
-    `SELECT id, title, student_id, amo_id, sale_state FROM crm_leads
+    `SELECT id, title, student_id, coalesce(amo_id::text, custom->>'amoCopyId') AS amo_id, sale_state FROM crm_leads
       WHERE tenant_id = $1 AND (contact_id = ANY($2::uuid[]) OR student_id = ANY($3::text[]) OR id = ANY($4::uuid[])) ${FOR}`,
     [contactIds, studentIds, picked.deal])
   const phones = tails([...contacts.flatMap(c => c.phones), ...students.map(s => s.phone_digits),
@@ -159,6 +159,8 @@ function parts(p) {
     ['service', 'crm_notices', ...byLead],
     ['service', 'crm_stage_moves', ...byLead],
     ['service', 'crm_lead_transfers', ...byLead],
+    ['service', 'crm_transfer_items', `(${crm} OR student_id = ANY($4::text[]) OR amo_lead::text = ANY($5::text[]) OR amo_contact::text = ANY($6::text[]))`,
+      [...both, p.studentIds, p.amoLeads, p.amoContacts]],
     ['plans', 'payment_plans', 'student_id = ANY($2::text[])', [p.studentIds]],
     ['deals', 'crm_leads', 'id = ANY($2::uuid[])', [p.leadIds]],
     ['contacts', 'crm_contacts', 'id = ANY($2::uuid[])', [p.contactIds]],

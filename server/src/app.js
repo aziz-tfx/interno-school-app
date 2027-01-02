@@ -27,6 +27,7 @@ import crmTodayRoutes from './routes/crm/today.js'
 import crmPaymentRoutes from './routes/crm/payments.js'
 import crmTelephonyRoutes from './routes/crm/telephony.js'
 import crmReportRoutes from './routes/crm/reports.js'
+import crmTransferRoutes from './routes/crm/transfer.js'
 import pbxRoutes from './routes/pbx.js'
 import ownPbxRoutes from './routes/ownPbx.js'
 import crmPhoneRoutes from './routes/crm/phone.js'
@@ -48,7 +49,8 @@ import { initTenantConfig } from './vercel/_lib/tenantConfig.js'
 import { sendTelegram, setTelegramWebhook, setTelegramMenuButton } from './telegram.js'
 
 // telegram: injectable so tests don't call the real Bot API
-export async function buildApp({ config, pool, telegram = { send: sendTelegram, setWebhook: setTelegramWebhook, setMenuButton: setTelegramMenuButton } }) {
+// launchTransfer: likewise, so tests don't start processes that read amoCRM
+export async function buildApp({ config, pool, launchTransfer, telegram = { send: sendTelegram, setWebhook: setTelegramWebhook, setMenuButton: setTelegramMenuButton } }) {
   const app = Fastify({
     logger: { level: config.logLevel },
     trustProxy: true, // behind Caddy: real client IP for rate limits
@@ -136,6 +138,7 @@ export async function buildApp({ config, pool, telegram = { send: sendTelegram, 
   await app.register(crmLessonRoutes, deps)
   await app.register(crmTelephonyRoutes, deps)
   await app.register(crmReportRoutes, deps)
+  await app.register(crmTransferRoutes, { ...deps, launchTransfer })
   await app.register(crmChatRoutes, deps)
   await app.register(crmChannelRoutes, deps)
   await app.register(channelRoutes, deps)

@@ -21,6 +21,7 @@ import {
   createTask, addActivity,
 } from '../../crm/service.js'
 import { audit } from '../../lib/audit.js'
+import { sendCsv, csvTime } from '../../lib/csv.js'
 import { safeMime } from '../../crm/channels/common.js'
 import { crmGuards } from './guard.js'
 import { isUuid, leadWhere, leadOrder } from '../../crm/leadQuery.js'
@@ -28,12 +29,6 @@ import { isUuid, leadWhere, leadOrder } from '../../crm/leadQuery.js'
 const MAX_BULK = 5000
 const MAX_FILE = 25 * 1024 * 1024
 const BULK_ACTIONS = ['stage', 'responsible', 'addTags', 'removeTags', 'task', 'delete']
-
-const csvCell = (v) => {
-  const s = v === null || v === undefined ? '' : Array.isArray(v) ? v.join(', ') : String(v)
-  return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-}
-const tashkent = (d) => d ? new Date(new Date(d).getTime() + 5 * 3600_000).toISOString().slice(0, 16).replace('T', ' ') : ''
 
 export default async function crmExtraRoutes(app, { pool, config }) {
   const { crm, write, configure, exporter } = crmGuards(app, pool)
@@ -139,18 +134,13 @@ export default async function crmExtraRoutes(app, { pool, config }) {
     const lines = rows.map(r => [
       r.title, r.contact_name, (r.contact_phones || []).map(p => `+${p}`), r.contact_email, r.pipeline_name, r.stage_name,
       r.responsible_name || r.custom?.amoResponsible || '', r.source, Number(r.amount) || 0, r.tags,
-      tashkent(r.created_at), tashkent(r.closed_at), r.loss_reason,
+      csvTime(r.created_at), csvTime(r.closed_at), r.loss_reason,
       ...fields.map(f => r.custom?.fields?.[f.key] ?? ''),
-    ].map(csvCell).join(';'))
+    ])
     await audit(pool, T(req), req.user, {
       action: 'update', collection: 'crm_leads', description: `Выгрузка сделок из CRM: ${rows.length}`, after: { filters: { ...req.query }, rows: rows.length },
     })
-    // BOM + ";" — what Excel with Russian regional settings expects
-    const csv = '﻿' + [header.map(csvCell).join(';'), ...lines].join('\r\n')
-    return reply
-      .header('Content-Type', 'text/csv; charset=utf-8')
-      .header('Content-Disposition', `attachment; filename="crm-${new Date().toISOString().slice(0, 10)}.csv"`)
-      .send(csv)
+    return sendCsv(reply, 'crm', [header, ...lines])
   })
 
   // ─── Tags ──────────────────────────────────────────────────────────────

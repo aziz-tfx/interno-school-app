@@ -259,7 +259,8 @@ export async function mergeContacts(db, tenantId, id, ids, authorId = null) {
     await db.query(`UPDATE ${table} SET contact_id = $1 WHERE contact_id = ANY($2::uuid[])`, [id, ids])
   }
   // free the unique telegram/instagram ids before the target takes them
-  await db.query('UPDATE crm_contacts SET deleted_at = now() WHERE id = ANY($1::uuid[])', [ids])
+  // merged_into: where an import from amoCRM finds them (crm/amoImport.js)
+  await db.query('UPDATE crm_contacts SET deleted_at = coalesce(deleted_at, now()), merged_into = $2 WHERE id = ANY($1::uuid[]) OR merged_into = ANY($1::uuid[])', [ids, id])
   const pick = (key) => target[key] || sources.find(s => s[key])?.[key] || null
   const fields = Object.assign({}, ...sources.map(s => s.custom?.fields || {}), target.custom?.fields || {})
   const { rows: [c] } = await db.query(

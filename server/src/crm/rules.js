@@ -35,12 +35,13 @@
 //   analytics      the reports of stage 7 (crm/reports/) and the source «CRM» on the
 //                  screens that read amoCRM
 //   work_hours     not a switch: params.hours, the school's working week
+//   transfer       not a switch: where the school works, amoCRM or here (crm/transfer/mode.js)
 
 import { DEFAULT_HOURS } from '../../shared/workTime.js'
 import { defaultParams } from '../../shared/crmRules.js'
 
 export const AUTOMATION_KEYS = ['distribution', 'no_answer', 'auto_in_work', 'response_time', 'lessons', 'return_leads', 'missed_calls', 'stuck', 'chats', 'calls', 'own_pbx', 'analytics']
-export const RULE_KEYS = ['auto_stages', 'access', 'dedupe', 'next_task', 'stage_fields', 'payment_plans', ...AUTOMATION_KEYS, 'work_hours']
+export const RULE_KEYS = ['auto_stages', 'access', 'dedupe', 'next_task', 'stage_fields', 'payment_plans', ...AUTOMATION_KEYS, 'work_hours', 'transfer']
 
 /** { auto_stages: { enabled, params }, access: …, dedupe: … } */
 export async function loadRules(db, tenantId) {

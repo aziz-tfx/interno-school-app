@@ -253,12 +253,12 @@ export default async function publicRoutes(app, { pool, config }) {
         avatar: name.charAt(0).toUpperCase(),
       }, password)
       // Straight into the CRM inbox instead of amo push-sale + the `leads` collection.
-      await createLead(c, tenantId, {
+      const lead = await createLead(c, tenantId, {
         source: 'landing', contact: { name, phone, studentId }, courseId: course.id,
         title: `${name} — ${course.data.name || 'курс'}`,
         note: `Записался на бесплатный первый модуль курса «${course.data.name || ''}» с лендинга`,
       })
-      return { emp, password }
+      return { emp, password, leadId: lead.id }
     })
 
     if (result.existing) {
@@ -272,7 +272,13 @@ export default async function publicRoutes(app, { pool, config }) {
         clientName: name, phone, course: course.data.name || '', amount: 0, managerName: 'Landing (avto)',
         comment: `🎯 Lid landingdan (bepul 1-modul) — kurs «${course.data.name || ''}». Manba: reklama → ochiq kurs sahifasi.`,
       },
-    }).then(r => { if (r.status >= 300) req.log.warn({ amo: r.body }, 'landing lead not copied to amo') })
+    }).then(async (r) => {
+      if (r.status >= 300) return req.log.warn({ amo: r.body }, 'landing lead not copied to amo')
+      // so that a later transfer from amo knows it is the same request (crm/amoImport.js)
+      if (Number(r.body?.leadId) && !r.body.reusedExisting) {
+        await pool.query(`UPDATE crm_leads SET custom = custom || jsonb_build_object('amoCopyId', $2::bigint) WHERE id = $1 AND amo_id IS NULL AND custom->'amoCopyId' IS NULL`, [result.leadId, r.body.leadId])
+      }
+    })
       .catch(err => req.log.warn({ err }, 'landing lead not copied to amo'))
     return reply.code(201).send({ ...session(result.emp), credentials: { login, password: result.password } })
   })

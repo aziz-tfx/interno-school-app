@@ -53,7 +53,7 @@ export function setup(opts = {}) {
         [id, tenant, { ...data, tenantId: tenant, status: data.status || 'active' }, await hashPassword(password)]
       )
     }
-    ctx.app = await buildApp({ config, pool: ctx.pool, ...(opts.telegram && { telegram: opts.telegram }) })
+    ctx.app = await buildApp({ config, pool: ctx.pool, ...(opts.telegram && { telegram: opts.telegram }), ...(opts.launchTransfer && { launchTransfer: opts.launchTransfer }) })
     await ctx.app.ready()
     for (const [key, u] of Object.entries(USERS)) {
       if (u.status === 'fired') continue
