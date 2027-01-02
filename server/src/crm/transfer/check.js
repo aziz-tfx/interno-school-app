@@ -208,7 +208,9 @@ export async function checkTransfer({ pool, tenantId, amo, onProgress = () => {}
   for (const s of debtors.values()) if (!covered.has(s.id)) add('pay_no_deal', { name: s.name, studentId: s.id, inCrm: money(s.debt) })
 
   // ─── Figures side by side ─────────────────────────────────────────────
-  const alive = leads.filter(l => !l.deleted_at)
+  // Only what amo knows about: deals born in the CRM have nothing to be compared with
+  const living = leads.filter(l => !l.deleted_at)
+  const alive = living.filter(l => l.amo_id !== null || l.copy_id)
   const byStage = new Map()
   const stageRow = (key, name, pipeline, sort) => { if (!byStage.has(key)) byStage.set(key, { stage: name, pipeline, sort, amo: 0, crm: 0 }); return byStage.get(key) }
   const byManager = new Map()
@@ -237,10 +239,10 @@ export async function checkTransfer({ pool, tenantId, amo, onProgress = () => {}
       totals: {
         leads: [[...amoLeads.keys()].filter(id => !goneLeads.has(String(id))).length, alive.length],
         open: [amoOpen, alive.filter(l => l.open).length],
-        contacts: [amoContactsAlive, contacts.filter(c => !c.deleted_at).length],
-        tasks: [amoTasks.size, tasks.filter(t => !t.done_at).length],
+        contacts: [amoContactsAlive, contacts.filter(c => !c.deleted_at && c.amo_id !== null).length],
+        tasks: [amoTasks.size, tasks.filter(t => !t.done_at && t.amo_id !== null).length],
       },
-      onlyCrm: alive.filter(l => l.amo_id === null && !l.copy_id).length,
+      onlyCrm: living.length - alive.length,
       stages: [...byStage.values()].sort((a, b) => a.sort[0] - b.sort[0] || a.sort[1] - b.sort[1]).map(({ sort, ...r }) => r),
       managers: [...byManager.values()].sort((a, b) => b.amo - a.amo || b.crm - a.crm),
       reasons: [...lost].map(([name, n]) => ({ name, n, ours: name ? reasonByText(name, reasons)?.nameRu || null : null })).sort((a, b) => b.n - a.n),

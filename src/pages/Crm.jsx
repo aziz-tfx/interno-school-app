@@ -397,7 +397,7 @@ export default function Crm() {
           <CrmAnalytics pipeline={pipeline} onSelect={(p) => navigate(`/crm/analytics?pipeline=${pipelineKey(p)}`, { replace: true })} />
         ) : section === 'settings' ? (
           <CrmSettings tab={sub} pipeline={pipeline} openCounts={counts} dealsLink={dealsLink} onSettings={setSettings} onChanged={loadPipelines} onFields={loadFields}
-            onMapped={() => { loadPipelines(); refresh() }} onOpenLead={openLead}
+            onMapped={() => { loadPipelines(); refresh() }} onOpenLead={openLead} leadOpen={!!leadId}
             onSelect={(id) => navigate(`/crm/settings/stages?pipeline=${id}`, { replace: true })} />
         ) : (
           <CrmToday who={params.get('who') || 'me'} onWho={(w) => navigate(withParams(p => (w === 'me' ? p.delete('who') : p.set('who', w))), { replace: true })}

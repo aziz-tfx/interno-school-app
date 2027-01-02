@@ -149,6 +149,19 @@ test('the transfer, then a clean check; a repeat changes no rows', async () => {
   for (const s of result.stages) assert.equal(s.amo, s.crm, s.stage)
 })
 
+test('a manager matched later: the next transfer brings their old deals too', async () => {
+  const before = (await byAmo(52)).responsible_id
+  assert.notEqual(before, 'e-sales')
+  const go = async () => performRun(ctx.pool, (await owner().post('/api/crm/transfer/runs', { kind: 'import' })).json().id, { amo })
+  assert.ok((await go()).since)
+  await ctx.pool.query(`UPDATE employees SET data = data || '{"amoUserName":"Ушедший"}' WHERE id = 'e-sales'`)
+  assert.equal((await go()).since, null)
+  assert.equal((await byAmo(52)).responsible_id, 'e-sales')
+  assert.ok((await go()).since)
+  await ctx.pool.query(`UPDATE employees SET data = data - 'amoUserName' WHERE id = 'e-sales'`)
+  await go()
+})
+
 test('the check tells who was changed later, and what amo no longer has', async () => {
   const [l50, l51] = [await byAmo(50), await byAmo(51)]
   const moved = await owner().patch(`/api/crm/leads/${l50.id}`, { stageId: await stageId('Пробный урок'), responsibleId: 'e-owner' })
@@ -208,6 +221,12 @@ test('a pilot branch: new deals come, the ones worked on here stay', async () =>
   assert.ok(await byAmo(54))
   const { result } = await check()
   assert.equal(result.counts.lead_stage, 0)
+
+  // all branches: a deal without a branch and a manager is the CRM's as well
+  await mode({ mode: 'pilot', branches: ['br-1', 'br-2'] })
+  await ctx.pool.query(`UPDATE crm_leads SET responsible_id = NULL, branch_id = NULL WHERE tenant_id = $1 AND amo_id = 50`, [T])
+  await importAll()
+  assert.equal((await byAmo(50)).stage_id, was.stage_id)
   assert.equal((await mode({ mode: 'amo' })).json().since, null)
   await importAll()
   assert.notEqual((await byAmo(50)).stage_id, was.stage_id) // amo is the main one again

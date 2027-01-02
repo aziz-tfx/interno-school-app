@@ -7,8 +7,9 @@ import uz from './locales/uz'
 import { crmRu, crmUz } from './locales/crm'
 import { phoneRu, phoneUz } from './locales/phone'
 import { reportsRu, reportsUz } from './locales/reports'
+import { transferRu, transferUz } from './locales/transfer'
 
-const locales = { ru: { ...ru, ...crmRu, ...phoneRu, ...reportsRu }, uz: { ...uz, ...crmUz, ...phoneUz, ...reportsUz } }
+const locales = { ru: { ...ru, ...crmRu, ...phoneRu, ...reportsRu, ...transferRu }, uz: { ...uz, ...crmUz, ...phoneUz, ...reportsUz, ...transferUz } }
 let current = 'ru'
 
 export const setCurrentLanguage = (language) => { current = language }

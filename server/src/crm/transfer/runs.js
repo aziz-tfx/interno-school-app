@@ -10,7 +10,7 @@ import { HttpError } from '../../lib/errors.js'
 import { tx } from '../../db.js'
 import { resolveAmo } from '../../vercel/_lib/tenantConfig.js'
 import { importFromAmo } from '../amoImport.js'
-import { createAmoReader } from './amoReader.js'
+import { amoEmployees, createAmoReader, matchUsers, pages } from './amoReader.js'
 import { checkTransfer } from './check.js'
 import { assertTransferAllowed, LAST_IMPORT, lastImportAt, rememberImport, transferMode } from './mode.js'
 
@@ -66,6 +66,15 @@ export async function reviveRuns(pool, start, log = console) {
 
 class Stopped extends Error {}
 
+/** Which amo manager is which employee, as one line to compare. */
+async function matchedManagers(pool, tenantId, reader) {
+  const users = []
+  for await (const batch of pages(reader, '/api/v4/users', 'users')) users.push(...batch)
+  return [...matchUsers(users, await amoEmployees(pool, tenantId))].map(([amo, id]) => `${amo}:${id}`).sort().join(' ')
+}
+const lastManagers = async (pool, tenantId) => (await pool.query(
+  `SELECT result->>'managers' AS m FROM crm_transfer_runs WHERE tenant_id = $1 AND kind = 'import' AND status = 'done' ORDER BY finished_at DESC LIMIT 1`, [tenantId])).rows[0]?.m
+
 /**
  * Does the work of one run: the body of scripts/amo-transfer.js.
  * @param amo  only for tests: a reader instead of the school's amoCRM
@@ -101,8 +110,11 @@ export async function performRun(pool, runId, { amo = null, log = () => {} } = {
     } else {
       assertTransferAllowed(await transferMode(pool, tenantId))
       const startedAt = new Date()
-      const since = run.whole ? null : await lastImportAt(pool, tenantId)
-      result = { ...await importFromAmo({ pool, tenantId, amo: reader, since, log, onProgress }), since }
+      const managers = await matchedManagers(pool, tenantId, reader)
+      // amo doesn't mark deals as changed when a manager is matched here: then everything is read again
+      const rematched = (await lastManagers(pool, tenantId)) ?? managers
+      const since = run.whole || rematched !== managers ? null : await lastImportAt(pool, tenantId)
+      result = { ...await importFromAmo({ pool, tenantId, amo: reader, since, log, onProgress }), since, managers }
       await rememberImport(pool, tenantId, startedAt) // overlapping with this run is harmless
     }
     await tx(pool, async (db) => {

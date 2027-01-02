@@ -374,20 +374,20 @@ html.dark :where(.bg-blue-600, .bg-indigo-600) { background-color: #6a3cf0; }
 html.dark :where(.hover\:bg-blue-700:hover, .hover\:bg-indigo-700:hover) { background-color: #7a50f5; }
 html.dark :where(.border-blue-500, .border-blue-600) { border-color: #8f6cf0; }
 
-/* Hover surfaces */
-html.dark :where(.hover\:bg-white:hover, .hover\:bg-slate-50:hover, .hover\:bg-slate-100:hover, [class*="hover:bg-white/"]:hover) { background-color: #24212c; }
-html.dark :where(.hover\:bg-slate-200:hover) { background-color: #332f3d; }
+/* Hover surfaces. :is(), not :where(): Tailwind's own .hover\:x:hover has to lose */
+html.dark :is(.hover\:bg-white:hover, .hover\:bg-slate-50:hover, .hover\:bg-slate-100:hover) { background-color: #24212c; }
+html.dark :is(.hover\:bg-slate-200:hover) { background-color: #332f3d; }
 html.dark :where(.bg-red-100, .bg-rose-100) { background-color: rgba(255, 100, 88, 0.2); }
 html.dark :where(.bg-amber-100, .bg-orange-100, .bg-yellow-100) { background-color: rgba(242, 170, 60, 0.2); }
 html.dark :where(.bg-blue-100, .bg-indigo-100) { background-color: rgba(124, 82, 245, 0.24); }
 html.dark :where(.bg-emerald-100, .bg-green-100) { background-color: rgba(38, 190, 135, 0.2); }
 html.dark :where(.bg-violet-100, .bg-purple-100, .bg-fuchsia-100, .bg-pink-100) { background-color: rgba(160, 130, 240, 0.22); }
 html.dark :where(.bg-cyan-100, .bg-sky-100, .bg-teal-100) { background-color: rgba(90, 190, 220, 0.2); }
-html.dark :where(.hover\:bg-blue-50:hover, .hover\:bg-blue-100:hover, [class*="hover:bg-blue-50/"]:hover) { background-color: rgba(124, 82, 245, 0.24); }
-html.dark :where(.hover\:bg-emerald-50:hover, .hover\:bg-emerald-100:hover) { background-color: rgba(38, 190, 135, 0.22); }
-html.dark :where(.hover\:bg-red-50:hover, .hover\:bg-red-100:hover) { background-color: rgba(255, 100, 88, 0.22); }
-html.dark :where(.hover\:bg-amber-50:hover, .hover\:bg-amber-100:hover) { background-color: rgba(242, 170, 60, 0.22); }
-html.dark :where(.hover\:border-slate-300:hover) { border-color: var(--line-strong); }
+html.dark :is(.hover\:bg-blue-50:hover, .hover\:bg-blue-100:hover, [class*="hover:bg-blue-50/"]:hover) { background-color: rgba(124, 82, 245, 0.24); }
+html.dark :is(.hover\:bg-emerald-50:hover, .hover\:bg-emerald-100:hover) { background-color: rgba(38, 190, 135, 0.22); }
+html.dark :is(.hover\:bg-red-50:hover, .hover\:bg-red-100:hover) { background-color: rgba(255, 100, 88, 0.22); }
+html.dark :is(.hover\:bg-amber-50:hover, .hover\:bg-amber-100:hover) { background-color: rgba(242, 170, 60, 0.22); }
+html.dark :is(.hover\:border-slate-300:hover) { border-color: var(--line-strong); }
 
 /* Form controls */
 html.dark :where(input, select, textarea) { color-scheme: dark; }

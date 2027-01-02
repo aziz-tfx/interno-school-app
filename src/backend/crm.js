@@ -46,6 +46,17 @@ export const crm = {
   eraseSearch: (q) => api(`/api/crm/erase/search${qs({ q })}`),
   erasePreview: (cards) => api('/api/crm/erase/preview', json('POST', { cards: cards.map(({ kind, id }) => ({ kind, id })) })),
   erase: (cards) => api('/api/crm/erase', json('POST', { confirm: true, cards: cards.map(({ kind, id }) => ({ kind, id })) })),
+  // Moving from amoCRM — see server/src/routes/crm/transfer.js
+  transfer: () => api('/api/crm/transfer'),
+  setTransferMode: (body) => api('/api/crm/transfer/mode', json('PUT', body)),
+  startTransfer: (body) => api('/api/crm/transfer/runs', json('POST', body)),
+  cancelTransfer: (id) => api(`/api/crm/transfer/runs/${id}/cancel`, json('POST', {})),
+  transferItems: (id, kind, offset) => api(`/api/crm/transfer/runs/${id}/items${qs({ kind, offset })}`),
+  transferFile: (id) => download(`/api/crm/transfer/runs/${id}/export`, `amocrm-crm-${new Date().toISOString().slice(0, 10)}.csv`),
+  transferDoubles: () => api('/api/crm/transfer/doubles'),
+  mergeDoubles: (body) => api('/api/crm/transfer/doubles', json('POST', body)),
+  transferDaily: () => api('/api/crm/transfer/daily'),
+  transferRollback: (from) => download(`/api/crm/transfer/rollback${qs({ from })}`, `vozvrat-v-amocrm-${from}.csv`),
   performance: (month) => api(`/api/crm/reports/performance${qs({ month })}`),
   salesCheck: (params) => api(`/api/crm/reports/sales-check${qs(params)}`),
 
@@ -242,6 +253,8 @@ export const sourceMeta = (source) => ({
 })
 
 /** Name of a stage, funnel or branch: the standard ones have an Uzbek name. */
+/** A failure the server has kept as text, in the interface language. */
+export const savedError = (message) => (currentLanguage() === 'uz' && errorUz(message)) || message || ''
 export const dataName = (name) => (currentLanguage() === 'uz' && nameUz(name)) || name || ''
 
 /** Text the server itself wrote into the timeline. */

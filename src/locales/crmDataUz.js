@@ -47,7 +47,7 @@ const SYSTEM = compile([
   ['Бронь: есть оплата, но это ещё не продажа', "Bron: to'lov bor, lekin bu hali sotuv emas"],
   ['Оплата отменена, сделка возвращена в работу', "To'lov bekor qilindi, bitim ishga qaytarildi"],
   ['Файл: {f}', 'Fayl: {1}'],
-  ['Объединены контакты: {l}', 'Kontaktlar birlashtirildi: {1}'],
+  ['Объединены сделки: {l}', 'Bitimlar birlashtirildi: {1}'], ['Объединены контакты: {l}', 'Kontaktlar birlashtirildi: {1}'],
   // automation (server/src/crm/distribution.js, touch.js, lessons.js, returns.js, watch.js)
   ['Заявка передана: {n} — уже вёл этого клиента', "Ariza {1}ga berildi: bu mijoz bilan avval ishlagan"],
   ['Заявка распределена: {n} — по очереди среди тех, кто на линии', "Ariza {1}ga berildi: liniyadagilar orasida navbat bo'yicha"],
@@ -121,6 +121,17 @@ export function systemTextUz(text) {
 
 const FIELDS = { 'курс': 'kurs', 'филиал': 'filial', 'формат': 'format', 'сумму': 'summa' }
 const ERRORS = compile([
+  // moving from amoCRM
+  ['Проверка или перенос уже идёт', "Tekshiruv yoki ko'chirish allaqachon ketmoqda"], ['Импорт уже запущен на сервере. Дождитесь его окончания', "Import serverda allaqachon ishlayapti. Tugashini kuting"],
+  ['Школа уже работает в CRM: перенос из amoCRM вернул бы старые данные поверх новых', "Maktab allaqachon CRMda ishlaydi: amoCRMdan ko'chirish eski ma'lumotlarni yangilarining ustiga qo'ygan bo'lardi"],
+  ['Работа несколько раз прервалась. Запустите её ещё раз', 'Ish bir necha marta uzildi. Uni qayta ishga tushiring'], ['Внутренняя ошибка. Подробности в журнале сервера', "Ichki xato. Tafsilotlar server jurnalida"],
+  ['amoCRM временно закрыл доступ из-за частых запросов. Повторите через час', "amoCRM tez-tez so'rovlar sababli vaqtincha kirishni yopdi. Bir soatdan keyin takrorlang"],
+  ['amoCRM не принимает ключ доступа. Обновите его в «Интеграциях»', "amoCRM kirish kalitini qabul qilmayapti. Uni «Integratsiyalar»da yangilang"],
+  ['amoCRM не отвечает ({p}). Повторите позже', 'amoCRM javob bermayapti ({1}). Keyinroq takrorlang'], ['amoCRM ответил {s} на {p}', 'amoCRM {1} javobini berdi: {2}'],
+  ['Выберите филиалы, которые работают в CRM', 'CRMda ishlaydigan filiallarni tanlang'], ['Выберите, что объединить', 'Nimani birlashtirishni tanlang'], ['Проверка не найдена', 'Tekshiruv topilmadi'],
+  ['Объединить можно только открытые сделки одного клиента в одной воронке', "Faqat bitta mijozning bitta voronkadagi ochiq bitimlarini birlashtirish mumkin"],
+  ['Сделки привязаны к разным ученикам', "Bitimlar har xil o'quvchilarga bog'langan"], ['У сделки «{t}» есть оплата или график — она должна остаться главной', "«{1}» bitimida to'lov yoki jadval bor — u asosiy bo'lib qolishi kerak"],
+  ['Укажите, с какого дня выгрузить сделки', 'Bitimlarni qaysi kundan yuklab olishni kiriting'],
   // reports
   ['Отчёты CRM выключены', "CRM hisobotlari o'chirilgan"], ['Этот отчёт недоступен', 'Bu hisobot sizga ochiq emas'], ['Отчёт не найден', 'Hisobot topilmadi'],
   // chats

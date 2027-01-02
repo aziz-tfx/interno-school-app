@@ -32,6 +32,8 @@ export async function pilotCheck(db, tenantId, { mode, branches }) {
   if (mode !== 'pilot' || !branches.length) return () => false
   const { rows } = await db.query(`SELECT id, data->>'name' AS name, data->>'slug' AS slug FROM branches WHERE tenant_id = $1`, [tenantId])
   const pilot = new Set(branches.map(b => branchKey(b, rows)))
+  // every branch is in: deals nobody has given a branch yet are worked on here too
+  if (rows.every(b => pilot.has(branchKey(b.id, rows)))) return () => true
   return (branch, managerBranch) => { const ref = branch || managerBranch; return !!ref && pilot.has(branchKey(ref, rows)) }
 }
 

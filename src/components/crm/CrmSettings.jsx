@@ -1,5 +1,5 @@
 // CRM settings, one tab each: stages, fields, loss reasons, quick answers and —
-// for the owner — chat accounts, funnel mapping, the switches, the sales check and erasing a
+// for the owner — chat accounts, funnel mapping, the switches, the sales check, moving from amoCRM and erasing a
 // person's data.
 
 import { Link, Navigate, useLocation } from 'react-router-dom'
@@ -11,12 +11,13 @@ import AutomationRules from './AutomationRules'
 import StageEditor from './StageEditor'
 import FieldSettings from './FieldSettings'
 import EraseData from './EraseData'
+import AmoTransfer from './AmoTransfer'
 import PbxSettings from './PbxSettings'
 import ChannelSettings from './ChannelSettings'
 import TemplateSettings from './TemplateSettings'
 import { FunnelMapping, CrmRules, LossReasons, SalesCheck } from './CrmSetup'
 
-export default function CrmSettings({ tab, pipeline, openCounts, dealsLink, onSettings, onChanged, onFields, onMapped, onOpenLead, onSelect }) {
+export default function CrmSettings({ tab, pipeline, openCounts, dealsLink, onSettings, onChanged, onFields, onMapped, onOpenLead, leadOpen, onSelect }) {
   const { can, isOwner, settings, pipelines, fields } = useCrm()
   const { search } = useLocation()
   const { user } = useAuth()
@@ -24,7 +25,7 @@ export default function CrmSettings({ tab, pipeline, openCounts, dealsLink, onSe
     can.configure && 'stages', can.configure && 'fields', can.editReasons && 'reasons',
     isOwner && ruleOf(settings, 'chats') && 'channels', can.templates && ruleOf(settings, 'chats') && 'templates',
     isOwner && settings?.automation?.own_pbx && (ruleOf(settings, 'calls') || ruleOf(settings, 'own_pbx')) && 'pbx',
-    isOwner && 'mapping', (isOwner || (user?.role === 'rop' && settings?.automation)) && 'rules', isOwner && 'check', isOwner && 'erase',
+    isOwner && 'mapping', (isOwner || (user?.role === 'rop' && settings?.automation)) && 'rules', isOwner && 'check', isOwner && 'transfer', isOwner && 'erase',
   ].filter(Boolean)
   // what a person may set is known only with the settings
   if (!settings && !tabs.includes(tab)) return <Spinner />
@@ -51,6 +52,7 @@ export default function CrmSettings({ tab, pipeline, openCounts, dealsLink, onSe
       {tab === 'channels' && <ChannelSettings />}
       {tab === 'pbx' && <PbxSettings settings={settings} onSettings={onSettings} />}
       {tab === 'templates' && <TemplateSettings />}
+      {tab === 'transfer' && <AmoTransfer onOpenLead={onOpenLead} onTransferred={onMapped} leadOpen={leadOpen} />}
       {tab === 'erase' && <EraseData />}
       {tab === 'check' && <SalesCheck onOpenLead={onOpenLead} />}
       </div>
